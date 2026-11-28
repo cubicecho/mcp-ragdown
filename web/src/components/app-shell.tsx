@@ -51,13 +51,13 @@ function IndexStatus() {
           ? "Reading another process's index"
           : "Idle";
 
+  // Loading the model or indexing: the dot turns amber and pulses until the index is ready again.
+  const isBusy = !data.ready || data.syncing === true;
+
   return (
     <div className="flex flex-col gap-0.5 text-xs">
       <p className="flex items-center gap-1.5 font-medium" role="status">
-        <Badge
-          variant={data.ready && !data.syncing ? "positive" : "warning"}
-          className={data.ready && !data.syncing ? undefined : "animate-pulse"}
-        />
+        <Badge variant={isBusy ? "warning" : "positive"} pulse={isBusy} />
         {line}
       </p>
       {data.ready ? (

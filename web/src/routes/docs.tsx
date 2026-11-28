@@ -113,16 +113,6 @@ function FolderDocs({
   );
 }
 
-/** Typing into search asks the server once the typing stops, not once per key. */
-function useDebounced<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return settled;
-}
-
 type Mode = "filter" | "search";
 
 /** Frontmatter the preview's header draws itself, so it is not also listed as a plain field. */
@@ -158,7 +148,9 @@ function DocList({
   const { tag, sort } = route.useSearch();
   const [mode, setMode] = useState<Mode>("filter");
   const [text, setText] = useState("");
-  const query = useDebounced(mode === "search" ? text.trim() : "", 250);
+  // Search asks the server once the typing stops, not once per key; filter reads `text` as it is typed.
+  const [settledText, setSettledText] = useState("");
+  const query = mode === "search" ? settledText.trim() : "";
   const search = useSearch(folder, query, tag);
   const navigate = useNavigate();
   const writable = useWritable();
@@ -270,6 +262,7 @@ function DocList({
             }
             value={text}
             onChangeText={setText}
+            onSettledText={setSettledText}
           />
           {tag ? (
             <div>
