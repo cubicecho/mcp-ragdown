@@ -8,9 +8,11 @@ import {
   parseServerCard,
   SERVER_CARD_PATH,
 } from "@cubicecho/mcp-discovery";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import {
+  type CallToolResult,
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../shared/config.ts";
@@ -49,6 +51,9 @@ async function serve(env: Record<string, string>, options: HttpOptions = {}) {
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { ...t, rag, url };
 }
+
+/** The protocol revision that has `server/discover`; the SDK speaks it but does not export it. */
+const MODERN_PROTOCOL_VERSION = "2026-07-28";
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
@@ -334,6 +339,93 @@ describe("HTTP server", () => {
     const first = result.content[0];
     const hits = JSON.parse(first?.type === "text" ? first.text : "{}").hits;
     expect(hits[0]).toMatchObject({ path: "backups.md", heading: "Backups › Restore" });
+  });
+
+  it("serves a 2025-era client as before: an initialize handshake, and JSON answers", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const client = new Client(
+      { name: "test", version: "0" },
+      { versionNegotiation: { mode: "legacy" } },
+    );
+    // What each POST was answered in; the client's GET is its own SSE stream, as it always was.
+    const answers: (string | null)[] = [];
+    const methods: string[] = [];
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${t.url}/mcp/ops`), {
+        requestInit: { headers: { authorization: "Bearer secret" } },
+        fetch: async (input, init) => {
+          const response = await fetch(input, init);
+          if (init?.method === "POST") {
+            answers.push(response.headers.get("content-type"));
+            methods.push(JSON.parse(String(init.body)).method);
+          }
+          return response;
+        },
+      }),
+    );
+    closers.push(() => client.close());
+    expect(client.getServerVersion()?.name).toBe("ragdown-ops");
+    const result = (await client.callTool({
+      name: "ragdown_recall",
+      arguments: { query: "pg_restore", format: "json" },
+    })) as CallToolResult;
+    expect(result.isError).not.toBe(true);
+    expect(methods).toContain("initialize");
+    expect(answers.filter((type) => type?.includes("text/event-stream"))).toEqual([]);
+  });
+
+  it("answers server/discover without the token, and nothing else", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const call = (method: string) =>
+      fetch(`${t.url}/mcp/ops`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": MODERN_PROTOCOL_VERSION,
+          "mcp-method": method,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method,
+          params: {
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL_VERSION,
+              "io.modelcontextprotocol/clientInfo": { name: "test", version: "0" },
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+
+    const discover = await call("server/discover");
+    expect(discover.status).toBe(200);
+    const { result } = (await discover.json()) as {
+      result: {
+        supportedVersions: string[];
+        capabilities: Record<string, unknown>;
+        _meta: Record<string, unknown>;
+      };
+    };
+    expect(result.supportedVersions).toContain(MODERN_PROTOCOL_VERSION);
+    expect(result.capabilities).toMatchObject({ tools: {}, resources: {} });
+    expect(result._meta["io.modelcontextprotocol/serverInfo"]).toMatchObject({
+      name: "ragdown-ops",
+      version: pkg.version,
+    });
+    // The token still guards everything that reads a document.
+    expect((await call("tools/list")).status).toBe(401);
+    // And a folder with MCP off is as absent to a discovery as to anything else.
+    expect(
+      (
+        await fetch(`${t.url}/mcp/nope`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "server/discover" }),
+        })
+      ).status,
+    ).toBe(404);
   });
 
   it("serves each MCP-enabled folder at /mcp/<folder>, and nothing of a human-only one", async () => {

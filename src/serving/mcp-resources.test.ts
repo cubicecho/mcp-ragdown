@@ -1,8 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { CallToolResult, ResourceLink } from "@modelcontextprotocol/sdk/types.js";
+import { type CallToolResult, Client, type ResourceLink } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { Root } from "../documents/root.ts";
 import { openScope, Scope } from "../documents/scope.ts";

@@ -1,11 +1,12 @@
 import { basename, posix } from "node:path";
-import { type McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
-  ErrorCode,
-  McpError,
+  type McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
   type ReadResourceResult,
   type ResourceLink,
-} from "@modelcontextprotocol/sdk/types.js";
+  ResourceTemplate,
+} from "@modelcontextprotocol/server";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
 import { errorMessage } from "../shared/errors.ts";
@@ -110,8 +111,8 @@ export function registerDocuments(server: McpServer, target: Promise<Scope> | Ro
         const doc = await scope.readIndexedDocument(scoped);
         return { contents: [{ uri: uri.href, mimeType: MARKDOWN_TYPE, text: doc.text }] };
       } catch (error) {
-        throw new McpError(
-          ErrorCode.InvalidParams,
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
           `cannot read ${uri.href}: ${errorMessage(error)}`,
         );
       }

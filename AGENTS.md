@@ -106,6 +106,9 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
 `serve` is discoverable: `http.ts` answers `/.well-known/ai-catalog.json` and each endpoint's
 `<path>/server-card` (built in `discovery.ts`) **before the auth check**, because the documents are
 public. They never carry the token; a card only says `Authorization` is required when auth is on.
+For the same reason `handleMcp` lets a `server/discover` call through without the token, and
+answers 2026-07-28 requests through the SDK's `createMcpHandler` and 2025-era ones through a
+stateless transport in JSON, as before SDK 2.
 The mDNS announcement (`_mcp._tcp`) is opt-in: `RAGDOWN_LAN_ADVERTISE`, or `lan_advertise` saved from
 the web UI, default false. `cli.ts` holds the `createAdvertiser` (from
 `@cubicecho/mcp-discovery/mdns`), syncs it after `listen` and after every settings change
