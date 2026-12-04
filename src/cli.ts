@@ -53,9 +53,9 @@ async function main(): Promise<void> {
 }
 
 async function stdio(config: Config): Promise<void> {
-  const [{ StdioServerTransport }, { Ragdown }, { Scope }, { createMcpServer }, { readSettings }] =
+  const [{ serveStdio }, { Ragdown }, { Scope }, { mcpServerFactory }, { readSettings }] =
     await Promise.all([
-      import("@modelcontextprotocol/sdk/server/stdio.js"),
+      import("@cubicecho/mcp-host/stdio"),
       import("./serving/engine.ts"),
       import("./documents/scope.ts"),
       import("./serving/mcp-tools.ts"),
@@ -71,11 +71,11 @@ async function stdio(config: Config): Promise<void> {
   // Served whatever its `.ragdown.json` says: running this on a folder is the opt-in.
   const name = basename(config.docsDir);
   const { title } = await readSettings(config.docsDir, name);
-  const server = createMcpServer(scope, config, { name, title });
-  await server.connect(new StdioServerTransport());
+  const handle = serveStdio(mcpServerFactory(scope, config, { name, title }));
   console.error(`[ragdown] stdio ready (docs: ${config.docsDir})`);
 
   const shutdown = async () => {
+    await handle.close();
     // Release the socket so another window can become primary without waiting for takeover.
     await (await ready.catch(() => undefined))?.close();
     process.exit(0);
@@ -132,6 +132,7 @@ async function serve(config: Config): Promise<void> {
     // First, so the goodbye goes out while the server can still answer.
     await advertiser.close();
     server.close();
+    await server.closeMcp();
     await (await ready.catch(() => undefined))?.close();
     process.exit(0);
   };

@@ -8,9 +8,8 @@ import {
   parseServerCard,
   SERVER_CARD_PATH,
 } from "@cubicecho/mcp-discovery";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@cubicecho/mcp-host";
+import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../shared/config.ts";
@@ -46,11 +45,32 @@ async function serve(env: Record<string, string>, options: HttpOptions = {}) {
   const server = createHttpServer(Promise.resolve(rag), t.config, { webDir, ...options });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   closers.push(() => new Promise((done) => server.close(() => done())));
+  closers.push(() => server.closeMcp());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { ...t, rag, url };
 }
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+/** How a test reaches the server: on one protocol era. */
+type Via = (typeof BOTH_ERAS)[number][1];
+
+/** Sends the test client's requests to the real port, so auth and routing are on the path. */
+const overHttp = { fetch: (request: Request) => fetch(request) };
+
+/**
+ * A client on one era, at a URL of a server `serve` started, closed after the test.
+ *
+ * @param via - The era's connect.
+ * @param url - The MCP endpoint.
+ * @param headers - Headers on every request, such as the token.
+ * @returns The connected client.
+ */
+async function mcpClient(via: Via, url: string, headers?: Record<string, string>) {
+  const client = await via(overHttp, { url, headers });
+  closers.push(() => client.close());
+  return client;
+}
 
 /**
  * A GET with the `Host` header a client on another address would send, which `fetch` cannot set.
@@ -315,15 +335,9 @@ describe("HTTP server", () => {
     expect((await fetch(`${t.url}/api/nope`)).status).toBe(404);
   });
 
-  it("answers MCP tool calls over Streamable HTTP", async () => {
+  it.each(BOTH_ERAS)("answers MCP tool calls over Streamable HTTP, %s era", async (_era, via) => {
     const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    const client = new Client({ name: "test", version: "0" });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(`${t.url}/mcp/ops`), {
-        requestInit: { headers: { authorization: "Bearer secret" } },
-      }),
-    );
-    closers.push(() => client.close());
+    const client = await mcpClient(via, `${t.url}/mcp/ops`, { authorization: "Bearer secret" });
     // Named after its folder, so a client holding several can tell them apart.
     expect(client.getServerVersion()?.name).toBe("ragdown-ops");
     expect(client.getInstructions()).toContain('"Operations"');
@@ -336,109 +350,114 @@ describe("HTTP server", () => {
     expect(hits[0]).toMatchObject({ path: "backups.md", heading: "Backups › Restore" });
   });
 
-  it("serves each MCP-enabled folder at /mcp/<folder>, and nothing of a human-only one", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true" });
-    await t.write("ops/db/pg.md", "# Postgres\n\nVacuum postgres nightly.");
-    // No settings file: a new folder is human-only.
-    await t.write("private/kafka.md", "# Kafka\n\nRetention on postgres is seven days.");
-    await t.rag.sync(false);
-    const recall = async (path: string) => {
-      const client = new Client({ name: "test", version: "0" });
-      await client.connect(new StreamableHTTPClientTransport(new URL(`${t.url}${path}`)));
-      closers.push(() => client.close());
+  it.each(BOTH_ERAS)(
+    "serves each MCP-enabled folder at /mcp/<folder>, and nothing of a human-only one, %s era",
+    async (_era, via) => {
+      const t = await serve({ SECURE_LOCAL_NET: "true" });
+      await t.write("ops/db/pg.md", "# Postgres\n\nVacuum postgres nightly.");
+      // No settings file: a new folder is human-only.
+      await t.write("private/kafka.md", "# Kafka\n\nRetention on postgres is seven days.");
+      await t.rag.sync(false);
+      const recall = async (path: string) => {
+        const client = await mcpClient(via, `${t.url}${path}`);
+        const result = (await client.callTool({
+          name: "ragdown_recall",
+          arguments: { query: "postgres", format: "json" },
+        })) as CallToolResult;
+        const first = result.content[0];
+        return JSON.parse(first?.type === "text" ? first.text : "{}")
+          .hits.map((hit: { path: string }) => hit.path)
+          .sort();
+      };
+      expect(await recall("/mcp/ops")).toEqual(["backups.md", "db/pg.md"]);
+      expect(await recall("/mcp/ops/db/")).toEqual(["pg.md"]);
+
+      const post = (path: string) =>
+        fetch(`${t.url}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        });
+      const bare = await post("/mcp");
+      expect(bare.status).toBe(404);
+      expect(await bare.json()).toEqual({ error: "Pick a folder: /mcp/<folder>" });
+      // A human-only folder answers exactly as a missing one does.
+      const hidden = await post("/mcp/private");
+      const missing = await post("/mcp/nope");
+      expect(hidden.status).toBe(404);
+      expect(await hidden.json()).toEqual(await missing.json());
+      for (const path of ["/mcp/private/", "/mcp/ops/backups.md", "/mcp/%2E%2E", "/mcp/%E0"]) {
+        expect((await post(path)).status, path).toBe(404);
+      }
+
+      const toggle = await fetch(`${t.url}/api/folders/private`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mcp: true }),
+      });
+      expect(toggle.status).toBe(200);
+      expect(await recall("/mcp/private")).toEqual(["kafka.md"]);
+    },
+  );
+
+  it.each(BOTH_ERAS)(
+    "serves every MCP-enabled folder at /mcp once the root is turned on, %s era",
+    async (_era, via) => {
+      const t = await serve({ SECURE_LOCAL_NET: "true" });
+      await t.write("private/kafka.md", "# Kafka\n\nRetention on postgres is seven days.");
+      await t.rag.sync(false);
+      const patch = (body: unknown) =>
+        fetch(`${t.url}/api/settings`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      expect((await patch({ root_mcp: "yes" })).status).toBe(400);
+      const saved = (await (await patch({ root_mcp: true })).json()) as { settings: unknown };
+      expect(saved.settings).toMatchObject({
+        root_mcp: true,
+        saved: { root_mcp: true },
+        env: { root_mcp: false },
+      });
+
+      const client = await mcpClient(via, `${t.url}/mcp`);
+      expect(client.getServerVersion()?.name).toBe("ragdown");
       const result = (await client.callTool({
         name: "ragdown_recall",
         arguments: { query: "postgres", format: "json" },
       })) as CallToolResult;
       const first = result.content[0];
-      return JSON.parse(first?.type === "text" ? first.text : "{}")
-        .hits.map((hit: { path: string }) => hit.path)
-        .sort();
-    };
-    expect(await recall("/mcp/ops")).toEqual(["backups.md", "db/pg.md"]);
-    expect(await recall("/mcp/ops/db/")).toEqual(["pg.md"]);
+      const hits = JSON.parse(first?.type === "text" ? first.text : "{}").hits;
+      expect(hits.map((hit: { folder: string; path: string }) => [hit.folder, hit.path])).toEqual([
+        ["ops", "backups.md"],
+      ]);
+      // A folder's own endpoint is as it was.
+      const post = (path: string) =>
+        fetch(`${t.url}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        });
+      expect((await post("/mcp/private")).status).toBe(404);
 
-    const post = (path: string) =>
-      fetch(`${t.url}${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      });
-    const bare = await post("/mcp");
-    expect(bare.status).toBe(404);
-    expect(await bare.json()).toEqual({ error: "Pick a folder: /mcp/<folder>" });
-    // A human-only folder answers exactly as a missing one does.
-    const hidden = await post("/mcp/private");
-    const missing = await post("/mcp/nope");
-    expect(hidden.status).toBe(404);
-    expect(await hidden.json()).toEqual(await missing.json());
-    for (const path of ["/mcp/private/", "/mcp/ops/backups.md", "/mcp/%2E%2E", "/mcp/%E0"]) {
-      expect((await post(path)).status, path).toBe(404);
-    }
+      // Given back to its variable, which leaves it off.
+      await patch({ root_mcp: null });
+      const off = await post("/mcp");
+      expect(off.status).toBe(404);
+      expect(await off.json()).toEqual({ error: "Pick a folder: /mcp/<folder>" });
+    },
+  );
 
-    const toggle = await fetch(`${t.url}/api/folders/private`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mcp: true }),
-    });
-    expect(toggle.status).toBe(200);
-    expect(await recall("/mcp/private")).toEqual(["kafka.md"]);
-  });
-
-  it("serves every MCP-enabled folder at /mcp once the root is turned on", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true" });
-    await t.write("private/kafka.md", "# Kafka\n\nRetention on postgres is seven days.");
-    await t.rag.sync(false);
-    const patch = (body: unknown) =>
-      fetch(`${t.url}/api/settings`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    expect((await patch({ root_mcp: "yes" })).status).toBe(400);
-    const saved = (await (await patch({ root_mcp: true })).json()) as { settings: unknown };
-    expect(saved.settings).toMatchObject({
-      root_mcp: true,
-      saved: { root_mcp: true },
-      env: { root_mcp: false },
-    });
-
-    const client = new Client({ name: "test", version: "0" });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`${t.url}/mcp`)));
-    closers.push(() => client.close());
-    expect(client.getServerVersion()?.name).toBe("ragdown");
-    const result = (await client.callTool({
-      name: "ragdown_recall",
-      arguments: { query: "postgres", format: "json" },
-    })) as CallToolResult;
-    const first = result.content[0];
-    const hits = JSON.parse(first?.type === "text" ? first.text : "{}").hits;
-    expect(hits.map((hit: { folder: string; path: string }) => [hit.folder, hit.path])).toEqual([
-      ["ops", "backups.md"],
-    ]);
-    // A folder's own endpoint is as it was.
-    const post = (path: string) =>
-      fetch(`${t.url}${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      });
-    expect((await post("/mcp/private")).status).toBe(404);
-
-    // Given back to its variable, which leaves it off.
-    await patch({ root_mcp: null });
-    const off = await post("/mcp");
-    expect(off.status).toBe(404);
-    expect(await off.json()).toEqual({ error: "Pick a folder: /mcp/<folder>" });
-  });
-
-  it("starts with the root served when RAGDOWN_ROOT_MCP says so", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true", RAGDOWN_ROOT_MCP: "true" });
-    const client = new Client({ name: "test", version: "0" });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`${t.url}/mcp`)));
-    closers.push(() => client.close());
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toContain("ragdown_folders");
-  });
+  it.each(BOTH_ERAS)(
+    "starts with the root served when RAGDOWN_ROOT_MCP says so, %s era",
+    async (_era, via) => {
+      const t = await serve({ SECURE_LOCAL_NET: "true", RAGDOWN_ROOT_MCP: "true" });
+      const client = await mcpClient(via, `${t.url}/mcp`);
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain(
+        "ragdown_folders",
+      );
+    },
+  );
 
   it("lists, creates, renames and deletes folders, and never indexes loose files", async () => {
     const t = await serve({ SECURE_LOCAL_NET: "true" });
@@ -856,85 +875,83 @@ describe("HTTP server", () => {
     }
   });
 
-  it("keeps ragdown_context's per-session memory across stateless HTTP requests", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true" });
-    const contextFor = async () => {
-      // A fresh client per call, as a hook runner would reconnect; the server keeps no MCP session.
-      const client = new Client({ name: "hook", version: "0" });
-      await client.connect(new StreamableHTTPClientTransport(new URL(`${t.url}/mcp/ops`)));
-      closers.push(() => client.close());
-      const result = (await client.callTool({
-        name: "ragdown_context",
-        arguments: { prompt: "how do I restore postgres?", session_id: "min-agent:1" },
-      })) as CallToolResult;
-      const first = result.content[0];
-      return first?.type === "text" ? first.text : "";
-    };
-    expect(await contextFor()).toContain("backups.md");
-    expect(await contextFor()).toBe("");
-  });
-
-  it("logs searches, hook calls and reads once the query log is on, and clears it", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    const headers = { ...auth("secret"), "content-type": "application/json" };
-    const usage = async (method = "GET") =>
-      (await (await fetch(`${t.url}/api/query-log`, { method, headers })).json()) as {
-        enabled: boolean;
-        summary: { searches: number; hook: { calls: number }; reads: Record<string, number> };
+  it.each(BOTH_ERAS)(
+    "keeps ragdown_context's per-session memory across stateless HTTP requests, %s era",
+    async (_era, via) => {
+      const t = await serve({ SECURE_LOCAL_NET: "true" });
+      const contextFor = async () => {
+        // A fresh client per call, as a hook runner would reconnect; the server keeps no MCP session.
+        const client = await mcpClient(via, `${t.url}/mcp/ops`);
+        const result = (await client.callTool({
+          name: "ragdown_context",
+          arguments: { prompt: "how do I restore postgres?", session_id: "min-agent:1" },
+        })) as CallToolResult;
+        const first = result.content[0];
+        return first?.type === "text" ? first.text : "";
       };
-    const client = new Client({ name: "test", version: "0" });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(`${t.url}/mcp/ops`), {
-        requestInit: { headers: auth("secret") },
-      }),
-    );
-    closers.push(() => client.close());
-    const useTools = async (session: string) => {
-      await client.callTool({ name: "ragdown_recall", arguments: { query: "pg_restore" } });
-      await client.callTool({
-        name: "ragdown_context",
-        arguments: { prompt: "how do I restore postgres?", session_id: session },
+      expect(await contextFor()).toContain("backups.md");
+      expect(await contextFor()).toBe("");
+    },
+  );
+
+  it.each(BOTH_ERAS)(
+    "logs searches, hook calls and reads once the query log is on, and clears it, %s era",
+    async (_era, via) => {
+      const t = await serve({ RAGDOWN_TOKEN: "secret" });
+      const headers = { ...auth("secret"), "content-type": "application/json" };
+      const usage = async (method = "GET") =>
+        (await (await fetch(`${t.url}/api/query-log`, { method, headers })).json()) as {
+          enabled: boolean;
+          summary: { searches: number; hook: { calls: number }; reads: Record<string, number> };
+        };
+      const client = await mcpClient(via, `${t.url}/mcp/ops`, auth("secret"));
+      const useTools = async (session: string) => {
+        await client.callTool({ name: "ragdown_recall", arguments: { query: "pg_restore" } });
+        await client.callTool({
+          name: "ragdown_context",
+          arguments: { prompt: "how do I restore postgres?", session_id: session },
+        });
+        await client.callTool({ name: "ragdown_read_doc", arguments: { path: "backups.md" } });
+        await fetch(`${t.url}/api/search?folder=ops&q=restore`, { headers });
+      };
+
+      expect((await fetch(`${t.url}/api/query-log`)).status).toBe(401);
+      // Off by default: nothing is written.
+      await useTools("log:off");
+      expect(await usage()).toMatchObject({ enabled: false, summary: { searches: 0 } });
+
+      const patch = await fetch(`${t.url}/api/settings`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ query_log: true }),
       });
-      await client.callTool({ name: "ragdown_read_doc", arguments: { path: "backups.md" } });
-      await fetch(`${t.url}/api/search?folder=ops&q=restore`, { headers });
-    };
+      expect(patch.status).toBe(200);
+      await useTools("log:on");
+      const on = await usage();
+      expect(on).toMatchObject({
+        enabled: true,
+        summary: { searches: 3, hook: { calls: 1 }, reads: { total: 1, after_search: 1 } },
+      });
+      const lines = (await readFile(join(t.config.dataDir, "query-log.jsonl"), "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(lines.map((line) => line.endpoint ?? line.kind)).toEqual([
+        "ragdown_recall",
+        "ragdown_context",
+        "read",
+        "/api/search",
+      ]);
+      // Paths are the docs dir's, whichever endpoint answered, so reads match searches across them.
+      expect(lines[0].hits[0]).toMatchObject({ path: "ops/backups.md" });
+      expect(lines[2]).toMatchObject({ scope: "ops", path: "ops/backups.md" });
+      expect(lines[3].hits[0]).toMatchObject({ path: "ops/backups.md" });
+      expect(lines[1].hook.injected[0]).toMatchObject({ path: "ops/backups.md" });
 
-    expect((await fetch(`${t.url}/api/query-log`)).status).toBe(401);
-    // Off by default: nothing is written.
-    await useTools("log:off");
-    expect(await usage()).toMatchObject({ enabled: false, summary: { searches: 0 } });
-
-    const patch = await fetch(`${t.url}/api/settings`, {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify({ query_log: true }),
-    });
-    expect(patch.status).toBe(200);
-    await useTools("log:on");
-    const on = await usage();
-    expect(on).toMatchObject({
-      enabled: true,
-      summary: { searches: 3, hook: { calls: 1 }, reads: { total: 1, after_search: 1 } },
-    });
-    const lines = (await readFile(join(t.config.dataDir, "query-log.jsonl"), "utf8"))
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-    expect(lines.map((line) => line.endpoint ?? line.kind)).toEqual([
-      "ragdown_recall",
-      "ragdown_context",
-      "read",
-      "/api/search",
-    ]);
-    // Paths are the docs dir's, whichever endpoint answered, so reads match searches across them.
-    expect(lines[0].hits[0]).toMatchObject({ path: "ops/backups.md" });
-    expect(lines[2]).toMatchObject({ scope: "ops", path: "ops/backups.md" });
-    expect(lines[3].hits[0]).toMatchObject({ path: "ops/backups.md" });
-    expect(lines[1].hook.injected[0]).toMatchObject({ path: "ops/backups.md" });
-
-    expect(await usage("DELETE")).toMatchObject({ enabled: true, summary: { searches: 0 } });
-    expect((await fetch(`${t.url}/api/query-log`, { method: "PUT", headers })).status).toBe(405);
-  });
+      expect(await usage("DELETE")).toMatchObject({ enabled: true, summary: { searches: 0 } });
+      expect((await fetch(`${t.url}/api/query-log`, { method: "PUT", headers })).status).toBe(405);
+    },
+  );
 });
 
 describe("discovery documents", () => {

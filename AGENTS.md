@@ -116,6 +116,9 @@ The library needs zod 4, which is why the MCP tool schemas are zod 4 too.
 
 - ESM with `.ts` import extensions, run by Node's type stripping: no enums, no parameter
   properties, no namespaces (`erasableSyntaxOnly`).
+- MCP goes through `@cubicecho/mcp-host` (the `cubicecho-mcp` skill): import SDK types and values
+  from it, never from `@modelcontextprotocol/*`, and run every MCP test on both eras with
+  `BOTH_ERAS` from `@cubicecho/mcp-host/testing`.
 - A tool failure is an `isError` result, never a thrown transport error.
 - Log to stderr only, prefixed `[ragdown]`, `[indexer]` or `[store]`. On `stdio`, stdout is the
   protocol.
