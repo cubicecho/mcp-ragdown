@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult, ResourceLink } from "@modelcontextprotocol/sdk/types.js";
+import {
+  type CallToolResult,
+  McpServer,
+  type RegisteredTool,
+  type ResourceLink,
+  type StandardSchemaWithJSON,
+  type ToolAnnotations,
+  type ToolCallback,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
@@ -31,6 +38,14 @@ const writtenBy = z
   .describe(
     "Only documents an agent wrote ('agent': frontmatter has created_by) or only the user's own ('user')",
   );
+
+/** What every tool here is registered with. */
+interface ToolConfig<Input extends StandardSchemaWithJSON> {
+  title: string;
+  description: string;
+  inputSchema: Input;
+  annotations: ToolAnnotations;
+}
 
 /** The name the MCP server and `/api/status` give for themselves. */
 export const SERVER_NAME = "ragdown";
@@ -96,8 +111,10 @@ export function createMcpServer(
   const base = root ? "the folder" : "the documents root";
 
   /** A tool's arguments, with `folder` in front of them at the root and left out anywhere else. */
-  const fields = <T extends z.ZodRawShape>(folderField: z.ZodTypeAny, rest: T): T =>
-    root ? { folder: folderField, ...rest } : rest;
+  const fields = <T extends z.ZodRawShape>(folderField: z.ZodTypeAny, rest: T) => {
+    const shape: T = root ? { folder: folderField, ...rest } : rest;
+    return z.object(shape);
+  };
 
   /** The one folder a call is about: the one it names, or the endpoint's own. */
   const scopeOf = async (args: object): Promise<Scope> =>
@@ -112,7 +129,11 @@ export function createMcpServer(
     run(async () => body(root && folderOf(args) === undefined ? root : await scopeOf(args)));
 
   // Registered and then removed, which keeps `registerTool`'s own types for every tool's handler.
-  const register: McpServer["registerTool"] = (name, config, handler) => {
+  const register = <Input extends StandardSchemaWithJSON>(
+    name: string,
+    config: ToolConfig<Input>,
+    handler: ToolCallback<Input>,
+  ): RegisteredTool => {
     const tool = server.registerTool(name, config, handler);
     if (disabledTools.includes(name)) {
       tool.remove();
@@ -374,7 +395,7 @@ export function createMcpServer(
         title: "List folders",
         description:
           "The folders the user's documents are kept in, one line each: its name, which is the folder argument of every other tool, its title, and how many documents it holds. Call it to choose where to search or where a new document belongs.",
-        inputSchema: {},
+        inputSchema: z.object({}),
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
       () => run(async () => formatFolders(await root.folders())),
@@ -594,7 +615,7 @@ export function createMcpServer(
         title: "Reindex documents",
         description:
           "Bring the index up to date with the folder now. Changes are normally picked up automatically within a second; use this after bulk edits made while no server was running, or full: true to re-embed everything.",
-        inputSchema: { full: z.boolean().default(false) },
+        inputSchema: z.object({ full: z.boolean().default(false) }),
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       },
       (args) => inDocuments(args, (rag) => rag.sync(args.full)),
@@ -607,7 +628,7 @@ export function createMcpServer(
           title: "Create a folder",
           description:
             "Make a new, empty folder for documents on a subject no existing folder covers. Call ragdown_folders first: a document that fits a folder that is already there belongs in it. Never overwrites: a name that is taken is refused. Folders are renamed and deleted by the user, not here.",
-          inputSchema: {
+          inputSchema: z.object({
             name: z
               .string()
               .min(1)
@@ -618,7 +639,7 @@ export function createMcpServer(
               .string()
               .optional()
               .describe("What the folder is shown as, when its name alone does not say"),
-          },
+          }),
           annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
         },
         (args) =>

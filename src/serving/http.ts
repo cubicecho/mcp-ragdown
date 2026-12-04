@@ -1,13 +1,20 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { discoveryMiddleware } from "@cubicecho/mcp-discovery";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import {
+  NodeStreamableHTTPServerTransport,
+  toNodeHandler,
+  toWebRequest,
+} from "@modelcontextprotocol/node";
+import { createMcpHandler, isLegacyRequest, type McpServer } from "@modelcontextprotocol/server";
 import { Root } from "../documents/root.ts";
 import { openScope } from "../documents/scope.ts";
 import { getFolder } from "../folders/folder-settings.ts";
 import type { Config } from "../shared/config.ts";
+import { defaults } from "../shared/defaults.ts";
 import { errorMessage } from "../shared/errors.ts";
+import { isRecord } from "../shared/json.ts";
 import { Refusal } from "../shared/refusal.ts";
 import { handleDocuments } from "./api-documents.ts";
 import { handleFolders } from "./api-folders.ts";
@@ -129,12 +136,13 @@ async function handle(
     json(res, 404, { error: "Not found" });
     return;
   }
-  if (!authorized(config, req.headers.authorization)) {
-    json(res, 401, { error: "Unauthorized" });
+  if (mcp) {
+    // Authorized inside, once the body says whether this is the one call that needs no token.
+    await handleMcp(ready, config, path, req, res);
     return;
   }
-  if (mcp) {
-    await handleMcp(await ready, config, path, req, res);
+  if (!authorized(config, req.headers.authorization)) {
+    json(res, 401, { error: "Unauthorized" });
     return;
   }
   await handleApi(await ready, config, path, req, res, onSettingsChange);
@@ -160,19 +168,68 @@ const NO_MCP_FOLDER = "Not found: no folder with MCP turned on at this path";
 /** What bare `/mcp` answers until the root is turned on. */
 const NO_ROOT = "Pick a folder: /mcp/<folder>";
 
+/** The 2026-07-28 method that says what a server is, as its Server Card does: no token needed. */
+const DISCOVER_METHOD = "server/discover";
+
+/** The `McpServer` built for the request being served, for `modernMcp`'s factory. */
+const requestServers = new AsyncLocalStorage<McpServer>();
+
+/**
+ * 2026-07-28 MCP, one request at a time, from the server `handleMcp` built for it. 2025-era traffic
+ * never reaches it: `handleMcp` serves that itself, as it always has.
+ */
+const modernMcp = toNodeHandler(
+  createMcpHandler(
+    () => {
+      const server = requestServers.getStore();
+      if (!server) {
+        throw new Error("no MCP server was built for this request");
+      }
+      return server;
+    },
+    { legacy: "reject", onerror: logMcpError },
+  ),
+  { onerror: logMcpError, maxRequestBodySize: defaults.maxBodyBytes },
+);
+
+/** A failure the MCP client only sees as a 500. */
+function logMcpError(error: Error): void {
+  console.error(`[ragdown] mcp: ${errorMessage(error)}`);
+}
+
 /**
  * Streamable HTTP MCP for one folder, or a subfolder of one, whose tools treat it as the root.
  * Stateless: a fresh `McpServer` per request, since every piece of state lives in the shared
  * `Ragdown`. Bare `/mcp` spans every folder with MCP on when `root_mcp` is set, and is otherwise a
  * 404 that says to pick a folder.
+ *
+ * Every call needs the token but `server/discover`, which says only what the endpoint's Server
+ * Card already says in public. A 2026-07-28 request is served by `modernMcp`; a 2025-era one by a
+ * stateless transport answering in JSON, as before the SDK knew the newer revision.
  */
 async function handleMcp(
-  rag: Ragdown,
+  ready: Promise<Ragdown>,
   config: Config,
   path: string,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
+  const isAuthorized = authorized(config, req.headers.authorization);
+  // A body that cannot be read is the caller's to hear about only once it has shown the token.
+  const body =
+    req.method === "POST"
+      ? await readJson(req).catch((error: unknown) => {
+          if (isAuthorized) {
+            throw error;
+          }
+          return undefined;
+        })
+      : undefined;
+  if (!isAuthorized && !isDiscover(body)) {
+    json(res, 401, { error: "Unauthorized" });
+    return;
+  }
+  const rag = await ready;
   const dir = scopeDir(path);
   const name = dir.split("/").find(Boolean);
   if (!name && !config.rootMcp) {
@@ -188,7 +245,11 @@ async function handleMcp(
     json(res, 404, { error: NO_MCP_FOLDER });
     return;
   }
-  const transport = new StreamableHTTPServerTransport({
+  if (!(await isLegacyRequest(await toWebRequest(req, body), body))) {
+    await requestServers.run(server, () => modernMcp(req, res, body));
+    return;
+  }
+  const transport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
@@ -197,7 +258,12 @@ async function handleMcp(
     void server.close().catch(() => undefined);
   });
   await server.connect(transport);
-  await transport.handleRequest(req, res, req.method === "POST" ? await readJson(req) : undefined);
+  await transport.handleRequest(req, res, body);
+}
+
+/** Whether a request body is a `server/discover` call. */
+function isDiscover(body: unknown): boolean {
+  return isRecord(body) && body.method === DISCOVER_METHOD;
 }
 
 /**

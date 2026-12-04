@@ -53,9 +53,9 @@ async function main(): Promise<void> {
 }
 
 async function stdio(config: Config): Promise<void> {
-  const [{ StdioServerTransport }, { Ragdown }, { Scope }, { createMcpServer }, { readSettings }] =
+  const [{ serveStdio }, { Ragdown }, { Scope }, { createMcpServer }, { readSettings }] =
     await Promise.all([
-      import("@modelcontextprotocol/sdk/server/stdio.js"),
+      import("@modelcontextprotocol/server/stdio"),
       import("./serving/engine.ts"),
       import("./documents/scope.ts"),
       import("./serving/mcp-tools.ts"),
@@ -71,8 +71,8 @@ async function stdio(config: Config): Promise<void> {
   // Served whatever its `.ragdown.json` says: running this on a folder is the opt-in.
   const name = basename(config.docsDir);
   const { title } = await readSettings(config.docsDir, name);
-  const server = createMcpServer(scope, config, { name, title });
-  await server.connect(new StdioServerTransport());
+  // A factory, not a server: a 2026-07-28 client's `server/discover` probe gets one of its own.
+  serveStdio(() => createMcpServer(scope, config, { name, title }));
   console.error(`[ragdown] stdio ready (docs: ${config.docsDir})`);
 
   const shutdown = async () => {

@@ -364,8 +364,8 @@ image runs). Searching, indexing and stats are MCP tools, not commands.
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /api/status` | none | Liveness and index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
-| `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on. 404 otherwise. See [Folders](#folders). |
-| `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. See [Every folder at once](#every-folder-at-once). |
+| `/mcp/<folder>[/<subfolder...>]` | bearer (none for `server/discover`) | Streamable HTTP MCP, stateless, for a folder with MCP on, to 2026-07-28 clients and 2025-era ones alike. 404 otherwise. See [Folders](#folders). |
+| `/mcp` | bearer (none for `server/discover`) | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. See [Every folder at once](#every-folder-at-once). |
 | `GET /.well-known/ai-catalog.json` | none | The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card. See [Network discovery](#network-discovery). |
 | `GET /mcp/<folder>/server-card`, `GET /mcp/server-card` | none | One endpoint's MCP Server Card, for a folder with MCP on and for the root while it is served. |
 | `GET /api/folders` | bearer | Each folder's `name`, `title`, `mcp`, `mcp_path`, `files` and `chunks`, with `created_by` on one an agent made, and `loose_files`: the Markdown outside every folder. |
@@ -406,6 +406,9 @@ hold no documents, so they need none; everything it shows comes from the bearer 
   ([MCP Server Cards](https://modelcontextprotocol.io/seps/2127-mcp-server-cards)): its name
   (`io.github.cubicecho.ragdown.<host>/f-<folder>`, or `/root`), the version, and the URL the
   client reached it at.
+
+- A 2026-07-28 client's `server/discover` call to an MCP endpoint answers with the protocol
+  versions, capabilities, name and instructions the endpoint has, before any other call.
 
 These are public, with no token needed, like `/api/status`. They name the folders with MCP on and
 say whether a bearer token is required, but never carry the token. A human-only folder is not
