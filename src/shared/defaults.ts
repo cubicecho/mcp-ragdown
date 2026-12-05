@@ -60,6 +60,11 @@ export const defaults = Object.freeze({
   /** An MCP message is a few kilobytes; anything near this is not one. */
   maxBodyBytes: 1024 * 1024,
   /**
+   * The body of a request to `/mcp` with no token, read before the auth check to see whether it is
+   * a `server/discover`. That request is a few hundred bytes; a stranger gets no more than this.
+   */
+  maxKeylessBodyBytes: 64 * 1024,
+  /**
    * An upload's JSON body. A hand-written document is kilobytes and a long one well under a
    * megabyte; JSON escaping can nearly double Markdown full of quotes and backslashes. The request
    * waits while every chunk is embedded, so a file much past this would hold it for minutes.

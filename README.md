@@ -342,7 +342,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | `RAGDOWN_HOOK_MAX_CHARS` | `6000` | `ragdown_context`: most characters per prompt. |
 | `PORT` | `3000` | `serve` only. The HTTP port. |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | `serve` only. How long an idle client connection is kept open. Above the 60 s nginx and ALB hold theirs; raise it behind a proxy that holds longer. `0` never closes one. |
-| `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes require. |
+| `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
 | `SECURE_LOCAL_NET` | `false` | `serve` only. Skip the token on a trusted network. `serve` refuses to start with neither. |
 
 Under `serve`, the embedder, watching, the `/mcp` root, the characters per hit, the sections per
@@ -364,8 +364,8 @@ image runs). Searching, indexing and stats are MCP tools, not commands.
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /api/status` | none | Liveness and index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
-| `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. See [Folders](#folders). |
-| `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. See [Every folder at once](#every-folder-at-once). |
+| `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. A `server/discover` at `/mcp/<folder>` needs no token. See [Folders](#folders). |
+| `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
 | `GET /.well-known/ai-catalog.json` | none | The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card. See [Network discovery](#network-discovery). |
 | `GET /mcp/<folder>/server-card`, `GET /mcp/server-card` | none | One endpoint's MCP Server Card, for a folder with MCP on and for the root while it is served. |
 | `GET /api/folders` | bearer | Each folder's `name`, `title`, `mcp`, `mcp_path`, `files` and `chunks`, with `created_by` on one an agent made, and `loose_files`: the Markdown outside every folder. |
@@ -410,6 +410,14 @@ hold no documents, so they need none; everything it shows comes from the bearer 
 These are public, with no token needed, like `/api/status`. They name the folders with MCP on and
 say whether a bearer token is required, but never carry the token. A human-only folder is not
 listed. Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
+
+A 2026-07-28 client that found an endpoint can also ask it what it is before it holds the token:
+a single `server/discover` POST to `/mcp/<folder>` (a folder with MCP on, not a subfolder of one),
+or to `/mcp` while the root is served, is answered without one. The answer is what the server
+declares to any client: its protocol versions, capabilities, name and instructions, never a
+document. Every other request there without the token, a 2025-era one, a batch, a `GET`, a body
+that is not JSON or is over 64 KiB, and any other path, is a 401 that does not say whether a
+folder is there.
 
 **Advertise on the local network** (`RAGDOWN_LAN_ADVERTISE=true`, or the switch under
 **Settings → Server**; off by default) also announces the server over mDNS as an `_mcp._tcp`

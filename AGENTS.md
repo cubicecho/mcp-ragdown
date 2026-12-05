@@ -106,6 +106,10 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
 `serve` is discoverable: `http.ts` answers `/.well-known/ai-catalog.json` and each endpoint's
 `<path>/server-card` (built in `discovery.ts`) **before the auth check**, because the documents are
 public. They never carry the token; a card only says `Authorization` is required when auth is on.
+A key-less 2026-07-28 `server/discover` POST (mcp-host's `isKeylessDiscover`) is also served, at
+bare `/mcp` while the root is on and at `/mcp/<folder>` for a folder with MCP on only:
+`keylessDiscoverDoor` reads the body (capped at `defaults.maxKeylessBodyBytes`) onto `req.body`,
+and every other key-less request or path is the same 401.
 The mDNS announcement (`_mcp._tcp`) is opt-in: `RAGDOWN_LAN_ADVERTISE`, or `lan_advertise` saved from
 the web UI, default false. `cli.ts` holds the `createAdvertiser` (from
 `@cubicecho/mcp-discovery/mdns`), syncs it after `listen` and after every settings change
