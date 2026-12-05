@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@cubicecho/mcp-discovery": "^0.5.0",
-    "@cubicecho/mcp-host": "^1.0.0",
+    "@cubicecho/mcp-host": "^1.2.0",
     "@huggingface/transformers": "^4.2.0",
     "@lancedb/lancedb": "^0.38.0",
     "@modelcontextprotocol/node": "^2.1.2",
