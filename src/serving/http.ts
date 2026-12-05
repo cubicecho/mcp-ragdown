@@ -4,6 +4,7 @@ import { discoveryMiddleware } from "@cubicecho/mcp-discovery";
 import {
   createMcpHttpHandler,
   currentNodeRequest,
+  isKeylessDiscover,
   type McpServerFactory,
 } from "@cubicecho/mcp-host";
 import { Root } from "../documents/root.ts";
@@ -19,7 +20,7 @@ import { handleQueryLog } from "./api-query-log.ts";
 import { handleSettings, publicSettings } from "./api-settings.ts";
 import { discoveryEndpoints } from "./discovery.ts";
 import type { Ragdown } from "./engine.ts";
-import { type ApiRequest, json } from "./http-io.ts";
+import { type ApiRequest, json, readJson } from "./http-io.ts";
 import { mcpServerFactory, SERVER_NAME, VERSION } from "./mcp-tools.ts";
 import { serveWeb, WEB_DIR } from "./web-ui.ts";
 
@@ -178,7 +179,15 @@ async function handle(
     return;
   }
   if (!authorized(config, req.headers.authorization)) {
-    json(res, 401, { error: "Unauthorized" });
+    // The one request served without the token: a 2026-07-28 `server/discover` at an MCP door,
+    // which mDNS sends a client to before it holds one. Everything else, and any other path, is a
+    // 401 that does not say whether the path names a folder.
+    const door = mcp ? await keylessDiscoverDoor(ready, config, path, req) : undefined;
+    if (!door) {
+      json(res, 401, { error: "Unauthorized" });
+      return;
+    }
+    await serveMcp(req, res, door);
     return;
   }
   if (mcp) {
@@ -247,6 +256,54 @@ async function handleMcp(
     return;
   }
   await serveMcp(req, res, factory);
+}
+
+/**
+ * The server that answers a request without the token, when it is a `server/discover` at a door:
+ * bare `/mcp` while the root is served, or `/mcp/<folder>` for a folder with MCP on (never a
+ * subfolder). Reads and parses the body, at most `defaults.maxKeylessBodyBytes` of it, and leaves
+ * it on `req.body` for the MCP door, since the stream is spent. A folder's server is built without
+ * waiting for the engine: answering discover runs no tool.
+ *
+ * @param ready - The engine, once it has started.
+ * @param config - The running config.
+ * @param path - The request's path, `/mcp` or under it.
+ * @param req - The request, its body not yet read.
+ * @returns The door's server factory, or undefined when the request must be refused.
+ */
+async function keylessDiscoverDoor(
+  ready: Promise<Ragdown>,
+  config: Config,
+  path: string,
+  req: IncomingMessage & { body?: unknown },
+): Promise<McpServerFactory | undefined> {
+  const segments = scopeDir(path).split("/").filter(Boolean);
+  const isRoot = segments.length === 0 && config.rootMcp;
+  const folder =
+    segments.length === 1 ? await getFolder(config.docsDir, segments[0] ?? "") : undefined;
+  const isDoor = isRoot || folder?.mcp === true;
+  const declared = Number(req.headers["content-length"] ?? 0);
+  const isSmall = declared <= defaults.maxKeylessBodyBytes;
+  if (!isDoor || req.method !== "POST" || !isSmall) {
+    return undefined;
+  }
+  req.body = await readJson(req, defaults.maxKeylessBodyBytes).catch(() => undefined);
+  if (!(await isKeylessDiscover(req))) {
+    return undefined;
+  }
+  if (folder) {
+    const scope = ready.then(async (rag) => {
+      const opened = await openScope(rag, folder.name);
+      if (!opened) {
+        throw new Refusal(404, NO_MCP_FOLDER);
+      }
+      return opened;
+    });
+    // Discover never awaits it; a tool call would, and report the failure there.
+    scope.catch(() => undefined);
+    return mcpServerFactory(scope, config, folder);
+  }
+  return mcpServerFactory(new Root(await ready), config);
 }
 
 /**

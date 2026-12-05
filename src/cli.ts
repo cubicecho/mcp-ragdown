@@ -71,7 +71,10 @@ async function stdio(config: Config): Promise<void> {
   // Served whatever its `.ragdown.json` says: running this on a folder is the opt-in.
   const name = basename(config.docsDir);
   const { title } = await readSettings(config.docsDir, name);
-  const handle = serveStdio(mcpServerFactory(scope, config, { name, title }));
+  const handle = serveStdio(mcpServerFactory(scope, config, { name, title }), {
+    // stderr: stdout is the protocol.
+    onerror: (error) => console.error(`[ragdown] stdio: ${errorMessage(error)}`),
+  });
   console.error(`[ragdown] stdio ready (docs: ${config.docsDir})`);
 
   const shutdown = async () => {

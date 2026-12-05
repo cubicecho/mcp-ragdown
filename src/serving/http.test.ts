@@ -8,7 +8,7 @@ import {
   parseServerCard,
   SERVER_CARD_PATH,
 } from "@cubicecho/mcp-discovery";
-import type { CallToolResult } from "@cubicecho/mcp-host";
+import { type CallToolResult, MODERN_PROTOCOL_VERSION } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
@@ -952,6 +952,143 @@ describe("HTTP server", () => {
       expect((await fetch(`${t.url}/api/query-log`, { method: "PUT", headers })).status).toBe(405);
     },
   );
+});
+
+describe("key-less server/discover", () => {
+  const DISCOVER = "server/discover";
+  /** Where a 2026-07-28 discover result names the server. */
+  const SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+  /** A 2026-07-28 request's headers, naming `method`. */
+  const modernHeaders = (method: string) => ({
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    "mcp-protocol-version": MODERN_PROTOCOL_VERSION,
+    "mcp-method": method,
+  });
+  /** A 2026-07-28 JSON-RPC request to `method`. */
+  const modernBody = (method: string) => ({
+    jsonrpc: "2.0",
+    id: 1,
+    method,
+    params: {
+      _meta: {
+        "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL_VERSION,
+        "io.modelcontextprotocol/clientInfo": { name: "watcher", version: "1" },
+        "io.modelcontextprotocol/clientCapabilities": {},
+      },
+    },
+  });
+
+  /**
+   * POSTs a 2026-07-28 request, with no token unless `headers` carries one.
+   *
+   * @param url - The endpoint.
+   * @param method - The JSON-RPC method, also sent as `mcp-method`.
+   * @param init - What differs: the body as text, or more headers.
+   * @returns The response.
+   */
+  const post = (
+    url: string,
+    method: string,
+    init: { body?: string; headers?: Record<string, string> } = {},
+  ) =>
+    fetch(url, {
+      method: "POST",
+      headers: { ...modernHeaders(method), ...init.headers },
+      body: init.body ?? JSON.stringify(modernBody(method)),
+    });
+
+  /**
+   * The JSON-RPC result a response carries, as JSON or as one SSE event.
+   *
+   * @param response - The door's response.
+   * @returns Its `result`.
+   */
+  const resultOf = async (response: Response) => {
+    const text = await response.text();
+    const data = text.startsWith("{")
+      ? text
+      : (text
+          .split("\n")
+          .find((line) => line.startsWith("data:"))
+          ?.slice("data:".length) ?? "{}");
+    return (JSON.parse(data) as { result?: Record<string, unknown> }).result;
+  };
+
+  it("answers discover at /mcp/<folder> and /mcp without the token, and nothing else", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret", RAGDOWN_ROOT_MCP: "true" });
+    await t.write("people/a.md", "# A");
+    await t.write("ops/runbooks/a.md", "# A");
+
+    const folder = await post(`${t.url}/mcp/ops`, DISCOVER);
+    expect(folder.status).toBe(200);
+    const result = await resultOf(folder);
+    expect(result).toMatchObject({
+      _meta: { [SERVER_INFO]: { name: "ragdown-ops" } },
+      capabilities: { tools: {} },
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    const root = await post(`${t.url}/mcp`, DISCOVER);
+    expect(root.status).toBe(200);
+    expect(await resultOf(root)).toMatchObject({ _meta: { [SERVER_INFO]: { name: "ragdown" } } });
+
+    // Any other path is the same 401, so a stranger cannot tell which folders exist.
+    for (const path of ["/mcp/nope", "/mcp/people", "/mcp/ops/runbooks", "/mcp/ops/x", "/mcp/%"]) {
+      const refused = await post(`${t.url}${path}`, DISCOVER);
+      expect(refused.status, path).toBe(401);
+      expect(await refused.json(), path).toEqual({ error: "Unauthorized" });
+    }
+
+    const at = `${t.url}/mcp/ops`;
+    const big = JSON.stringify({ ...modernBody(DISCOVER), pad: "x".repeat(70 * 1024) });
+    const refusals: [string, () => Promise<Response>][] = [
+      ["tools/list", () => post(at, "tools/list")],
+      ["a batch", () => post(at, DISCOVER, { body: JSON.stringify([modernBody(DISCOVER)]) })],
+      ["invalid JSON", () => post(at, DISCOVER, { body: "{not json" })],
+      ["an oversized body", () => post(at, DISCOVER, { body: big })],
+      [
+        "a 2025-era request",
+        () =>
+          fetch(at, {
+            method: "POST",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: DISCOVER }),
+          }),
+      ],
+      ["a GET", () => fetch(at, { headers: { accept: "text/event-stream" } })],
+      ["a DELETE", () => fetch(at, { method: "DELETE" })],
+      ["a wrong token", () => post(at, "tools/list", { headers: auth("wrong") })],
+    ];
+    for (const [name, send] of refusals) {
+      expect((await send()).status, name).toBe(401);
+    }
+
+    // With the token, everything else still works.
+    const listed = await post(at, "tools/list", { headers: auth("secret") });
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(await resultOf(listed))).toContain("ragdown_recall");
+  });
+
+  it("is a 401 at bare /mcp while the root is not served", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    expect((await post(`${t.url}/mcp`, DISCOVER)).status).toBe(401);
+  });
+
+  it("answers a folder's discover before the engine has started", async () => {
+    const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
+    closers.push(t.cleanup);
+    await t.write("ops/.ragdown.json", JSON.stringify({ mcp: true }));
+    const server = createHttpServer(new Promise(() => undefined), t.config);
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    closers.push(() => new Promise((done) => server.close(() => done())));
+    closers.push(() => server.closeMcp());
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const answer = await post(`${url}/mcp/ops`, DISCOVER);
+    expect(answer.status).toBe(200);
+    expect(await resultOf(answer)).toMatchObject({
+      _meta: { [SERVER_INFO]: { name: "ragdown-ops" } },
+    });
+  });
 });
 
 describe("discovery documents", () => {

@@ -93,7 +93,8 @@ created_by: ragdown_remember
           <li><code>mcp</code> defaults to <strong>false</strong>. A folder is <strong>human-only</strong> until someone
             turns it on: indexed and searchable in the web UI, but no endpoint, no recall hits and no hook context.
             <code>/mcp/&lt;folder&gt;</code> answers a human-only folder with the same 404 as a missing one.</li>
-          <li>There is no endpoint over every folder: bare <code>/mcp</code> is a 404 that says to pick one.</li>
+          <li>Bare <code>/mcp</code> is a 404 that says to pick a folder, unless <code>RAGDOWN_ROOT_MCP</code> is on:
+            then it is one server over every folder with MCP on, whose tools each take a <code>folder</code>.</li>
           <li>Markdown loose in <code>RAGDOWN_DOCS_DIR</code>, outside every folder, is not indexed; the log and the
             web UI list it.</li>
           <li><code>stdio</code> serves one folder — <code>RAGDOWN_DOCS_DIR</code> itself — whatever its
@@ -204,7 +205,7 @@ created_by: ragdown_remember
               <tr><td><code>RAGDOWN_HOOK_MIN_RATIO</code></td><td><code>0.95</code></td><td><code>ragdown_context</code>: lowest share of the best hit's similarity a hit may have; <code>0</code> disables it.</td></tr>
               <tr><td><code>RAGDOWN_HOOK_MAX_CHARS</code></td><td><code>6000</code></td><td><code>ragdown_context</code>: most characters per prompt.</td></tr>
               <tr><td><code>PORT</code></td><td><code>3000</code></td><td><code>serve</code> only. The HTTP port.</td></tr>
-              <tr><td><code>RAGDOWN_TOKEN</code></td><td>—</td><td><code>serve</code> only. The bearer token <code>/mcp/&lt;folder&gt;</code> and the web UI's <code>/api</code> routes require.</td></tr>
+              <tr><td><code>RAGDOWN_TOKEN</code></td><td>—</td><td><code>serve</code> only. The bearer token <code>/mcp</code>, <code>/mcp/&lt;folder&gt;</code> and the web UI's <code>/api</code> routes require. A 2026-07-28 <code>server/discover</code> at <code>/mcp</code> or <code>/mcp/&lt;folder&gt;</code> is answered without it.</td></tr>
               <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>serve</code> only. Skip the token on a trusted network. <code>serve</code> refuses to start with neither.</td></tr>
             </tbody>
           </table>
@@ -219,7 +220,10 @@ created_by: ragdown_remember
             <thead><tr><th>Route</th><th>Auth</th><th>Purpose</th></tr></thead>
             <tbody>
               <tr><td><code>GET /api/status</code></td><td>none</td><td>Liveness and index stats; <code>ready: false</code> while the model loads. <code>settings</code> holds the non-secret tuning values for the Settings page.</td></tr>
-              <tr><td><code>/mcp/&lt;folder&gt;[/&lt;sub...&gt;]</code></td><td>bearer</td><td>Streamable HTTP MCP, stateless, for a folder with MCP on. 404 otherwise, and for bare <code>/mcp</code>. See <a href="#folders">Folders</a>.</td></tr>
+              <tr><td><code>/mcp/&lt;folder&gt;[/&lt;sub...&gt;]</code></td><td>bearer</td><td>Streamable HTTP MCP, stateless, for a folder with MCP on. 404 otherwise. A 2026-07-28 <code>server/discover</code> at <code>/mcp/&lt;folder&gt;</code> needs no token. See <a href="#folders">Folders</a>.</td></tr>
+              <tr><td><code>/mcp</code></td><td>bearer</td><td>The same over every folder with MCP on, while <code>RAGDOWN_ROOT_MCP</code> is on, and a 404 that says to pick a folder otherwise. A <code>server/discover</code> needs no token while it is served.</td></tr>
+              <tr><td><code>GET /.well-known/ai-catalog.json</code></td><td>none</td><td>The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card.</td></tr>
+              <tr><td><code>GET /mcp/&lt;folder&gt;/server-card</code>, <code>GET /mcp/server-card</code></td><td>none</td><td>One endpoint's MCP Server Card. It says whether a token is needed, never what it is.</td></tr>
               <tr><td><code>GET /api/folders</code></td><td>bearer</td><td>Each folder's <code>name</code>, <code>title</code>, <code>mcp</code>, <code>mcp_path</code>, <code>files</code> and <code>chunks</code>, and <code>loose_files</code>: the Markdown outside every folder.</td></tr>
               <tr><td><code>POST /api/folders</code></td><td>bearer</td><td>Create a folder: JSON <code>{ name, title?, mcp? }</code>. 201; 409 when it exists, 400 for a bad name.</td></tr>
               <tr><td><code>PATCH /api/folders/&lt;name&gt;</code></td><td>bearer</td><td>JSON <code>{ title?, mcp?, name? }</code>: change its settings, or rename it with <code>name</code> (which re-indexes it). Unknown keys in <code>.ragdown.json</code> are kept.</td></tr>
@@ -315,8 +319,10 @@ created_by: ragdown_remember
 
         <h2 id="security">Security notes</h2>
         <ul class="notes">
-          <li><strong>One bearer token guards everything</strong> except <code>/api/status</code> and the static UI
-            files. Generate it with <code>openssl rand -hex 32</code>.</li>
+          <li><strong>One bearer token guards everything</strong> except <code>/api/status</code>, the static UI
+            files, the discovery documents and a 2026-07-28 <code>server/discover</code> at an MCP endpoint, which
+            answers with the server's name, capabilities and instructions, never a document. Generate it with
+            <code>openssl rand -hex 32</code>.</li>
           <li><strong>A folder is not a boundary between agents.</strong> One token opens every folder with MCP on.
             Keep documents agents must never read in a human-only folder: it has no MCP endpoint, though the web UI's
             <code>/api</code> routes, behind the same token, still read it.</li>
