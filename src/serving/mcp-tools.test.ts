@@ -1,15 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { type CallToolResult, createMcpHttpHandler } from "@cubicecho/mcp-host";
+import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { Root } from "../documents/root.ts";
 import { Scope } from "../documents/scope.ts";
 import { contentHash } from "../shared/content-hash.ts";
 import { tempSetup } from "../shared/testing.ts";
 import { Ragdown } from "./engine.ts";
-import { createMcpServer } from "./mcp-tools.ts";
+import { mcpServerFactory } from "./mcp-tools.ts";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -18,7 +17,10 @@ afterEach(async () => {
   }
 });
 
-async function connect(env: Record<string, string> = {}) {
+/** How a test reaches the server: on one protocol era, in-process. */
+type Via = (typeof BOTH_ERAS)[number][1];
+
+async function connectFolder(via: Via, env: Record<string, string> = {}) {
   const t = await tempSetup(env);
   closers.push(t.cleanup);
   await t.write(
@@ -29,10 +31,9 @@ async function connect(env: Record<string, string> = {}) {
   closers.push(() => rag.close());
   await rag.sync(false);
 
-  const server = createMcpServer(Promise.resolve(new Scope(rag)), t.config);
-  const client = new Client({ name: "test", version: "0" });
-  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  const mcp = createMcpHttpHandler(mcpServerFactory(Promise.resolve(new Scope(rag)), t.config));
+  closers.push(() => mcp.close());
+  const client = await via(mcp);
   closers.push(() => client.close());
 
   const call = async (name: string, args: Record<string, unknown>) => {
@@ -60,7 +61,7 @@ async function connect(env: Record<string, string> = {}) {
 }
 
 /** The root's tools over three folders: `ops` and `dev` with MCP on, and `private` without. */
-async function connectRoot(env: Record<string, string> = {}) {
+async function connectRootOn(via: Via, env: Record<string, string> = {}) {
   const t = await tempSetup(env, "folders");
   closers.push(t.cleanup);
   await t.write("ops/.ragdown.json", JSON.stringify({ title: "Operations", mcp: true }));
@@ -72,10 +73,9 @@ async function connectRoot(env: Record<string, string> = {}) {
   closers.push(() => rag.close());
   await rag.sync(false);
 
-  const server = createMcpServer(new Root(rag), t.config);
-  const client = new Client({ name: "test", version: "0" });
-  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  const mcp = createMcpHttpHandler(mcpServerFactory(new Root(rag), t.config));
+  closers.push(() => mcp.close());
+  const client = await via(mcp);
   closers.push(() => client.close());
 
   const call = async (name: string, args: Record<string, unknown> = {}) => {
@@ -100,7 +100,9 @@ function hashIn(result: string): string {
 
 const today = new Date().toISOString().slice(0, 10);
 
-describe("MCP server", () => {
+describe.each(BOTH_ERAS)("MCP server, %s era", (_era, via) => {
+  const connect = (env?: Record<string, string>) => connectFolder(via, env);
+
   it("lists the write tools only when writable", async () => {
     const writable = await connect();
     expect((await writable.client.listTools()).tools.map((t) => t.name).sort()).toEqual([
@@ -689,7 +691,9 @@ describe("MCP server", () => {
   });
 });
 
-describe("MCP server at the root", () => {
+describe.each(BOTH_ERAS)("MCP server at the root, %s era", (_era, via) => {
+  const connectRoot = (env?: Record<string, string>) => connectRootOn(via, env);
+
   it("adds the folder tools, and a folder argument to every tool but reindex", async () => {
     const t = await connectRoot();
     const tools = (await t.client.listTools()).tools;
@@ -734,7 +738,7 @@ describe("MCP server at the root", () => {
     expect(t.client.getInstructions()).toContain("ragdown_folders");
 
     // A folder's own endpoint has no such argument: the endpoint is the folder.
-    const folder = await connect();
+    const folder = await connectFolder(via);
     for (const tool of (await folder.client.listTools()).tools) {
       expect(tool.inputSchema.properties ?? {}, tool.name).not.toHaveProperty("folder");
     }

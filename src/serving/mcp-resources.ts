@@ -1,11 +1,5 @@
 import { basename, posix } from "node:path";
-import { type McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
-import {
-  ErrorCode,
-  McpError,
-  type ReadResourceResult,
-  type ResourceLink,
-} from "@modelcontextprotocol/sdk/types.js";
+import { type CallToolResult, type McpServer, ResourceTemplate } from "@cubicecho/mcp-host";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
 import { errorMessage } from "../shared/errors.ts";
@@ -24,6 +18,9 @@ export const DOCUMENT_URI_TEMPLATE = "ragdown://{folder}/{+path}";
  * servers can use the same one.
  */
 export const WEB_URL_META = "com.cubicecho/webUrl";
+
+/** A `resource_link` content block, as a tool result carries it. */
+export type ResourceLink = Extract<CallToolResult["content"][number], { type: "resource_link" }>;
 
 const MARKDOWN_TYPE = "text/markdown";
 
@@ -99,7 +96,7 @@ export function registerDocuments(server: McpServer, target: Promise<Scope> | Ro
       description: "A Markdown document, by its folder and its path inside that folder",
       mimeType: MARKDOWN_TYPE,
     },
-    async (uri, variables): Promise<ReadResourceResult> => {
+    async (uri, variables) => {
       try {
         const folder = decodeURIComponent(String(variables.folder));
         const path = posix.normalize(decodeURIComponent(String(variables.path)));
@@ -110,10 +107,9 @@ export function registerDocuments(server: McpServer, target: Promise<Scope> | Ro
         const doc = await scope.readIndexedDocument(scoped);
         return { contents: [{ uri: uri.href, mimeType: MARKDOWN_TYPE, text: doc.text }] };
       } catch (error) {
-        throw new McpError(
-          ErrorCode.InvalidParams,
-          `cannot read ${uri.href}: ${errorMessage(error)}`,
-        );
+        // A JSON-RPC error with the reason in its message. mcp-host re-exports no `ProtocolError`,
+        // so its code is the SDK's internal error rather than v1's invalid params.
+        throw new Error(`cannot read ${uri.href}: ${errorMessage(error)}`);
       }
     },
   );

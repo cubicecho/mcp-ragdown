@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult, ResourceLink } from "@modelcontextprotocol/sdk/types.js";
+import {
+  type CallToolResult,
+  createMcpServer,
+  type McpServer,
+  type McpServerFactory,
+  type ServerContext,
+  type ToolAnnotations,
+} from "@cubicecho/mcp-host";
 import { z } from "zod";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
@@ -10,7 +16,7 @@ import type { Config } from "../shared/config.ts";
 import { defaults } from "../shared/defaults.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { docsPath, loggedHit, loggedTrace } from "../usage/query-log.ts";
-import { documentLink, registerDocuments } from "./mcp-resources.ts";
+import { documentLink, type ResourceLink, registerDocuments } from "./mcp-resources.ts";
 import {
   formatDocument,
   formatEdited,
@@ -68,35 +74,55 @@ const onlyFolder = z
  * @param target - the `Root`, or a promise of the scope — the folder these tools treat as the root
  *   — that resolves once the model is loaded. Taking a promise lets the stdio transport connect
  *   first, so a client's handshake never waits on the model; a call made before then waits instead.
+ * @param config - which tools are left out: the write tools when read-only, and the disabled ones.
  * @param folder - names the server after its folder (`ragdown-<name>`) and tells the model which
  *   documents these are, since one client may connect to several folders' servers at once.
+ * @returns The factory `serveStdio` and the HTTP door build a server from, per connection or per
+ *   request.
  */
-export function createMcpServer(
+export function mcpServerFactory(
   target: Promise<Scope> | Root,
-  { readOnly, disabledTools }: Pick<Config, "readOnly" | "disabledTools">,
+  config: Pick<Config, "readOnly" | "disabledTools">,
   folder?: { name: string; title: string },
-): McpServer {
-  const root = target instanceof Root ? target : undefined;
+): McpServerFactory {
   const which = folder
     ? `the "${folder.title}" folder of the user's Markdown documents`
     : "the user's folder of Markdown documents";
   const recallFirst =
     "Call ragdown_recall before answering a question the documents might cover (project decisions, how-tos, runbooks, personal notes), then ragdown_read_doc to read around a hit before relying on it.";
-  const server = new McpServer(
-    { name: folder ? `${SERVER_NAME}-${folder.name}` : SERVER_NAME, version: VERSION },
-    {
-      instructions: root
+  return createMcpServer({
+    name: folder ? `${SERVER_NAME}-${folder.name}` : SERVER_NAME,
+    version: VERSION,
+    instructions:
+      target instanceof Root
         ? `Search the user's folders of Markdown documents. ragdown_folders names the folders. ragdown_recall and ragdown_list cover every folder unless given one, and a tool that reads or changes a document takes the folder it is in and a path inside that folder. ${recallFirst}`
         : `Search ${which}. ${recallFirst}`,
+    register(server) {
+      registerDocuments(server, target);
+      registerTools(server, target, config);
     },
-  );
-  registerDocuments(server, target);
+  });
+}
+
+/**
+ * Registers the tools on one instance, as `mcpServerFactory` describes them.
+ *
+ * @param server - the instance, fresh for each HTTP request or stdio connection.
+ * @param target - the `Root`, or a promise of the endpoint's scope.
+ * @param config - which tools are left out.
+ */
+function registerTools(
+  server: McpServer,
+  target: Promise<Scope> | Root,
+  { readOnly, disabledTools }: Pick<Config, "readOnly" | "disabledTools">,
+): void {
+  const root = target instanceof Root ? target : undefined;
 
   /** What a path argument is relative to. */
   const base = root ? "the folder" : "the documents root";
 
   /** A tool's arguments, with `folder` in front of them at the root and left out anywhere else. */
-  const fields = <T extends z.ZodRawShape>(folderField: z.ZodTypeAny, rest: T): T =>
+  const fields = <T extends ToolShape>(folderField: z.ZodType, rest: T): T =>
     root ? { folder: folderField, ...rest } : rest;
 
   /** The one folder a call is about: the one it names, or the endpoint's own. */
@@ -112,12 +138,17 @@ export function createMcpServer(
     run(async () => body(root && folderOf(args) === undefined ? root : await scopeOf(args)));
 
   // Registered and then removed, which keeps `registerTool`'s own types for every tool's handler.
-  const register: McpServer["registerTool"] = (name, config, handler) => {
-    const tool = server.registerTool(name, config, handler);
-    if (disabledTools.includes(name)) {
+  // Registered and then removed, so a disabled tool is neither listed nor callable.
+  const register = <Shape extends ToolShape>(
+    name: string,
+    config: ToolConfig<Shape>,
+    handler: ToolHandler<Shape>,
+  ): void => {
+    const tool = server.registerTool<Shape>(name, config, handler);
+    const isDisabled = disabledTools.includes(name);
+    if (isDisabled) {
       tool.remove();
     }
-    return tool;
   };
 
   register(
@@ -629,9 +660,27 @@ export function createMcpServer(
       );
     }
   }
-
-  return server;
 }
+
+/** A tool's arguments, one zod schema each: the shape `registerTool` takes as `inputSchema`. */
+type ToolShape = Record<string, z.ZodType>;
+
+/** What a tool is described by, beside its name and handler. */
+interface ToolConfig<Shape extends ToolShape> {
+  title: string;
+  description: string;
+  inputSchema: Shape;
+  annotations: ToolAnnotations;
+}
+
+/**
+ * A tool's handler, given its parsed arguments. Conditional in the same way as the SDK's own
+ * callback type for a zod shape, which is what lets the helper hand it to `registerTool` while
+ * `Shape` is still generic.
+ */
+type ToolHandler<Shape extends ToolShape> = Shape extends ToolShape
+  ? (args: z.infer<z.ZodObject<Shape>>, ctx: ServerContext) => Promise<CallToolResult>
+  : never;
 
 /** How the query log names the endpoint a call came to: its directory, or `*` for the root. */
 function scopeName(rag: Scope | Root): string {

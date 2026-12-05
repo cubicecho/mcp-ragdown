@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { CallToolResult, ResourceLink } from "@modelcontextprotocol/sdk/types.js";
+import { type CallToolResult, createMcpHttpHandler } from "@cubicecho/mcp-host";
+import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { Root } from "../documents/root.ts";
 import { openScope, Scope } from "../documents/scope.ts";
 import { tempSetup } from "../shared/testing.ts";
 import { Ragdown } from "./engine.ts";
-import { createMcpServer } from "./mcp-tools.ts";
+import type { ResourceLink } from "./mcp-resources.ts";
+import { mcpServerFactory } from "./mcp-tools.ts";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -21,7 +21,11 @@ afterEach(async () => {
  * A client on one endpoint over the folders `ops` (MCP on, with a `runbooks` subfolder) and
  * `private` (MCP off): the root, `ops` itself, or `ops/runbooks`.
  */
-async function connect(
+/** How a test reaches the server: on one protocol era, in-process. */
+type Via = (typeof BOTH_ERAS)[number][1];
+
+async function connectOn(
+  via: Via,
   endpoint: "root" | "ops" | "ops/runbooks",
   env: Record<string, string> = {},
 ) {
@@ -40,10 +44,11 @@ async function connect(
     endpoint === "root"
       ? new Root(rag)
       : Promise.resolve((await openScope(rag, endpoint)) as Scope);
-  const server = createMcpServer(target, t.config, { name: "ops", title: "Operations" });
-  const client = new Client({ name: "test", version: "0" });
-  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  const mcp = createMcpHttpHandler(
+    mcpServerFactory(target, t.config, { name: "ops", title: "Operations" }),
+  );
+  closers.push(() => mcp.close());
+  const client = await via(mcp);
   closers.push(() => client.close());
 
   /** A tool's whole answer: its text, and the link after it if there is one. */
@@ -65,7 +70,7 @@ async function connect(
 }
 
 /** The hash a read names, for a write that replaces the document. */
-async function hashOf(t: Awaited<ReturnType<typeof connect>>, args: Record<string, unknown>) {
+async function hashOf(t: Awaited<ReturnType<typeof connectOn>>, args: Record<string, unknown>) {
   const { text } = await t.call("ragdown_read_doc", args);
   return /hash ([0-9a-f]+)/.exec(text)?.[1] ?? "";
 }
@@ -76,7 +81,10 @@ function writtenSince(link: ResourceLink | undefined, before: number): boolean {
   return at >= before && at <= Date.now();
 }
 
-describe("documents as resources", () => {
+describe.each(BOTH_ERAS)("documents as resources, %s era", (_era, via) => {
+  const connect = (endpoint: "root" | "ops" | "ops/runbooks", env?: Record<string, string>) =>
+    connectOn(via, endpoint, env);
+
   it("offers the document template and lists nothing", async () => {
     const t = await connect("ops");
     expect(t.client.getServerCapabilities()?.resources).toBeDefined();
@@ -210,10 +218,9 @@ describe("documents as resources", () => {
     closers.push(t.cleanup);
     const rag = await Ragdown.start(t.config);
     closers.push(() => rag.close());
-    const server = createMcpServer(Promise.resolve(new Scope(rag)), t.config);
-    const client = new Client({ name: "test", version: "0" });
-    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    const mcp = createMcpHttpHandler(mcpServerFactory(Promise.resolve(new Scope(rag)), t.config));
+    closers.push(() => mcp.close());
+    const client = await via(mcp);
     closers.push(() => client.close());
     const result = (await client.callTool({
       name: "ragdown_write",

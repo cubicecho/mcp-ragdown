@@ -1,12 +1,16 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { discoveryMiddleware } from "@cubicecho/mcp-discovery";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import {
+  createMcpHttpHandler,
+  currentNodeRequest,
+  type McpServerFactory,
+} from "@cubicecho/mcp-host";
 import { Root } from "../documents/root.ts";
 import { openScope } from "../documents/scope.ts";
 import { getFolder } from "../folders/folder-settings.ts";
 import type { Config } from "../shared/config.ts";
+import { defaults } from "../shared/defaults.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { Refusal } from "../shared/refusal.ts";
 import { handleDocuments } from "./api-documents.ts";
@@ -15,8 +19,8 @@ import { handleQueryLog } from "./api-query-log.ts";
 import { handleSettings, publicSettings } from "./api-settings.ts";
 import { discoveryEndpoints } from "./discovery.ts";
 import type { Ragdown } from "./engine.ts";
-import { type ApiRequest, json, readJson } from "./http-io.ts";
-import { createMcpServer, SERVER_NAME, VERSION } from "./mcp-tools.ts";
+import { type ApiRequest, json } from "./http-io.ts";
+import { mcpServerFactory, SERVER_NAME, VERSION } from "./mcp-tools.ts";
 import { serveWeb, WEB_DIR } from "./web-ui.ts";
 
 /** What `createHttpServer` can be told beyond the engine and the config. */
@@ -30,6 +34,30 @@ export interface HttpOptions {
   /** Called once a settings change is applied, for state outside the server: the LAN advert. */
   onSettingsChange?: () => void;
 }
+
+/** The HTTP server, and how to end the MCP exchanges still open on it. */
+export type HttpServer = Server & {
+  /**
+   * Ends in-flight MCP exchanges. Call it on shutdown, before closing the engine the tools use.
+   *
+   * @returns When they have ended.
+   */
+  closeMcp(): Promise<void>;
+};
+
+/**
+ * Serves one authorized MCP request with the server `factory` builds.
+ *
+ * @param req - The request.
+ * @param res - Its response.
+ * @param factory - The endpoint's server, as `mcpServerFactory` describes it.
+ * @returns When the response has been written.
+ */
+type ServeMcp = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  factory: McpServerFactory,
+) => Promise<void>;
 
 /**
  * The HTTP face of the server, for running it in a container: `/mcp/<folder>` (and `/mcp`, when
@@ -47,12 +75,31 @@ export function createHttpServer(
   ready: Promise<Ragdown>,
   config: Config,
   options: HttpOptions = {},
-): Server {
+): HttpServer {
   const { webDir = WEB_DIR, onSettingsChange = () => undefined } = options;
+  // One MCP door for every endpoint. Which folder a request is for is decided before it gets here
+  // (a missing or human-only one is a 404), and handed to the door's factory by the request.
+  const endpoints = new WeakMap<object, McpServerFactory>();
+  const mcp = createMcpHttpHandler(
+    (context) => {
+      const request = currentNodeRequest();
+      const factory = request ? endpoints.get(request) : undefined;
+      if (!factory) {
+        throw new Error("no MCP endpoint was chosen for this request");
+      }
+      return factory(context);
+    },
+    { maxRequestBodyBytes: defaults.maxBodyBytes },
+    (error) => console.error(`[http] mcp: ${errorMessage(error)}`),
+  );
+  const serveMcp: ServeMcp = (req, res, factory) => {
+    endpoints.set(req, factory);
+    return mcp(req, res);
+  };
   // Public by design, so answered ahead of the auth check: the AI Catalog and each MCP endpoint's
   // Server Card. They say a token is needed, never what it is.
   const discovery = discoveryMiddleware(() => discoveryEndpoints(config));
-  return createServer({ keepAliveTimeout: config.http.keepAliveTimeoutMs }, (req, res) => {
+  const server = createServer({ keepAliveTimeout: config.http.keepAliveTimeoutMs }, (req, res) => {
     const fail = (error: unknown) => {
       const status = error instanceof Refusal ? error.status : 500;
       if (status >= 500) {
@@ -74,9 +121,10 @@ export function createHttpServer(
         fail(error);
         return;
       }
-      handle(ready, config, { webDir, onSettingsChange }, req, res).catch(fail);
+      handle(ready, config, { webDir, onSettingsChange, serveMcp }, req, res).catch(fail);
     });
   });
+  return Object.assign(server, { closeMcp: () => mcp.close() });
 }
 
 /**
@@ -94,7 +142,7 @@ export function assertAuthConfigured(config: Config): void {
 async function handle(
   ready: Promise<Ragdown>,
   config: Config,
-  { webDir, onSettingsChange }: Required<HttpOptions>,
+  { webDir, onSettingsChange, serveMcp }: Required<HttpOptions> & { serveMcp: ServeMcp },
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
@@ -134,7 +182,7 @@ async function handle(
     return;
   }
   if (mcp) {
-    await handleMcp(await ready, config, path, req, res);
+    await handleMcp(await ready, config, path, req, res, serveMcp);
     return;
   }
   await handleApi(await ready, config, path, req, res, onSettingsChange);
@@ -162,9 +210,18 @@ const NO_ROOT = "Pick a folder: /mcp/<folder>";
 
 /**
  * Streamable HTTP MCP for one folder, or a subfolder of one, whose tools treat it as the root.
- * Stateless: a fresh `McpServer` per request, since every piece of state lives in the shared
- * `Ragdown`. Bare `/mcp` spans every folder with MCP on when `root_mcp` is set, and is otherwise a
- * 404 that says to pick a folder.
+ * Stateless: mcp-host builds a server per request (2026-07-28 clients) and serves 2025-era clients
+ * without sessions, since every piece of state lives in the shared `Ragdown`. Bare `/mcp` spans
+ * every folder with MCP on when `root_mcp` is set, and is otherwise a 404 that says to pick a
+ * folder.
+ *
+ * @param rag - The engine.
+ * @param config - The running config.
+ * @param path - The request's path, `/mcp` or `/mcp/<folder>[/<sub...>]`.
+ * @param req - The request.
+ * @param res - Its response.
+ * @param serveMcp - The MCP door.
+ * @returns When the response has been written.
  */
 async function handleMcp(
   rag: Ragdown,
@@ -172,6 +229,7 @@ async function handleMcp(
   path: string,
   req: IncomingMessage,
   res: ServerResponse,
+  serveMcp: ServeMcp,
 ): Promise<void> {
   const dir = scopeDir(path);
   const name = dir.split("/").find(Boolean);
@@ -179,40 +237,37 @@ async function handleMcp(
     json(res, 404, { error: NO_ROOT });
     return;
   }
-  // Every method, not only POST: clients open a GET for the SSE stream and send DELETE to end a
-  // session, and a 404 for those looks like a broken server.
-  const server = name
-    ? await folderServer(rag, config, dir, name)
-    : createMcpServer(new Root(rag), config);
-  if (!server) {
+  // Every method, not only POST: a 2025-era client opens a GET for the SSE stream and sends DELETE
+  // to end a session, and the door answers those itself rather than with a 404.
+  const factory = name
+    ? await folderFactory(rag, config, dir, name)
+    : mcpServerFactory(new Root(rag), config);
+  if (!factory) {
     json(res, 404, { error: NO_MCP_FOLDER });
     return;
   }
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-  });
-  res.on("close", () => {
-    void transport.close().catch(() => undefined);
-    void server.close().catch(() => undefined);
-  });
-  await server.connect(transport);
-  await transport.handleRequest(req, res, req.method === "POST" ? await readJson(req) : undefined);
+  await serveMcp(req, res, factory);
 }
 
 /**
  * The MCP server of the folder `name`, with `dir` (the folder, or a subfolder of it) as its root.
  * Nothing for a missing folder, a human-only one, or a subfolder that is not there.
+ *
+ * @param rag - The engine.
+ * @param config - The running config.
+ * @param dir - The folder, or a subfolder of it, the endpoint serves.
+ * @param name - The folder's name.
+ * @returns The endpoint's server factory, or undefined when there is no such endpoint.
  */
-async function folderServer(
+async function folderFactory(
   rag: Ragdown,
   config: Config,
   dir: string,
   name: string,
-): Promise<McpServer | undefined> {
+): Promise<McpServerFactory | undefined> {
   const folder = await getFolder(config.docsDir, name);
   const scope = folder?.mcp ? await openScope(rag, dir) : undefined;
-  return folder && scope ? createMcpServer(Promise.resolve(scope), config, folder) : undefined;
+  return folder && scope ? mcpServerFactory(Promise.resolve(scope), config, folder) : undefined;
 }
 
 /** An authorized `/api` request, handed to the resource its path names. */

@@ -364,7 +364,7 @@ image runs). Searching, indexing and stats are MCP tools, not commands.
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /api/status` | none | Liveness and index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
-| `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on. 404 otherwise. See [Folders](#folders). |
+| `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. See [Folders](#folders). |
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. See [Every folder at once](#every-folder-at-once). |
 | `GET /.well-known/ai-catalog.json` | none | The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card. See [Network discovery](#network-discovery). |
 | `GET /mcp/<folder>/server-card`, `GET /mcp/server-card` | none | One endpoint's MCP Server Card, for a folder with MCP on and for the root while it is served. |
@@ -659,8 +659,9 @@ npm run dev:web          # Vite on :5173, proxying /api to a `serve` on :3000
 The web UI in `web/` is React, TanStack Query and Router, Tailwind and shadcn components from the
 [cubeui](https://cubicecho.github.io/cubeui) registry (`npx shadcn add @cubeui/<name>` from `web/`).
 
-The tests run against real LanceDB, the real socket, and MCP over the SDK's in-memory transport and
-real HTTP. They use the `hash` embedder, so they need no model download.
+The tests run against real LanceDB, the real socket, and MCP in-process and over real HTTP, every MCP
+test once on each protocol era (2026-07-28 and 2025, `BOTH_ERAS` from `@cubicecho/mcp-host/testing`).
+They use the `hash` embedder, so they need no model download.
 
 The numbers quoted in [Design](#design) come from [`scripts/bench`](scripts/bench/README.md) — the
 embedder comparison, the threshold and drop-off sweeps, the RRF check, and the retrieval and
