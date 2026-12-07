@@ -792,8 +792,17 @@ describe.each(BOTH_ERAS)("MCP server at the root, %s era", (_era, via) => {
       { folder: "dev", path: "style.md", chunks: 1 },
       { folder: "ops", path: "backups.md", chunks: 1 },
     ]);
+    // The last sync counts only what an agent may see too: not the human-only folder's diary.
+    expect(stats.last_sync).toMatchObject({ added: 0, unchanged: 2 });
     const one = JSON.parse((await t.call("ragdown_stats", { folder: "ops" })).text);
-    expect(one).toMatchObject({ scope: "ops", files: 1 });
+    expect(one).toMatchObject({ folder: "ops", scope: "ops", files: 1 });
+    expect(one.last_sync).toMatchObject({ added: 0, unchanged: 1 });
+    expect(one).not.toHaveProperty("docs_dir");
+
+    const rebuilt = JSON.parse((await t.call("ragdown_reindex", { full: true })).text);
+    expect(rebuilt).toMatchObject({ added: 2, unchanged: 0 });
+    // A rebuild from the root drops only the folders it sees: the diary was left alone.
+    expect((await t.rag.stats(false)).last_sync).toMatchObject({ added: 2, unchanged: 1 });
   });
 
   it("reads and writes a document in the folder it is given, by a path inside that folder", async () => {

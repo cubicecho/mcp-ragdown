@@ -1,7 +1,7 @@
 import type { Server } from "node:net";
 import { SessionMemory } from "../hook/session-memory.ts";
 import { createEmbedder, type Embedder, scoreScale } from "../indexing/embedder.ts";
-import { Indexer, isSyncReport, type SyncReport } from "../indexing/indexer.ts";
+import { Indexer, isSyncReport, narrowReport, type SyncReport } from "../indexing/indexer.ts";
 import {
   type DocumentInfo,
   type FileState,
@@ -117,14 +117,21 @@ export class Ragdown {
     return this.store.files();
   }
 
-  /** Sync (or with `full`, rebuild) the index — here when primary, on the primary otherwise. */
-  async sync(full: boolean): Promise<SyncReport> {
+  /**
+   * Sync (or with `full`, rebuild) the index — here when primary, on the primary otherwise.
+   *
+   * @param prefixes - the documents the caller is about, relative to the docs folder and each
+   *   ending in `/`: a rebuild drops only theirs, and the report counts only them. The sync itself
+   *   always covers everything, since it is one diff shared by every caller.
+   */
+  async sync(full: boolean, prefixes?: string[]): Promise<SyncReport> {
     if (this.indexer) {
-      return full ? this.indexer.rebuild() : this.indexer.sync();
+      const result = full ? await this.indexer.rebuild(prefixes) : await this.indexer.sync();
+      return narrowReport(result, prefixes);
     }
     const report = await request(
       this.config.socketPath,
-      { op: "sync", full },
+      { op: "sync", full, ...(prefixes ? { prefixes } : {}) },
       defaults.syncRequestTimeoutMs,
     );
     if (!isSyncReport(report)) {
@@ -133,8 +140,14 @@ export class Ragdown {
     return report;
   }
 
-  async stats(includeFiles: boolean) {
+  /**
+   * The index's status.
+   *
+   * @param prefixes - as `sync`'s: the last sync counts only the documents under them.
+   */
+  async stats(includeFiles: boolean, prefixes?: string[]) {
     const files = await this.store.files();
+    const lastSync = this.indexer?.lastSync;
     return {
       docs_dir: this.config.docsDir,
       data_dir: this.config.dataDir,
@@ -144,7 +157,7 @@ export class Ragdown {
       files: files.size,
       chunks: await this.store.count(),
       syncing: this.indexer?.syncing ?? null,
-      last_sync: this.indexer?.lastSync ?? null,
+      last_sync: lastSync ? { ...narrowReport(lastSync, prefixes), at: lastSync.at } : null,
       ...(includeFiles
         ? {
             file_list: [...files]
@@ -197,7 +210,7 @@ export class Ragdown {
   private async handle(req: Record<string, unknown>): Promise<unknown> {
     switch (req.op) {
       case "sync":
-        return this.sync(req.full === true);
+        return this.sync(req.full === true, stringList(req.prefixes));
       default:
         throw new Error(`unknown op: ${String(req.op)}`);
     }
@@ -241,6 +254,13 @@ export class Ragdown {
     }, defaults.takeoverIntervalMs);
     this.takeover.unref();
   }
+}
+
+/** A list of strings that crossed the socket, or undefined for anything else. */
+function stringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((item) => typeof item === "string")
+    ? value
+    : undefined;
 }
 
 /**

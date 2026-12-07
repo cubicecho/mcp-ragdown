@@ -59,10 +59,7 @@ export class Root {
     tag?: string,
     writtenBy?: WrittenBy,
   ): Promise<Hit[]> {
-    const subfolder = normalizeFolder(pathPrefix);
-    const prefixes = (await this.visible()).map(
-      (folder) => `${[folder.name, subfolder].filter(Boolean).join("/")}/`,
-    );
+    const prefixes = await this.visiblePrefixes(normalizeFolder(pathPrefix));
     const hits = await this.rag.recall(query, topK, prefixes, tag, writtenBy);
     return hits.map((hit) => ({ ...hit, ...inFolder(hit.path) }));
   }
@@ -115,7 +112,10 @@ export class Root {
 
   /** The whole index's status, with the counts narrowed to the folders the root sees. */
   async stats(includeFiles: boolean) {
-    const { file_list: all = [], ...stats } = await this.rag.stats(true);
+    const { file_list: all = [], ...stats } = await this.rag.stats(
+      true,
+      await this.visiblePrefixes(),
+    );
     const names = new Set((await this.visible()).map((folder) => folder.name));
     const files = all
       .map((file) => ({ ...inFolder(file.path), chunks: file.chunks }))
@@ -130,9 +130,12 @@ export class Root {
     };
   }
 
-  /** Sync (or with `full`, rebuild) the whole index: there is one, shared by every folder. */
-  sync(full: boolean) {
-    return this.rag.sync(full);
+  /**
+   * Sync the index, or with `full` rebuild the folders the root sees, and report on those. The sync
+   * covers everything: there is one index, shared by every folder.
+   */
+  async sync(full: boolean) {
+    return this.rag.sync(full, await this.visiblePrefixes());
   }
 
   /** The folders an agent may name, each with how much it holds. */
@@ -162,6 +165,17 @@ export class Root {
       createdBy: CREATED_BY,
       ...(title ? { title } : {}),
     });
+  }
+
+  /**
+   * The folders with MCP on as path prefixes, each ending in `/`.
+   *
+   * @param subfolder - a subfolder of each to narrow to; none for the whole folders.
+   */
+  private async visiblePrefixes(subfolder = ""): Promise<string[]> {
+    return (await this.visible()).map(
+      (folder) => `${[folder.name, subfolder].filter(Boolean).join("/")}/`,
+    );
   }
 
   /** The folders with MCP on: all the root shows of the docs dir. */

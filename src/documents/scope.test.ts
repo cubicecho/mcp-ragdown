@@ -70,7 +70,42 @@ describe("Scope", () => {
     const stats = await beta.stats(true);
     expect(stats).toMatchObject({ scope: "projects/beta", files: 2, chunks: 2 });
     expect(stats.file_list?.map((file) => file.path)).toEqual(["backups.md", "kafka.md"]);
-    expect(stats.docs_dir).toBe(join(t.docsDir, "projects/beta"));
+    // Where the docs and the index live on the server's disk is not a scope's to tell.
+    expect(stats).not.toHaveProperty("docs_dir");
+    expect(stats).not.toHaveProperty("data_dir");
+    expect(await new Scope(t.rag).stats(false)).toMatchObject({ docs_dir: t.docsDir, scope: null });
+  });
+
+  it("reports and rebuilds only its own part of the shared index", async () => {
+    const t = await tempSetup({}, "folders");
+    closers.push(t.cleanup);
+    await t.write("work/one.md", "# One\n\nPostgres.");
+    await t.write("work/two.md", "# Two\n\nRedis.");
+    await t.write("home/three.md", "# Three\n\nGarden.");
+    const rag = await Ragdown.start(t.config);
+    closers.push(() => rag.close());
+    await rag.sync(true);
+    const work = await openScope(rag, "work");
+    const home = await openScope(rag, "home");
+    if (!work || !home) {
+      throw new Error("no scope");
+    }
+
+    const stats = await work.stats(false);
+    expect(stats).toMatchObject({ folder: "work", scope: "work", files: 2, chunks: 2 });
+    expect(stats.last_sync).toMatchObject({ added: 2, updated: 0, removed: 0, unchanged: 0 });
+    expect((await home.stats(false)).last_sync).toMatchObject({ added: 1, unchanged: 0 });
+
+    const homeHits = async () => (await home.recall("garden", 5)).map((hit) => hit.path);
+    expect(await homeHits()).toEqual(["three.md"]);
+    expect(await work.sync(true)).toMatchObject({ added: 2, unchanged: 0, chunks: 2 });
+    // The other folder was never dropped: still searchable, and left alone by the rebuild.
+    expect(await homeHits()).toEqual(["three.md"]);
+    expect((await home.stats(false)).last_sync).toMatchObject({ added: 0, unchanged: 1 });
+    expect(await work.sync(false)).toMatchObject({ added: 0, unchanged: 2 });
+
+    const written = await work.writeDocument("three.md", "# Three\n\nKafka.");
+    expect(written.sync).toMatchObject({ added: 1, unchanged: 2 });
   });
 
   it("writes and deletes docs inside its folder only", async () => {
