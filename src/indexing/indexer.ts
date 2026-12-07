@@ -25,6 +25,46 @@ export interface SyncReport {
   ms: number;
 }
 
+/** What one sync did to one document, and how many chunks it embedded for it. */
+export interface FileChange {
+  change: "added" | "updated" | "removed" | "unchanged";
+  chunks: number;
+}
+
+/**
+ * A sync's report with what it did to each document, by path relative to the docs dir, so that
+ * whoever asked for one folder can be told about that folder alone (`narrowReport`).
+ */
+export interface SyncResult extends SyncReport {
+  files: Map<string, FileChange>;
+}
+
+/**
+ * The part of a sync's report about the documents under any of `prefixes` (each ending in `/`), or
+ * all of it without them. Every scope shares the one sync, so it is narrowed after the fact.
+ */
+export function narrowReport(result: SyncResult, prefixes?: string[]): SyncReport {
+  const { files, ...whole } = result;
+  if (!prefixes) {
+    return whole;
+  }
+  const report: SyncReport = {
+    added: 0,
+    updated: 0,
+    removed: 0,
+    unchanged: 0,
+    chunks: 0,
+    ms: whole.ms,
+  };
+  for (const [path, { change, chunks }] of files) {
+    if (prefixes.some((prefix) => path.startsWith(prefix))) {
+      report[change]++;
+      report.chunks += chunks;
+    }
+  }
+  return report;
+}
+
 /** Whether a value that crossed a process boundary is a whole `SyncReport`. */
 export function isSyncReport(value: unknown): value is SyncReport {
   return (
@@ -46,11 +86,11 @@ export class Indexer {
   readonly docsDir: string;
   /** Folders mode: files directly in `docsDir` belong to no folder and are not indexed. */
   readonly skipRootFiles: boolean;
-  lastSync: (SyncReport & { at: string }) | undefined;
+  lastSync: (SyncResult & { at: string }) | undefined;
   private readonly store: Store;
   private readonly embedder: Embedder;
-  private running: Promise<SyncReport> | undefined;
-  private queued: Promise<SyncReport> | undefined;
+  private running: Promise<SyncResult> | undefined;
+  private queued: Promise<SyncResult> | undefined;
   private watcher: FSWatcher | undefined;
   private timer: NodeJS.Timeout | undefined;
   /** The loose files last warned about, so an unchanged list is not logged on every sync. */
@@ -74,7 +114,7 @@ export class Indexer {
    * because something changed, and the running sync may have listed the folder before it did.
    * Any number of callers during one sync share that one follow-up.
    */
-  sync(): Promise<SyncReport> {
+  sync(): Promise<SyncResult> {
     if (this.stopped) {
       return Promise.reject(new Error("the indexer was replaced; sync again"));
     }
@@ -96,10 +136,16 @@ export class Indexer {
     return this.running;
   }
 
-  /** Drop every chunk and index the folder from scratch. */
-  async rebuild(): Promise<SyncReport> {
+  /**
+   * Drop the chunks and index them from scratch: every document's, or with `prefixes` only those
+   * under one of them (each ending in `/`), so one folder's rebuild leaves the others searchable.
+   */
+  async rebuild(prefixes?: string[]): Promise<SyncResult> {
     await this.running?.catch(() => undefined);
-    await this.store.apply([], [...(await this.store.files()).keys()]);
+    const paths = [...(await this.store.files()).keys()].filter(
+      (path) => !prefixes || prefixes.some((prefix) => path.startsWith(prefix)),
+    );
+    await this.store.apply([], paths);
     return this.sync();
   }
 
@@ -156,7 +202,7 @@ export class Indexer {
     this.timer.unref();
   }
 
-  private async run(): Promise<SyncReport> {
+  private async run(): Promise<SyncResult> {
     const started = performance.now();
     const loose: string[] = [];
     const onDisk = await listMarkdown(this.docsDir, this.skipRootFiles ? loose : undefined);
@@ -170,10 +216,22 @@ export class Indexer {
       }
     }
     const indexed = await this.store.files();
-    const report: SyncReport = { added: 0, updated: 0, removed: 0, unchanged: 0, chunks: 0, ms: 0 };
+    const files = new Map<string, FileChange>();
+    const report: SyncResult = {
+      added: 0,
+      updated: 0,
+      removed: 0,
+      unchanged: 0,
+      chunks: 0,
+      ms: 0,
+      files,
+    };
 
     const removed = [...indexed.keys()].filter((path) => !onDisk.has(path));
     report.removed = removed.length;
+    for (const path of removed) {
+      files.set(path, { change: "removed", chunks: 0 });
+    }
 
     let batch: FileUpdate[] = [];
     let batchChunks = 0;
@@ -194,6 +252,7 @@ export class Indexer {
       const known = indexed.get(path);
       if (known && known.mtimeMs === mtimeMs && known.size === size) {
         report.unchanged++;
+        files.set(path, { change: "unchanged", chunks: 0 });
         continue;
       }
       let source: string;
@@ -207,15 +266,14 @@ export class Indexer {
       const hash = contentHash(source);
       if (known?.hash === hash) {
         report.unchanged++;
+        files.set(path, { change: "unchanged", chunks: 0 });
         continue;
       }
       const chunks = chunkMarkdown(source, path);
-      if (known) {
-        report.updated++;
-      } else {
-        report.added++;
-      }
+      const change = known ? "updated" : "added";
+      report[change]++;
       report.chunks += chunks.length;
+      files.set(path, { change, chunks: chunks.length });
       batch.push({
         path,
         hash,

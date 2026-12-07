@@ -391,7 +391,7 @@ function registerTools(
     {
       title: "Index status",
       description:
-        "The documents folder, index size (files, chunks), embedder, whether this process is the indexing primary, and the last sync. include_files lists every indexed file.",
+        "The documents folder, its index size (files, chunks) and what the last sync did to it; the embedder and whether this process is the indexing primary. include_files lists every indexed file.",
       inputSchema: fields(onlyFolder, { include_files: z.boolean().default(false) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -624,7 +624,7 @@ function registerTools(
       {
         title: "Reindex documents",
         description:
-          "Bring the index up to date with the folder now. Changes are normally picked up automatically within a second; use this after bulk edits made while no server was running, or full: true to re-embed everything.",
+          "Bring the index up to date with the folder now, and report what changed in it. Changes are normally picked up automatically within a second; use this after bulk edits made while no server was running, or full: true to re-embed this folder's documents.",
         inputSchema: { full: z.boolean().default(false) },
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       },

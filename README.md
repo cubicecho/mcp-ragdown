@@ -196,9 +196,9 @@ claude mcp add --transport http work-alpha http://localhost:3300/mcp/work/projec
   further inside it. Paths are relative to the subfolder.
 - `ragdown_remember` writes into the subfolder itself; on a folder's own endpoint it writes into
   `<folder>/<RAGDOWN_NOTES_DIR>`.
-- `ragdown_stats` counts the subfolder's files and chunks, and `ragdown_context`'s per-session
-  memory is kept separately for each endpoint.
-- `ragdown_reindex` still syncs everything.
+- `ragdown_stats` counts the subfolder's files, chunks and part of the last sync, and
+  `ragdown_context`'s per-session memory is kept separately for each endpoint.
+- `ragdown_reindex` reports on the subfolder's documents, and `full: true` re-embeds only those.
 
 A missing subfolder, a file, a symlink or a dot-folder is a 404.
 
@@ -262,13 +262,13 @@ middle. A hook that fails or takes longer than min-agent's 3 seconds only loses 
 | `ragdown_read_doc` | Reads a file, or a line range of one, straight from disk. Never clipped. Also takes a wikilink target (`Note#Heading`); see [Obsidian](#obsidian). Returns the text as it is in the file, under one line: `path:start-end of total (hash …)`. The hash is the first 12 characters of the file's SHA-256, which is what `base_hash` takes; the line also says when another document supersedes this one. |
 | `ragdown_backlinks` | The documents that link to a `path` — by wikilink, alias or relative Markdown link — with the lines the links are on. Links in code are not links. |
 | `ragdown_list` | Browses rather than searches. Returns a count, then one line per document: its path, title, tags, the day it last changed, the tool and session that wrote it if an agent did, what supersedes it, and its frontmatter `description`. Takes `path_prefix`, `tag`, `written_by: agent\|user`, `session_id`, `sort: path\|recent` and `limit`. |
-| `ragdown_stats` | Folder, index size, embedder, role (primary or reader), whether a sync is running, and the last sync. |
+| `ragdown_stats` | Folder, index size, embedder, role (primary or reader), whether a sync is running, and the last sync. The counts, the last sync included, are the endpoint's own documents: a folder's at `/mcp/<folder>`, those of every folder with MCP on at `/mcp`. A folder's endpoint names its folder rather than where the docs and the index are on disk. |
 | `ragdown_remember` | Writes a new document (with frontmatter) under `RAGDOWN_NOTES_DIR` and indexes it before returning. Never overwrites a file, and returns the path it chose. `supersedes` lists the documents this one replaces, which search then skips; `session_id` is recorded as provenance. |
 | `ragdown_write` | Rewrites a document at a `path`, or creates one, which gets `created_by: ragdown_write` (and the `session_id`) in its frontmatter. `text` replaces the whole file, which for an existing document needs `base_hash` — the `hash` `ragdown_read_doc` gave — so an agent never overwrites a version it has not read. `append: true` adds `text` at the end instead, or with `heading` at the end of that section. A file that changed since `base_hash` is not written. Returns the new hash, so the next change needs no read. |
 | `ragdown_edit` | Changes part of a document at a `path` without sending the rest: each of `edits` swaps one exact passage (`old_text`) for another (`new_text`). A passage must match exactly, and once unless `replace_all: true`. The edits are made in order, and if any does not apply nothing is written. `base_hash` is optional, since the match already proves the passage is current. A passage that is not found is answered with the nearest one the document does have, to copy from. Returns how many passages were replaced and the new hash. |
 | `ragdown_move` | Renames or moves a document, or a subfolder with everything in it, from `from` to `to`, and rewrites every wikilink and relative Markdown link that pointed at what moved. Returns the documents whose links it updated. Never overwrites what is already at `to`. |
 | `ragdown_delete` | Deletes a document or a subfolder at `path`, for good: there is no trash. A subfolder that holds anything needs `recursive: true`, and then goes with its attachments too. Links to a deleted document are left as they are. With `base_hash` (the `hash` `ragdown_read_doc` gave), a document is deleted only if it has not changed since. |
-| `ragdown_reindex` | Syncs now; `full: true` re-embeds everything. |
+| `ragdown_reindex` | Syncs now; `full: true` re-embeds the endpoint's documents (one folder's at `/mcp/<folder>`, every MCP-on folder's at `/mcp`) and leaves the rest searchable. The sync itself covers every folder, since there is one index, but the report counts the endpoint's own documents. |
 | `ragdown_folders` | At `/mcp` only: the folders with MCP on, one line each with its name, title and how many documents it holds. |
 | `ragdown_create_folder` | At `/mcp` only: makes an empty folder from a `name` and an optional `title`, with MCP on. Never overwrites, and the name follows the web UI's rules. |
 

@@ -203,6 +203,11 @@ export class Scope {
     return !this.dir || rootPath.startsWith(`${this.dir}/`);
   }
 
+  /** The scope as path prefixes for `Ragdown.sync` and `stats`; none at the root, which is all of it. */
+  private prefixes(): string[] | undefined {
+    return this.dir ? [`${this.dir}/`] : undefined;
+  }
+
   /**
    * Resolve a wikilink target within the scope's folder, Obsidian-style (`links.ts`). A target the
    * folder has but this scope does not (a subfolder endpoint linking above itself) is not found.
@@ -348,7 +353,7 @@ export class Scope {
       supersedes: options.supersedes ?? [],
       sessionId: options.sessionId,
     });
-    const sync = await this.rag.sync(false);
+    const sync = await this.rag.sync(false, this.prefixes());
     return {
       path: relative(this.root, full),
       ...(replaced.length > 0
@@ -415,7 +420,7 @@ export class Scope {
       path: relPath,
       created: !existing,
       hash: contentHash(text),
-      sync: await this.rag.sync(false),
+      sync: await this.rag.sync(false, this.prefixes()),
     };
   }
 
@@ -616,7 +621,7 @@ export class Scope {
       from: scoped(moved.from),
       to: scoped(moved.to),
       updated: moved.updated.map(scoped),
-      sync: await this.rag.sync(false),
+      sync: await this.rag.sync(false, this.prefixes()),
     };
   }
 
@@ -647,7 +652,7 @@ export class Scope {
       );
     }
     await unlink(full);
-    return { path: relPath, sync: await this.rag.sync(false) };
+    return { path: relPath, sync: await this.rag.sync(false, this.prefixes()) };
   }
 
   /**
@@ -685,23 +690,35 @@ export class Scope {
     } else {
       await rmdir(full);
     }
-    return { path: relPath, sync: await this.rag.sync(false) };
+    return { path: relPath, sync: await this.rag.sync(false, this.prefixes()) };
   }
 
-  /** Sync (or with `full`, rebuild) the whole index: there is one, shared by every scope. */
+  /**
+   * Sync the index, or with `full` rebuild this scope's part of it, and report on this scope's
+   * documents. The sync covers everything: there is one index, shared by every scope.
+   */
   sync(full: boolean) {
-    return this.rag.sync(full);
+    return this.rag.sync(full, this.prefixes());
   }
 
-  /** The whole index's status, with the file and chunk counts narrowed to this scope. */
+  /**
+   * The index's status as this scope sees it: its own files, chunks and part of the last sync. The
+   * embedder, role and the rest are the server's, shared by every scope. A folder's endpoint is not
+   * told where the docs or the index live on the server's disk.
+   */
   async stats(includeFiles: boolean) {
-    const { file_list: all = [], ...stats } = await this.rag.stats(true);
+    const {
+      file_list: all = [],
+      docs_dir,
+      data_dir,
+      ...stats
+    } = await this.rag.stats(true, this.prefixes());
     const files = all
-      .filter((file) => !this.dir || file.path.startsWith(`${this.dir}/`))
+      .filter((file) => this.contains(file.path))
       .map((file) => ({ ...file, path: this.toScoped(file.path) }));
     return {
+      ...(this.dir ? (this.folder ? { folder: this.folder } : {}) : { docs_dir, data_dir }),
       ...stats,
-      docs_dir: this.root,
       scope: this.dir || null,
       files: files.length,
       chunks: files.reduce((sum, file) => sum + file.chunks, 0),

@@ -62,6 +62,10 @@ describe("Ragdown", () => {
     expect([t.primary.role, reader.role]).toEqual(["primary", "reader"]);
     await t.write("new.md", "# New\n\nKubernetes ingress notes.");
     expect(await reader.sync(false)).toMatchObject({ added: 1 });
+    // The primary narrows the report to the reader's prefixes before it answers.
+    await t.write("sub/other.md", "# Other\n\nTraefik.");
+    expect(await reader.sync(false, ["sub/"])).toMatchObject({ added: 1, unchanged: 0 });
+    expect(await reader.sync(false, ["nowhere/"])).toMatchObject({ added: 0, unchanged: 0 });
     // The reader's own handle on the table sees the primary's commit.
     expect((await reader.recall("kubernetes ingress", 1))[0]?.path).toBe("new.md");
   });

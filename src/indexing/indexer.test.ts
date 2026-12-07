@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { eventually, tempSetup } from "../shared/testing.ts";
 import { HashEmbedder } from "./embedder.ts";
-import { Indexer } from "./indexer.ts";
+import { Indexer, narrowReport } from "./indexer.ts";
 import { Store } from "./store.ts";
 
 let cleanup: (() => Promise<void>) | undefined;
@@ -48,6 +48,40 @@ describe("Indexer", () => {
     await rm(join(t.docsDir, "sub/b.md"));
     expect(await t.indexer.sync()).toMatchObject({ added: 0, updated: 1, removed: 1, chunks: 2 });
     expect(await t.store.count()).toBe(2);
+  });
+
+  it("narrows a sync's report to some folders, and rebuilds only theirs", async () => {
+    const t = await setup();
+    await t.write("a/one.md", "# One\n\nPostgres.");
+    await t.write("a/two.md", "# Two\n\nRedis.\n\n## More\n\nEviction.");
+    await t.write("ab/three.md", "# Three\n\nKafka.");
+    await t.write("b/four.md", "# Four\n\nNginx.");
+    const first = await t.indexer.sync();
+    expect(narrowReport(first)).toEqual({
+      added: 4,
+      updated: 0,
+      removed: 0,
+      unchanged: 0,
+      chunks: 5,
+      ms: first.ms,
+    });
+    // `a/` is a folder, not a string prefix: `ab/` is not in it.
+    expect(narrowReport(first, ["a/"])).toMatchObject({ added: 2, chunks: 3 });
+    expect(narrowReport(first, ["a/", "b/"])).toMatchObject({ added: 3, chunks: 4 });
+    expect(narrowReport(first, [])).toMatchObject({ added: 0, unchanged: 0, chunks: 0 });
+
+    await rm(join(t.docsDir, "b/four.md"));
+    const second = await t.indexer.sync();
+    expect(narrowReport(second, ["b/"])).toMatchObject({ removed: 1, unchanged: 0 });
+    expect(narrowReport(second, ["a/"])).toMatchObject({ removed: 0, unchanged: 2 });
+
+    const rebuilt = await t.indexer.rebuild(["a/"]);
+    expect(narrowReport(rebuilt)).toMatchObject({ added: 2, unchanged: 1, chunks: 3 });
+    expect(t.indexer.lastSync?.files.get("ab/three.md")).toEqual({
+      change: "unchanged",
+      chunks: 0,
+    });
+    expect(await t.store.count()).toBe(4);
   });
 
   it("finds chunks by keyword and by vector, and filters by path prefix", async () => {
