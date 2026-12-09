@@ -128,6 +128,30 @@ const SHOWN_FIELDS: ReadonlySet<string> = new Set([
 /** A document as the file tree lists it: its path within the folder, and the document. */
 type DocEntry = TreeEntry & { doc: DocSummary };
 
+/** The folders a document sits in, outermost first: `a/b/c.md` → `a`, `a/b`. */
+const foldersAbove = (path: string) => {
+  const parts = path.split("/").slice(0, -1);
+  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+};
+
+/**
+ * The tree's open folders: none at first, so a folder reads as its top level, and then whichever
+ * were opened. The way to the open document is opened whenever it changes, so a link to a deep
+ * document still shows it; switching folders starts over.
+ */
+function useOpenFolders(folder: string, selected: string | undefined) {
+  const [open, setOpen] = useState<string[]>([]);
+  const [shown, setShown] = useState({ folder, selected });
+  if (shown.folder !== folder || shown.selected !== selected) {
+    const reset = shown.folder !== folder;
+    setShown({ folder, selected });
+    setOpen((before) => [
+      ...new Set([...(reset ? [] : before), ...(selected ? foldersAbove(selected) : [])]),
+    ]);
+  }
+  return [open, setOpen] as const;
+}
+
 /**
  * The folder's files. Filter narrows the list by title, path, tag and alias as you type, on this
  * side; search asks the index, so it finds what a document says rather than what it is called.
@@ -208,6 +232,12 @@ function DocList({
     () => rows.map((doc): DocEntry => ({ path: withinFolder(doc.path), type: "file", doc })),
     [rows],
   );
+  const [openFolders, setOpenFolders] = useOpenFolders(
+    folder,
+    selected ? withinFolder(selected) : undefined,
+  );
+  // A filter's matches would hide inside shut folders, so while one is on every folder is open.
+  const filtering = (mode === "filter" && text.trim() !== "") || Boolean(tag);
   const chunks = docs.data?.reduce((sum, doc) => sum + doc.chunks, 0) ?? 0;
   const searching = mode === "search" && query !== "";
 
@@ -324,8 +354,12 @@ function DocList({
               </ItemGroup>
             ) : (
               <FileTree
+                key={filtering ? "filtered" : "all"}
                 label="Documents"
                 entries={entries}
+                {...(filtering
+                  ? { defaultOpen: "all" as const }
+                  : { open: openFolders, onOpenChange: setOpenFolders })}
                 selected={selected ? withinFolder(selected) : undefined}
                 onMove={writable ? moveInto : undefined}
                 linkSlot={(node) => (
