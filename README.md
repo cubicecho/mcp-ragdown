@@ -630,7 +630,7 @@ them when it replaces one. A document the user wrote stays the user's however an
 **When a document changed.** `since` and `before` limit `ragdown_recall` and `ragdown_list` to the
 documents whose file last changed in that window, as every hit and list line shows it: `since` on or
 after, `before` strictly before. Each is an ISO date (`2026-12-01`, UTC midnight) or date and time
-(`2026-12-01T09:00:00Z`); anything else is refused, naming the argument. Like every filter, they are
+(`2026-12-01T09:00:00Z`, UTC when it names no zone); anything else is refused, naming the argument. Like every filter, they are
 part of the query both retrievers run, so a document they leave out never takes a place in the result.
 
 **Filtering by frontmatter.** Every top-level frontmatter key is indexed with its values, so

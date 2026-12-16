@@ -57,6 +57,9 @@ const frontmatter = z
 /** What `since` and `before` accept: an ISO 8601 date, or a date and time. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
+/** A date and time with no zone, which `parseDate` reads as UTC. */
+const NO_ZONE = /T[\d:.]+$/;
+
 /** The name the MCP server and `/api/status` give for themselves. */
 export const SERVER_NAME = "ragdown";
 /** The package's own version: semantic-release bumps `package.json`, which ships beside `src`. */
@@ -737,8 +740,8 @@ function dateRange(args: {
 }
 
 /**
- * A date argument in epoch milliseconds; a date with no time is UTC midnight. Undefined when the
- * call left it out or empty.
+ * A date argument in epoch milliseconds; a date with no time is UTC midnight, and a time with no
+ * zone is UTC. Undefined when the call left it out or empty.
  *
  * @throws Refusal when it is not an ISO 8601 date, naming the argument.
  */
@@ -746,7 +749,8 @@ function parseDate(name: string, value: string | undefined): number | undefined 
   if (!value) {
     return undefined;
   }
-  const ms = ISO_DATE.test(value) ? Date.parse(value) : Number.NaN;
+  const utc = NO_ZONE.test(value) ? `${value}Z` : value;
+  const ms = ISO_DATE.test(value) ? Date.parse(utc) : Number.NaN;
   if (Number.isNaN(ms)) {
     throw new Refusal(
       400,

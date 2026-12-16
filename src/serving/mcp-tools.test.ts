@@ -649,6 +649,20 @@ describe.each(BOTH_ERAS)("MCP server, %s era", (_era, via) => {
     expect((await t.call("ragdown_list", { since: "2026-12-10", before: "2026-12-01" })).text).toBe(
       "No documents.",
     );
+    const serverZone = process.env.TZ;
+    process.env.TZ = "America/Chicago";
+    try {
+      // 20:00 with no zone is 20:00 UTC, not 20:00 in the server's zone (02:00 UTC the next day).
+      expect(
+        (await t.list({ since: "2026-12-08T20:00", before: "2026-12-09T01:00" })).paths,
+      ).toEqual(["notes/new.md"]);
+    } finally {
+      if (serverZone === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = serverZone;
+      }
+    }
 
     for (const [tool, args] of [
       ["ragdown_recall", { query: "pg_restore", since: "last week" }],
