@@ -754,8 +754,8 @@ export function filterClause(filters: SearchFilters, superseded: Set<string>): s
     ...(filters.writtenBy ? [`created_by ${filters.writtenBy === "agent" ? "<>" : "="} ''`] : []),
     ...(filters.since !== undefined ? [`mtime_ms >= ${filters.since}`] : []),
     ...(filters.before !== undefined ? [`mtime_ms < ${filters.before}`] : []),
-    ...wantedFields(filters.frontmatter).map(
-      ([key, value]) => `strpos(fields, ${sqlString(`\n${key}=${value}\n`)}) > 0`,
+    ...wantedFields(filters.frontmatter).map(([key, value]) =>
+      ONE_LINE.test(value) ? `strpos(fields, ${sqlString(`\n${key}=${value}\n`)}) > 0` : "false",
     ),
     ...(superseded.size > 0 ? [`path NOT IN (${[...superseded].map(sqlString).join(", ")})`] : []),
   ];
@@ -772,9 +772,14 @@ export function matchesFilters(doc: DocumentInfo, filters: SearchFilters): boole
     (!writtenBy || (writtenBy === "agent") === (doc.createdBy !== "")) &&
     (since === undefined || doc.mtimeMs >= since) &&
     (before === undefined || doc.mtimeMs < before) &&
-    wantedFields(filters.frontmatter).every(([key, value]) => !!doc.fields[key]?.includes(value))
+    wantedFields(filters.frontmatter).every(
+      ([key, value]) => Object.hasOwn(doc.fields, key) && !!doc.fields[key]?.includes(value),
+    )
   );
 }
+
+/** A stored field value: one line, so a wanted value with a line break matches nothing. */
+const ONE_LINE = /^[^\r\n]*$/;
 
 /** A frontmatter filter's key and value pairs as the index stores fields: trimmed, lowercased. */
 function wantedFields(frontmatter: Record<string, string> = {}): [string, string][] {
@@ -794,7 +799,7 @@ function joinFields(fields: Record<string, string[]>): string {
 
 /** The `fields` column as the fields it was written from. */
 function splitFields(column: string): Record<string, string[]> {
-  const fields: Record<string, string[]> = {};
+  const fields: Record<string, string[]> = Object.create(null);
   for (const line of column.split("\n").filter(Boolean)) {
     const at = line.indexOf("=");
     const key = line.slice(0, at);

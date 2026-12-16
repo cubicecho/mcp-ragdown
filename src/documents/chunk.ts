@@ -235,11 +235,11 @@ export function readDocumentMeta(source: string): DocumentMeta {
  * line. A key with no value, or only a nested map under it, is left out.
  */
 function readFields(front: string[]): Record<string, string[]> {
-  const fields: Record<string, string[]> = {};
+  const fields: Record<string, string[]> = Object.create(null);
   for (const line of front) {
     const [, name = "", inline = ""] = /^([^\s:#][^:]*):(?:\s+(.*?))?\s*$/.exec(line) ?? [];
     const key = name.toLowerCase();
-    if (!FIELD_KEY.test(key) || key in fields) {
+    if (!FIELD_KEY.test(key) || Object.hasOwn(fields, key)) {
       continue;
     }
     const isBlockScalar = /^[>|][+-]?$/.test(inline);

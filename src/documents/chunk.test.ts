@@ -224,6 +224,8 @@ describe("readDocumentMeta", () => {
       "empty:",
       "two words: no",
       "url: https://example.com/a",
+      "constructor: Builder",
+      "__proto__: hidden",
       "---",
       "status: not frontmatter",
     ].join("\n");
@@ -233,6 +235,8 @@ describe("readDocumentMeta", () => {
       owners: ["ann", "bob"],
       summary: ["one two"],
       url: ["https://example.com/a"],
+      constructor: ["builder"],
+      ["__proto__"]: ["hidden"],
     });
   });
 

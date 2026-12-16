@@ -365,7 +365,10 @@ describe("Store", () => {
       const embedder: Embedder = new HashEmbedder();
       const store = await Store.open(t.config.dataDir, embedder, true);
       const files = [
-        ["draft.md", "---\nstatus: Draft\nproject: [alpha, beta]\n---\n# A\n\nPostgres tuning."],
+        [
+          "draft.md",
+          "---\nstatus: Draft\nproject: [alpha, beta]\nconstructor: builder\n---\n# A\n\nPostgres tuning.",
+        ],
         [
           "done.md",
           "---\nstatus: done\nproject: alpha\nowner: O'Brien\n---\n# B\n\nPostgres tuning.",
@@ -411,6 +414,12 @@ describe("Store", () => {
         [{ project: "beta", status: "done" }, []],
         [{ owner: "o'brien" }, ["done.md"]],
         [{ missing: "x" }, []],
+        [{ constructor: "builder" }, ["draft.md"]],
+        [{ constructor: "x" }, []],
+        [{ toString: "x" }, []],
+        [{ ["__proto__"]: "x" }, []],
+        [{ status: "draft\nproject=alpha" }, []],
+        [{ status: "draft\r\nproject=alpha" }, []],
         [{}, ["done.md", "draft.md", "plain.md"]],
       ];
       for (const [frontmatter, paths] of cases) {
@@ -423,7 +432,7 @@ describe("Store", () => {
       const { store } = await fielded();
       expect((await store.documents()).map((doc) => [doc.path, doc.fields])).toEqual([
         ["done.md", { status: ["done"], project: ["alpha"], owner: ["o'brien"] }],
-        ["draft.md", { status: ["draft"], project: ["alpha", "beta"] }],
+        ["draft.md", { status: ["draft"], project: ["alpha", "beta"], constructor: ["builder"] }],
         ["plain.md", {}],
       ]);
     });
