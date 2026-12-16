@@ -1,0 +1,33 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:ragdown:ragdown",
+            "tool": "ragdown_context",
+            "input": {
+              "prompt": "${prompt}",
+              "session_id": "claude:${session_id}",
+              "format": "claude-code"
+            }
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:ragdown:ragdown",
+            "tool": "ragdown_context",
+            "input": { "prompt": "", "session_id": "claude:${session_id}", "reset": true }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "mcp-ragdown",
+  "description": "Claude Code plugins for mcp-ragdown",
+  "owner": { "name": "cubicecho", "url": "https://github.com/cubicecho" },
+  "plugins": [
+    {
+      "name": "ragdown",
+      "source": "./integrations/claude-code/ragdown",
+      "description": "Connects a ragdown endpoint and adds the documents related to each prompt to the session's context",
+      "category": "productivity"
+    }
+  ]
+}

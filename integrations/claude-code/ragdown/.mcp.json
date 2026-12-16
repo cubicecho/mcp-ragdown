@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "ragdown": {
+      "type": "http",
+      "url": "${user_config.url}",
+      "headers": { "Authorization": "Bearer ${user_config.token}" }
+    }
+  }
+}
