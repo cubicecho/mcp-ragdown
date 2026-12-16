@@ -1,10 +1,10 @@
 import { createFolder, type Folder, getFolder, listFolders } from "../folders/folder-settings.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
-import type { Hit, WrittenBy } from "../indexing/store.ts";
+import type { Hit } from "../indexing/store.ts";
 import type { Ragdown } from "../serving/engine.ts";
 import { Refusal } from "../shared/refusal.ts";
-import { normalizeFolder, openScope, type Scope, sessionKey } from "./scope.ts";
+import { normalizeFolder, openScope, type Scope, type ScopeFilters, sessionKey } from "./scope.ts";
 
 /** The directory the root's own session memory is kept under: no folder's. */
 const EVERY_FOLDER = "";
@@ -50,17 +50,12 @@ export class Root {
   /**
    * Search every folder at once, as `Scope.recall` searches one.
    *
-   * @param pathPrefix - limits the search to files under this subfolder of each folder.
+   * @param filters - `pathPrefix` is a subfolder of each folder.
    */
-  async recall(
-    query: string,
-    topK: number,
-    pathPrefix?: string,
-    tag?: string,
-    writtenBy?: WrittenBy,
-  ): Promise<Hit[]> {
-    const prefixes = await this.visiblePrefixes(normalizeFolder(pathPrefix));
-    const hits = await this.rag.recall(query, topK, prefixes, tag, writtenBy);
+  async recall(query: string, topK: number, filters: ScopeFilters = {}): Promise<Hit[]> {
+    const { pathPrefix, ...rest } = filters;
+    const pathPrefixes = await this.visiblePrefixes(normalizeFolder(pathPrefix));
+    const hits = await this.rag.recall(query, topK, { ...rest, pathPrefixes });
     return hits.map((hit) => ({ ...hit, ...inFolder(hit.path) }));
   }
 

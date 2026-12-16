@@ -13,7 +13,7 @@ import { join, posix, relative, resolve } from "node:path";
 import { readSettings } from "../folders/folder-settings.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
-import { type Hit, supersededBy, type WrittenBy } from "../indexing/store.ts";
+import { type Hit, matchesFilters, type SearchFilters, supersededBy } from "../indexing/store.ts";
 import type { Ragdown } from "../serving/engine.ts";
 import { checkBaseHash, contentHash, isVersion, shortHash } from "../shared/content-hash.ts";
 import { hasCode } from "../shared/errors.ts";
@@ -35,6 +35,15 @@ import { stampProvenance } from "./provenance.ts";
 import { writeRemembered } from "./remember.ts";
 import { applyReplacements, type Replacement } from "./replacements.ts";
 import { resolvePath } from "./resolve-path.ts";
+
+/**
+ * What a search or a listing in a scope is narrowed to: `SearchFilters`, with one `pathPrefix`
+ * relative to the scope in place of the docs-relative `pathPrefixes`.
+ */
+export type ScopeFilters = Omit<SearchFilters, "pathPrefixes"> & {
+  /** Only files under this folder, relative to the scope. */
+  pathPrefix?: string;
+};
 
 /**
  * The documents as one endpoint sees them, as if its directory were the root: a folder
@@ -78,25 +87,15 @@ export class Scope {
    * Search the documents in this scope. Never waits for a sync: a partial answer (what is indexed
    * so far) beats a hook that times out.
    *
-   * @param pathPrefix - limits the search to files under this folder, relative to the scope.
-   * @param tag - limits it to documents with this tag or one nested under it.
-   * @param writtenBy - limits it to documents an agent wrote, or to the ones the user did.
+   * @param filters - the documents to search, `pathPrefix` relative to the scope.
    */
-  async recall(
-    query: string,
-    topK: number,
-    pathPrefix?: string,
-    tag?: string,
-    writtenBy?: WrittenBy,
-  ): Promise<Hit[]> {
+  async recall(query: string, topK: number, filters: ScopeFilters = {}): Promise<Hit[]> {
+    const { pathPrefix, ...rest } = filters;
     const folder = [this.dir, normalizeFolder(pathPrefix)].filter(Boolean).join("/");
-    const hits = await this.rag.recall(
-      query,
-      topK,
-      folder ? [`${folder}/`] : undefined,
-      tag,
-      writtenBy,
-    );
+    const hits = await this.rag.recall(query, topK, {
+      ...rest,
+      ...(folder ? { pathPrefixes: [`${folder}/`] } : {}),
+    });
     return hits.map((hit) => ({ ...hit, path: this.toScoped(hit.path), ...this.folderTag() }));
   }
 
@@ -549,39 +548,31 @@ export class Scope {
   /**
    * The documents in this scope, for an agent to browse (`ragdown_list`) rather than search.
    *
-   * @param pathPrefix - only documents under this folder, relative to the scope.
-   * @param tag - only documents with this tag or one nested under it, as `recall` filters.
-   * @param sort - `path`, or `recent` for the most recently changed first.
-   * @param writtenBy - only documents an agent wrote, or only the ones the user did.
-   * @param sessionId - only documents whose frontmatter records this session.
+   * @param options - the filters `recall` takes, and:
+   *   - `sort`: `path`, or `recent` for the most recently changed first.
+   *   - `sessionId`: only documents whose frontmatter records this session.
    */
   async listDocuments(
-    options: {
-      pathPrefix?: string;
-      tag?: string;
+    options: ScopeFilters & {
       sort?: "path" | "recent";
       limit?: number;
-      writtenBy?: WrittenBy;
       sessionId?: string;
     } = {},
   ) {
-    const folder = [this.dir, normalizeFolder(options.pathPrefix)].filter(Boolean).join("/");
-    const tag = options.tag?.trim().replace(/^#+/, "").replace(/\/+$/, "").toLowerCase();
+    const { pathPrefix, sort, limit, sessionId, ...rest } = options;
+    const folder = [this.dir, normalizeFolder(pathPrefix)].filter(Boolean).join("/");
+    const filters = { ...rest, ...(folder ? { pathPrefixes: [`${folder}/`] } : {}) };
     const all = await this.rag.documents();
     const by = supersededBy(all);
     const docs = all.filter(
-      (doc) =>
-        (!folder || doc.path.startsWith(`${folder}/`)) &&
-        (!tag || doc.tags.some((t) => t === tag || t.startsWith(`${tag}/`))) &&
-        (!options.writtenBy || (options.writtenBy === "agent") === (doc.createdBy !== "")) &&
-        (!options.sessionId || doc.session === options.sessionId),
+      (doc) => matchesFilters(doc, filters) && (!sessionId || doc.session === sessionId),
     );
-    if (options.sort === "recent") {
+    if (sort === "recent") {
       docs.sort((a, b) => b.mtimeMs - a.mtimeMs);
     }
     return {
       total: docs.length,
-      documents: docs.slice(0, options.limit ?? docs.length).map((doc) => ({
+      documents: docs.slice(0, limit ?? docs.length).map((doc) => ({
         ...this.folderTag(),
         path: this.toScoped(doc.path),
         title: doc.title,

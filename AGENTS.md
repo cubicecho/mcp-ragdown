@@ -58,8 +58,9 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `store.ts`: the LanceDB table, the meta file, and hybrid search (dense + FTS, RRF, or BM25-led
     score fusion for a query that names something: `identifiers.ts`, which the hook uses too; an
     RRF boost for a document the query calls by an alias, `callsByAlias`). Bump
-    `INDEX_VERSION` when the columns change. Tags and aliases have their own columns: never add
-    them (or titles) to `embeddingText`.
+    `INDEX_VERSION` when the columns change. Tags, aliases and frontmatter `fields` have their own
+    columns: never add them (or titles) to `embeddingText`. `filterClause` (search) and
+    `matchesFilters` (listing) apply one `SearchFilters` the same way.
   - `indexer.ts`: diff sync, the single-flight sync queue, and the watcher.
   - `format.ts`: a hit as text for a prompt, and as JSON.
 - `src/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and

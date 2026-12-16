@@ -43,6 +43,8 @@ export interface Config {
   maxPerDocument: number;
   /** How many of a search's best hits have their section's links followed; 0 is none. */
   followLinks: number;
+  /** `RAGDOWN_RECENCY_BOOST`: how much a recently changed document's sections rank up; 0 is off. */
+  recencyBoost: number;
   /** Whether searches, hook calls and reads are recorded in the data dir (`src/usage/`). */
   queryLog: boolean;
   /** Whether `serve` announces itself on the LAN over mDNS (`_mcp._tcp`). `serve` only. */
@@ -140,6 +142,7 @@ export function loadConfig(env: Env = process.env, mode: Mode = "single"): Confi
   const textLimit = int(env, "RAGDOWN_TEXT_LIMIT", defaults.textLimit);
   const maxPerDocument = int(env, "RAGDOWN_MAX_PER_DOCUMENT", defaults.maxPerDocument);
   const followLinks = int(env, "RAGDOWN_FOLLOW_LINKS", defaults.followLinks);
+  const recencyBoost = nonNegative(env, "RAGDOWN_RECENCY_BOOST", defaults.recencyBoost);
   const queryLog = bool(env, "RAGDOWN_QUERY_LOG", defaults.queryLog);
   const lanAdvertise = bool(env, "RAGDOWN_LAN_ADVERTISE", defaults.lanAdvertise);
   const publicUrl = env.RAGDOWN_PUBLIC_URL ? parsePublicUrl(env.RAGDOWN_PUBLIC_URL) : null;
@@ -181,6 +184,7 @@ export function loadConfig(env: Env = process.env, mode: Mode = "single"): Confi
     textLimit,
     maxPerDocument,
     followLinks,
+    recencyBoost,
     queryLog,
     lanAdvertise,
     publicUrl,
@@ -263,6 +267,14 @@ function ratio(env: Env, name: string, fallback: number): number {
   const value = num(env, name, fallback);
   if (value < 0 || value > 1) {
     throw new Error(`${name} must be between 0 and 1, got "${value}"`);
+  }
+  return value;
+}
+
+function nonNegative(env: Env, name: string, fallback: number): number {
+  const value = num(env, name, fallback);
+  if (value < 0) {
+    throw new Error(`${name} must be 0 or more, got "${value}"`);
   }
   return value;
 }
