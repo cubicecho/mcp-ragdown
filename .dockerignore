@@ -21,3 +21,7 @@ site
 Dockerfile
 docker-compose.yml
 .dockerignore
+
+# Client integrations (not part of the server)
+integrations
+.claude-plugin

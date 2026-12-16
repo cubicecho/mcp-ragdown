@@ -99,6 +99,16 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `testing.ts`: temp dirs and real servers for the tests.
 - `web/`: the web UI (React, TanStack Query/Router, Tailwind, cubeui/shadcn). Its own tsconfig;
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
+- `integrations/`: client packaging of the hook, outside the server and the image.
+  - `claude-code/ragdown/`: a Claude Code plugin with no script: `.mcp.json` (the endpoint from the
+    install form's `url` and `token`) and `hooks/hooks.json`, README's `mcp_tool` hooks with the
+    server `plugin:ragdown:ragdown`. `.claude-plugin/marketplace.json` at the root lists it. Its
+    hook inputs must stay README's: `src/integrations.test.ts` checks both, and the tools and
+    arguments against a real endpoint. Check with `claude plugin validate .`; bump its `version`
+    by hand.
+  - `opencode/ragdown/`: an OpenCode plugin, plain dependency-free JavaScript, with its own small
+    MCP client over `fetch` (mcp-skills-manager's) calling `ragdown_context`. Tested against a real
+    `serve` in the same test file.
 - `Dockerfile`: model baked in, unused native binaries pruned. `serve` is the entrypoint.
 
 ## Network discovery
