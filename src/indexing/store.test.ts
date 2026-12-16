@@ -1,6 +1,8 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Table } from "@lancedb/lancedb";
 import { afterEach, describe, expect, it } from "vitest";
-import { chunkMarkdown, embeddingText } from "../documents/chunk.ts";
+import { chunkMarkdown, embeddingText, readDocumentMeta } from "../documents/chunk.ts";
 import { tempSetup } from "../shared/testing.ts";
 import { type Embedder, HashEmbedder } from "./embedder.ts";
 import { callsByAlias, matchesFilters, type SearchFilters, Store } from "./store.ts";
@@ -353,6 +355,91 @@ describe("Store", () => {
       expect(await listed({ since: NOV_30, before: DEC_01 })).toEqual(["mid.md"]);
       expect(await listed({ before: NOV_30 })).toEqual(["old.md"]);
     });
+  });
+
+  describe("filtering by frontmatter fields", () => {
+    /** Three documents on postgres, each with its own frontmatter, indexed as the indexer would. */
+    async function fielded() {
+      const t = await tempSetup();
+      cleanup = t.cleanup;
+      const embedder: Embedder = new HashEmbedder();
+      const store = await Store.open(t.config.dataDir, embedder, true);
+      const files = [
+        ["draft.md", "---\nstatus: Draft\nproject: [alpha, beta]\n---\n# A\n\nPostgres tuning."],
+        [
+          "done.md",
+          "---\nstatus: done\nproject: alpha\nowner: O'Brien\n---\n# B\n\nPostgres tuning.",
+        ],
+        ["plain.md", "# C\n\nPostgres tuning."],
+      ] as const;
+      await store.apply(
+        await Promise.all(
+          files.map(async ([path, markdown]) => {
+            const chunks = chunkMarkdown(markdown, path);
+            const vectors = await embedder.embed(chunks.map(embeddingText), "document");
+            return {
+              path,
+              hash: path,
+              mtimeMs: 0,
+              size: 0,
+              chunks,
+              vectors,
+              supersedes: [],
+              ...readDocumentMeta(markdown),
+            };
+          }),
+        ),
+        [],
+      );
+      const searched = async (frontmatter: Record<string, string>) =>
+        (await store.search("postgres tuning", 5, { frontmatter })).map((hit) => hit.path).sort();
+      const listed = async (frontmatter: Record<string, string>) =>
+        (await store.documents())
+          .filter((doc) => matchesFilters(doc, { frontmatter }))
+          .map((doc) => doc.path);
+      return { store, searched, listed };
+    }
+
+    it("keeps documents whose frontmatter has every pair, in search and listing alike", async () => {
+      const { searched, listed } = await fielded();
+      const cases: [Record<string, string>, string[]][] = [
+        [{ status: "draft" }, ["draft.md"]],
+        [{ Status: " DRAFT " }, ["draft.md"]],
+        [{ project: "alpha" }, ["done.md", "draft.md"]],
+        [{ project: "beta" }, ["draft.md"]],
+        [{ project: "alpha", status: "done" }, ["done.md"]],
+        [{ project: "beta", status: "done" }, []],
+        [{ owner: "o'brien" }, ["done.md"]],
+        [{ missing: "x" }, []],
+        [{}, ["done.md", "draft.md", "plain.md"]],
+      ];
+      for (const [frontmatter, paths] of cases) {
+        expect(await searched(frontmatter)).toEqual(paths);
+        expect(await listed(frontmatter)).toEqual(paths);
+      }
+    });
+
+    it("lists each document's fields as its frontmatter gives them", async () => {
+      const { store } = await fielded();
+      expect((await store.documents()).map((doc) => [doc.path, doc.fields])).toEqual([
+        ["done.md", { status: ["done"], project: ["alpha"], owner: ["o'brien"] }],
+        ["draft.md", { status: ["draft"], project: ["alpha", "beta"] }],
+        ["plain.md", {}],
+      ]);
+    });
+  });
+
+  it("rebuilds an index laid out before the frontmatter fields column", async () => {
+    const t = await tempSetup();
+    cleanup = t.cleanup;
+    const embedder: Embedder = new HashEmbedder();
+    await Store.open(t.config.dataDir, embedder, true);
+    const metaPath = join(t.config.dataDir, "meta.json");
+    const meta = JSON.parse(await readFile(metaPath, "utf8"));
+    await writeFile(metaPath, JSON.stringify({ ...meta, index_version: 5 }));
+
+    const reopened = await Store.open(t.config.dataDir, embedder, true);
+    expect(reopened.rebuiltBecause).toBe("the index layout changed from v5 to v6");
   });
 
   it("builds no vector index for a folder of documents", async () => {

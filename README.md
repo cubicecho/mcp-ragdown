@@ -258,10 +258,10 @@ middle. A hook that fails or takes longer than min-agent's 3 seconds only loses 
 | Tool | What it does |
 | --- | --- |
 | `ragdown_context` | For hooks: the sections related to a `prompt` as a `<ragdown-context>` block, or empty text. Filters by similarity, skips short prompts and slash commands, and never repeats a section for the same `session_id` until `reset: true` forgets what that session was given. `format: claude-code` wraps the block as a Claude Code hook's `additionalContext`. Takes `top_k`, `min_score`, `min_ratio` and `max_chars` to override the folder's `hook` settings and the `RAGDOWN_HOOK_*` defaults. |
-| `ragdown_recall` | Hybrid search. Returns path, line range, heading breadcrumb, tags, similarity and the day the file last changed for each hit, and says when an agent wrote the document. Takes `top_k`, `path_prefix`, `tag`, `written_by: agent\|user`, `since`, `before`, `format: text\|json` and `max_chars`. |
+| `ragdown_recall` | Hybrid search. Returns path, line range, heading breadcrumb, tags, similarity and the day the file last changed for each hit, and says when an agent wrote the document. Takes `top_k`, `path_prefix`, `tag`, `written_by: agent\|user`, `since`, `before`, `frontmatter`, `format: text\|json` and `max_chars`. |
 | `ragdown_read_doc` | Reads a file, or a line range of one, straight from disk. Never clipped. Also takes a wikilink target (`Note#Heading`); see [Obsidian](#obsidian). Returns the text as it is in the file, under one line: `path:start-end of total (hash …)`. The hash is the first 12 characters of the file's SHA-256, which is what `base_hash` takes; the line also says when another document supersedes this one. |
 | `ragdown_backlinks` | The documents that link to a `path` — by wikilink, alias or relative Markdown link — with the lines the links are on. Links in code are not links. |
-| `ragdown_list` | Browses rather than searches. Returns a count, then one line per document: its path, title, tags, the day it last changed, the tool and session that wrote it if an agent did, what supersedes it, and its frontmatter `description`. Takes `path_prefix`, `tag`, `written_by: agent\|user`, `since`, `before`, `session_id`, `sort: path\|recent` and `limit`. |
+| `ragdown_list` | Browses rather than searches. Returns a count, then one line per document: its path, title, tags, the day it last changed, the tool and session that wrote it if an agent did, what supersedes it, and its frontmatter `description`. Takes `path_prefix`, `tag`, `written_by: agent\|user`, `since`, `before`, `frontmatter`, `session_id`, `sort: path\|recent` and `limit`. |
 | `ragdown_stats` | Folder, index size, embedder, role (primary or reader), whether a sync is running, and the last sync. The counts, the last sync included, are the endpoint's own documents: a folder's at `/mcp/<folder>`, those of every folder with MCP on at `/mcp`. A folder's endpoint names its folder rather than where the docs and the index are on disk. |
 | `ragdown_remember` | Writes a new document (with frontmatter) under `RAGDOWN_NOTES_DIR` and indexes it before returning. Never overwrites a file, and returns the path it chose. `supersedes` lists the documents this one replaces, which search then skips; `session_id` is recorded as provenance. |
 | `ragdown_write` | Rewrites a document at a `path`, or creates one, which gets `created_by: ragdown_write` (and the `session_id`) in its frontmatter. `text` replaces the whole file, which for an existing document needs `base_hash` — the `hash` `ragdown_read_doc` gave — so an agent never overwrites a version it has not read. `append: true` adds `text` at the end instead, or with `heading` at the end of that section. A file that changed since `base_hash` is not written. Returns the new hash, so the next change needs no read. |
@@ -618,6 +618,14 @@ documents whose file last changed in that window, as every hit and list line sho
 after, `before` strictly before. Each is an ISO date (`2026-12-01`, UTC midnight) or date and time
 (`2026-12-01T09:00:00Z`); anything else is refused, naming the argument. Like every filter, they are
 part of the query both retrievers run, so a document they leave out never takes a place in the result.
+
+**Filtering by frontmatter.** Every top-level frontmatter key is indexed with its values, so
+`frontmatter: {status: "draft", project: "alpha"}` limits `ragdown_recall` and `ragdown_list` to the
+documents whose frontmatter has every pair. Keys and values compare case-insensitively; a list value
+(`project: [alpha, beta]` or a block of `- alpha` lines) matches any of its items, and a nested map
+matches nothing. Only equality: no ranges or "has this key". The fields are filters, never embedded or
+searched as text. They have a column of their own (index layout v6), so an index built before
+it rebuilds itself once on first start.
 
 **What a document is, before reading it.** A frontmatter `description` (one line, or a YAML block)
 is indexed as metadata and shown by `ragdown_list`, so an agent browsing a folder can choose what to

@@ -154,7 +154,12 @@ export interface DocumentMeta {
   description?: string;
   createdBy?: string;
   session?: string;
+  /** Every top-level frontmatter key and its values, lowercased (`readFields`); absent for none. */
+  fields?: Record<string, string[]>;
 }
+
+/** What a frontmatter key `readFields` keeps looks like: no `=`, space or newline in it. */
+export const FIELD_KEY = /^[A-Za-z0-9_-]+$/;
 
 /**
  * The document's tags and aliases, as Obsidian reads them: frontmatter `tags` (a list, or a string
@@ -169,6 +174,8 @@ export interface DocumentMeta {
  *
  * `createdBy` and `session` are the frontmatter's `created_by` and `session`, which the write tools
  * record: who a document says wrote it, not proof of it. Absent when the frontmatter has neither.
+ *
+ * `fields` is every top-level frontmatter key, for filtering by key and value.
  */
 export function readDocumentMeta(source: string): DocumentMeta {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
@@ -211,13 +218,38 @@ export function readDocumentMeta(source: string): DocumentMeta {
   const description = readScalar(front, "description");
   const createdBy = readScalar(front, "created_by");
   const session = readScalar(front, "session");
+  const fields = readFields(front);
   return {
     tags: [...tags].sort(),
     aliases,
     ...(description ? { description } : {}),
     ...(createdBy ? { createdBy } : {}),
     ...(session ? { session } : {}),
+    ...(Object.keys(fields).length > 0 ? { fields } : {}),
   };
+}
+
+/**
+ * Every top-level frontmatter key whose name `FIELD_KEY` allows, with its values trimmed, unquoted
+ * and lowercased: a list (`[a, b]` or `- a` lines) gives one value per item, a block scalar one
+ * line. A key with no value, or only a nested map under it, is left out.
+ */
+function readFields(front: string[]): Record<string, string[]> {
+  const fields: Record<string, string[]> = {};
+  for (const line of front) {
+    const [, name = "", inline = ""] = /^([^\s:#][^:]*):(?:\s+(.*?))?\s*$/.exec(line) ?? [];
+    const key = name.toLowerCase();
+    if (!FIELD_KEY.test(key) || key in fields) {
+      continue;
+    }
+    const isBlockScalar = /^[>|][+-]?$/.test(inline);
+    const raw = isBlockScalar ? [readScalar(front, name) ?? ""] : readList(front, name);
+    const values = [...new Set(raw.map((value) => value.trim().toLowerCase()).filter(Boolean))];
+    if (values.length > 0) {
+      fields[key] = values;
+    }
+  }
+  return fields;
 }
 
 /**

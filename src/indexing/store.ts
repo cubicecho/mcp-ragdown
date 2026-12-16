@@ -19,7 +19,7 @@ const META_FILE_MODE = 0o600;
  * rebuilt rather than queried with columns it does not have. Separate from `CHUNKER_VERSION`: the
  * chunks may be unchanged and still be stored differently.
  */
-const INDEX_VERSION = 5;
+const INDEX_VERSION = 6;
 
 /** What the index remembers about a file, to decide on the next sync whether it changed. */
 export interface FileState {
@@ -46,6 +46,8 @@ export interface DocumentInfo {
   createdBy: string;
   /** The frontmatter's `session`: the conversation it was written in. Empty when not recorded. */
   session: string;
+  /** Every top-level frontmatter key and its values, lowercased (`readDocumentMeta`). */
+  fields: Record<string, string[]>;
 }
 
 /** How `Store.search` shapes its result, past what it searches for. */
@@ -86,6 +88,11 @@ export interface SearchFilters {
   since?: number;
   /** Only documents whose file changed before this time, in epoch milliseconds. */
   before?: number;
+  /**
+   * Only documents whose frontmatter gives each key this value, or a list holding it; keys and
+   * values compare case-insensitively. Keys are as `FIELD_KEY` allows. Empty is no filter.
+   */
+  frontmatter?: Record<string, string>;
 }
 
 /** A document read, chunked and embedded, ready to replace what the index holds for its path. */
@@ -107,6 +114,8 @@ export interface FileUpdate {
   /** Frontmatter `created_by` and `session` (`readDocumentMeta`); empty when omitted. */
   createdBy?: string;
   session?: string;
+  /** Every top-level frontmatter key and its values (`readDocumentMeta`); none when omitted. */
+  fields?: Record<string, string[]>;
 }
 
 /** One chunk a search returned. */
@@ -197,6 +206,11 @@ interface Row {
   /** The file's `created_by` and `session` frontmatter; the same on every row of a file. */
   created_by: string;
   session: string;
+  /**
+   * The document's frontmatter as lowercased `key=value` lines, one per value of a list, with a
+   * newline at each end (`\nstatus=draft\n`), so a field filter is a substring test. Empty for none.
+   */
+  fields: string;
   line_start: number;
   line_end: number;
   /** Written as a number array; read back as an Arrow vector. */
@@ -326,6 +340,7 @@ export class Store {
       | "description"
       | "created_by"
       | "session"
+      | "fields"
     >[] = await this.table
       .query()
       .select([
@@ -339,6 +354,7 @@ export class Store {
         "description",
         "created_by",
         "session",
+        "fields",
       ])
       .toArray();
     const docs = new Map<string, DocumentInfo>();
@@ -359,6 +375,7 @@ export class Store {
           description: row.description,
           createdBy: row.created_by,
           session: row.session,
+          fields: splitFields(row.fields),
         });
       }
     }
@@ -400,6 +417,7 @@ export class Store {
         description: u.description ?? "",
         created_by: u.createdBy ?? "",
         session: u.session ?? "",
+        fields: joinFields(u.fields ?? {}),
         line_start: chunk.lineStart,
         line_end: chunk.lineEnd,
         vector: Array.from(u.vectors[i] ?? []),
@@ -720,6 +738,9 @@ export function filterClause(filters: SearchFilters, superseded: Set<string>): s
     ...(filters.writtenBy ? [`created_by ${filters.writtenBy === "agent" ? "<>" : "="} ''`] : []),
     ...(filters.since !== undefined ? [`mtime_ms >= ${filters.since}`] : []),
     ...(filters.before !== undefined ? [`mtime_ms < ${filters.before}`] : []),
+    ...wantedFields(filters.frontmatter).map(
+      ([key, value]) => `strpos(fields, ${sqlString(`\n${key}=${value}\n`)}) > 0`,
+    ),
     ...(superseded.size > 0 ? [`path NOT IN (${[...superseded].map(sqlString).join(", ")})`] : []),
   ];
   return clauses.length > 0 ? clauses.join(" AND ") : undefined;
@@ -734,8 +755,36 @@ export function matchesFilters(doc: DocumentInfo, filters: SearchFilters): boole
     (!tag || doc.tags.some((t) => t === tag || t.startsWith(`${tag}/`))) &&
     (!writtenBy || (writtenBy === "agent") === (doc.createdBy !== "")) &&
     (since === undefined || doc.mtimeMs >= since) &&
-    (before === undefined || doc.mtimeMs < before)
+    (before === undefined || doc.mtimeMs < before) &&
+    wantedFields(filters.frontmatter).every(([key, value]) => !!doc.fields[key]?.includes(value))
   );
+}
+
+/** A frontmatter filter's key and value pairs as the index stores fields: trimmed, lowercased. */
+function wantedFields(frontmatter: Record<string, string> = {}): [string, string][] {
+  return Object.entries(frontmatter).map(([key, value]) => [
+    key.trim().toLowerCase(),
+    value.trim().toLowerCase(),
+  ]);
+}
+
+/** Frontmatter fields as the `fields` column stores them. */
+function joinFields(fields: Record<string, string[]>): string {
+  const lines = Object.entries(fields).flatMap(([key, values]) =>
+    values.map((value) => `${key}=${value}`),
+  );
+  return lines.length > 0 ? `\n${lines.join("\n")}\n` : "";
+}
+
+/** The `fields` column as the fields it was written from. */
+function splitFields(column: string): Record<string, string[]> {
+  const fields: Record<string, string[]> = {};
+  for (const line of column.split("\n").filter(Boolean)) {
+    const at = line.indexOf("=");
+    const key = line.slice(0, at);
+    fields[key] = [...(fields[key] ?? []), line.slice(at + 1)];
+  }
+  return fields;
 }
 
 /** A tag filter as the index stores tags: no leading `#`, no trailing `/`, lowercase. */
@@ -867,6 +916,7 @@ function schema(dim: number): Schema {
     new Field("description", new Utf8(), false),
     new Field("created_by", new Utf8(), false),
     new Field("session", new Utf8(), false),
+    new Field("fields", new Utf8(), false),
     new Field("line_start", new Int32(), false),
     new Field("line_end", new Int32(), false),
     new Field("vector", new FixedSizeList(dim, new Field("item", new Float32(), true)), false),

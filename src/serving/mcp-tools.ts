@@ -8,6 +8,7 @@ import {
   type ToolAnnotations,
 } from "@cubicecho/mcp-host";
 import { z } from "zod";
+import { FIELD_KEY } from "../documents/chunk.ts";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
 import type { HookTrace } from "../hook/hook-context.ts";
@@ -46,6 +47,12 @@ const since = z
   .optional()
   .describe("Only documents changed on or after this date (ISO, e.g. 2026-12-01)");
 const before = z.string().optional().describe("Only documents changed before this date");
+
+/** The `frontmatter` filter of the search and list tools. */
+const frontmatter = z
+  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+  .optional()
+  .describe("Only documents whose frontmatter has each key: value, e.g. {status: 'draft'}");
 
 /** What `since` and `before` accept: an ISO 8601 date, or a date and time. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
@@ -187,6 +194,7 @@ function registerTools(
         written_by: writtenBy,
         since,
         before,
+        frontmatter,
         format: z.enum(["text", "json"]).default("text"),
         max_chars: z
           .number()
@@ -205,6 +213,7 @@ function registerTools(
           tag: args.tag,
           writtenBy: args.written_by,
           ...dateRange(args),
+          frontmatter: frontmatterFilter(args.frontmatter),
         });
         rag.rag.queryLog.search({
           endpoint: "ragdown_recall",
@@ -217,6 +226,7 @@ function registerTools(
             written_by: args.written_by,
             since: args.since,
             before: args.before,
+            frontmatter: loggedFrontmatter(args.frontmatter),
           }),
           hits: hits.map((hit) => loggedHit(hit, dirOf(rag))),
           ms: elapsed(started),
@@ -366,7 +376,7 @@ function registerTools(
     {
       title: "List documents",
       description:
-        "Browse the documents rather than search them. Returns one line per document: its path, title, tags and last change, who wrote it and in which session when an agent did, and its description when its frontmatter has one. Optionally under a subfolder, with a tag, by who wrote it, changed in a date range, or from one session. sort: 'recent' puts the most recently changed first.",
+        "Browse the documents rather than search them. Returns one line per document: its path, title, tags and last change, who wrote it and in which session when an agent did, and its description when its frontmatter has one. Optionally under a subfolder, with a tag, by who wrote it, changed in a date range, by frontmatter fields, or from one session. sort: 'recent' puts the most recently changed first.",
       inputSchema: fields(onlyFolder, {
         path_prefix: z
           .string()
@@ -379,6 +389,7 @@ function registerTools(
         written_by: writtenBy,
         since,
         before,
+        frontmatter,
         session_id: z
           .string()
           .optional()
@@ -396,6 +407,7 @@ function registerTools(
             tag: args.tag,
             writtenBy: args.written_by,
             ...dateRange(args),
+            frontmatter: frontmatterFilter(args.frontmatter),
             sessionId: args.session_id || undefined,
             sort: args.sort,
             limit: args.limit,
@@ -742,6 +754,38 @@ function parseDate(name: string, value: string | undefined): number | undefined 
     );
   }
   return ms;
+}
+
+/**
+ * A `frontmatter` argument as the filter takes it, every value a string.
+ *
+ * @throws Refusal for a key the index never stores, naming it.
+ */
+function frontmatterFilter(
+  fields: Record<string, string | number | boolean> | undefined,
+): Record<string, string> | undefined {
+  if (!fields) {
+    return undefined;
+  }
+  const badKey = Object.keys(fields).find((key) => !FIELD_KEY.test(key.trim()));
+  if (badKey !== undefined) {
+    throw new Refusal(
+      400,
+      `frontmatter keys are letters, digits, _ and -, so ${JSON.stringify(badKey)} matches no document`,
+    );
+  }
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, String(value)]));
+}
+
+/** A `frontmatter` argument as the query log records it: `key=value` pairs. */
+function loggedFrontmatter(
+  fields: Record<string, string | number | boolean> | undefined,
+): string | undefined {
+  return fields
+    ? Object.entries(fields)
+        .map(([key, value]) => `${key}=${value}`)
+        .join(", ")
+    : undefined;
 }
 
 const elapsed = (started: number) => Math.round(performance.now() - started);

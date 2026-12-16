@@ -666,6 +666,46 @@ describe.each(BOTH_ERAS)("MCP server, %s era", (_era, via) => {
     expect(logged[0]?.filters).toEqual({ since: "2026-12-01" });
   });
 
+  it("searches and lists by frontmatter fields, and logs them", async () => {
+    const t = await connect({ RAGDOWN_QUERY_LOG: "true" });
+    await t.write(
+      "notes/a.md",
+      "---\nstatus: draft\nproject: [alpha]\npriority: 1\n---\npg_restore A.",
+    );
+    await t.write("notes/b.md", "---\nstatus: Done\nproject: alpha\n---\npg_restore B.");
+    await t.rag.sync(false);
+    const found = async (frontmatter: Record<string, unknown>) =>
+      (
+        JSON.parse(
+          (await t.call("ragdown_recall", { query: "pg_restore", format: "json", frontmatter }))
+            .text,
+        ).hits as { path: string }[]
+      )
+        .map((hit) => hit.path)
+        .sort();
+
+    expect(await found({ project: "alpha" })).toEqual(["notes/a.md", "notes/b.md"]);
+    expect(await found({ project: "alpha", status: "done" })).toEqual(["notes/b.md"]);
+    expect(await found({ priority: 1 })).toEqual(["notes/a.md"]);
+    expect((await t.list({ frontmatter: { status: "draft" } })).paths).toEqual(["notes/a.md"]);
+    expect((await t.call("ragdown_list", { frontmatter: { status: "gone" } })).text).toBe(
+      "No documents.",
+    );
+
+    const refused = await t.call("ragdown_recall", {
+      query: "pg_restore",
+      frontmatter: { "status=done": "x" },
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('"status=done" matches no document');
+
+    const logged = (await readFile(join(t.config.dataDir, "query-log.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { filters?: Record<string, string> });
+    expect(logged[1]?.filters).toEqual({ frontmatter: "project=alpha, status=done" });
+  });
+
   it("lists a document's description, which is not searched", async () => {
     const t = await connect();
     await t.write("ops/dr.md", "---\ndescription: Zebra crossing plan\n---\n# DR\n\nFail over.");
@@ -828,6 +868,19 @@ describe.each(BOTH_ERAS)("MCP server at the root, %s era", (_era, via) => {
     expect(await t.found({ since: "2026-12-01" })).toEqual(["[dev] style.md"]);
     expect((await t.call("ragdown_list", { before: "2026-12-01" })).text).toMatch(
       /^documents: 1\n\[ops\] backups\.md/,
+    );
+  });
+
+  it("searches and lists every folder by frontmatter fields", async () => {
+    const t = await connectRoot();
+    await t.write(
+      "dev/style.md",
+      "---\nstatus: draft\n---\n# Style\n\nPostgres names are snake_case.",
+    );
+    await t.rag.sync(false);
+    expect(await t.found({ frontmatter: { status: "draft" } })).toEqual(["[dev] style.md"]);
+    expect((await t.call("ragdown_list", { frontmatter: { status: "draft" } })).text).toMatch(
+      /^documents: 1\n\[dev\] style\.md/,
     );
   });
 
