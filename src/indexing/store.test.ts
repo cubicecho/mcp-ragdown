@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { chunkMarkdown, embeddingText } from "../documents/chunk.ts";
 import { tempSetup } from "../shared/testing.ts";
 import { type Embedder, HashEmbedder } from "./embedder.ts";
-import { callsByAlias, Store } from "./store.ts";
+import { callsByAlias, matchesFilters, type SearchFilters, Store } from "./store.ts";
 
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -294,6 +294,64 @@ describe("Store", () => {
       expect(await linkedPaths(false)).toContain("home/Restore procedure.md");
       // Each folder a vault of its own: `home` is out of `work`'s reach.
       expect(await linkedPaths(true)).toEqual([]);
+    });
+  });
+
+  describe("filtering by when a document changed", () => {
+    const DAY_MS = 86_400_000;
+    const NOV_30 = Date.parse("2026-11-30");
+    const DEC_01 = Date.parse("2026-12-01");
+    const DEC_08 = Date.parse("2026-12-08");
+
+    /** Three documents on postgres, changed a week apart; `old.md` says the most about it. */
+    async function dated() {
+      const t = await tempSetup();
+      cleanup = t.cleanup;
+      const embedder: Embedder = new HashEmbedder();
+      const store = await Store.open(t.config.dataDir, embedder, true);
+      const files = [
+        ["old.md", "# Postgres\n\nPostgres postgres replication postgres.", NOV_30 - 7 * DAY_MS],
+        ["mid.md", "# Notes\n\nPostgres replication.", NOV_30],
+        ["new.md", "# Later\n\nPostgres again.", DEC_08],
+      ] as const;
+      await store.apply(
+        await Promise.all(
+          files.map(async ([path, markdown, mtimeMs]) => {
+            const chunks = chunkMarkdown(markdown, path);
+            const vectors = await embedder.embed(chunks.map(embeddingText), "document");
+            return { path, hash: path, mtimeMs, size: 0, chunks, vectors, supersedes: [] };
+          }),
+        ),
+        [],
+      );
+      const paths = async (filters: SearchFilters, limit = 5) =>
+        (await store.search("postgres replication", limit, filters)).map((hit) => hit.path).sort();
+      return { store, paths };
+    }
+
+    it("keeps documents changed since a time, before one, or in a window", async () => {
+      const { paths } = await dated();
+      expect(await paths({ since: NOV_30 })).toEqual(["mid.md", "new.md"]);
+      expect(await paths({ before: NOV_30 })).toEqual(["old.md"]);
+      expect(await paths({ since: NOV_30, before: DEC_01 })).toEqual(["mid.md"]);
+      expect(await paths({ since: DEC_08, before: DEC_01 })).toEqual([]);
+    });
+
+    it("leaves a document out before ranking, so it cannot take a place in a short result", async () => {
+      const { store, paths } = await dated();
+      expect((await store.search("postgres replication", 1))[0]?.path).toBe("old.md");
+      expect(await paths({ since: NOV_30 }, 1)).toHaveLength(1);
+      expect(await paths({ since: NOV_30 }, 1)).not.toContain("old.md");
+    });
+
+    it("lists by the same rule", async () => {
+      const { store } = await dated();
+      const listed = (filters: SearchFilters) =>
+        store
+          .documents()
+          .then((docs) => docs.filter((doc) => matchesFilters(doc, filters)).map((d) => d.path));
+      expect(await listed({ since: NOV_30, before: DEC_01 })).toEqual(["mid.md"]);
+      expect(await listed({ before: NOV_30 })).toEqual(["old.md"]);
     });
   });
 

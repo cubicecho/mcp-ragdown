@@ -13,7 +13,7 @@ import { join, posix, relative, resolve } from "node:path";
 import { readSettings } from "../folders/folder-settings.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
-import { type Hit, normalizeTag, type SearchFilters, supersededBy } from "../indexing/store.ts";
+import { type Hit, matchesFilters, type SearchFilters, supersededBy } from "../indexing/store.ts";
 import type { Ragdown } from "../serving/engine.ts";
 import { checkBaseHash, contentHash, isVersion, shortHash } from "../shared/content-hash.ts";
 import { hasCode } from "../shared/errors.ts";
@@ -559,23 +559,20 @@ export class Scope {
       sessionId?: string;
     } = {},
   ) {
-    const folder = [this.dir, normalizeFolder(options.pathPrefix)].filter(Boolean).join("/");
-    const tag = normalizeTag(options.tag);
+    const { pathPrefix, sort, limit, sessionId, ...rest } = options;
+    const folder = [this.dir, normalizeFolder(pathPrefix)].filter(Boolean).join("/");
+    const filters = { ...rest, ...(folder ? { pathPrefixes: [`${folder}/`] } : {}) };
     const all = await this.rag.documents();
     const by = supersededBy(all);
     const docs = all.filter(
-      (doc) =>
-        (!folder || doc.path.startsWith(`${folder}/`)) &&
-        (!tag || doc.tags.some((t) => t === tag || t.startsWith(`${tag}/`))) &&
-        (!options.writtenBy || (options.writtenBy === "agent") === (doc.createdBy !== "")) &&
-        (!options.sessionId || doc.session === options.sessionId),
+      (doc) => matchesFilters(doc, filters) && (!sessionId || doc.session === sessionId),
     );
-    if (options.sort === "recent") {
+    if (sort === "recent") {
       docs.sort((a, b) => b.mtimeMs - a.mtimeMs);
     }
     return {
       total: docs.length,
-      documents: docs.slice(0, options.limit ?? docs.length).map((doc) => ({
+      documents: docs.slice(0, limit ?? docs.length).map((doc) => ({
         ...this.folderTag(),
         path: this.toScoped(doc.path),
         title: doc.title,

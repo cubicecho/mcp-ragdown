@@ -82,6 +82,10 @@ export interface SearchFilters {
   tag?: string;
   /** Only documents an agent wrote, or only the ones the user did. */
   writtenBy?: WrittenBy;
+  /** Only documents whose file changed at or after this time, in epoch milliseconds. */
+  since?: number;
+  /** Only documents whose file changed before this time, in epoch milliseconds. */
+  before?: number;
 }
 
 /** A document read, chunked and embedded, ready to replace what the index holds for its path. */
@@ -714,9 +718,24 @@ export function filterClause(filters: SearchFilters, superseded: Set<string>): s
         ]
       : []),
     ...(filters.writtenBy ? [`created_by ${filters.writtenBy === "agent" ? "<>" : "="} ''`] : []),
+    ...(filters.since !== undefined ? [`mtime_ms >= ${filters.since}`] : []),
+    ...(filters.before !== undefined ? [`mtime_ms < ${filters.before}`] : []),
     ...(superseded.size > 0 ? [`path NOT IN (${[...superseded].map(sqlString).join(", ")})`] : []),
   ];
   return clauses.length > 0 ? clauses.join(" AND ") : undefined;
+}
+
+/** Whether a listed document passes `filters`, as `filterClause` decides it for a search. */
+export function matchesFilters(doc: DocumentInfo, filters: SearchFilters): boolean {
+  const { pathPrefixes, writtenBy, since, before } = filters;
+  const tag = normalizeTag(filters.tag);
+  return (
+    (!pathPrefixes || pathPrefixes.some((prefix) => doc.path.startsWith(prefix))) &&
+    (!tag || doc.tags.some((t) => t === tag || t.startsWith(`${tag}/`))) &&
+    (!writtenBy || (writtenBy === "agent") === (doc.createdBy !== "")) &&
+    (since === undefined || doc.mtimeMs >= since) &&
+    (before === undefined || doc.mtimeMs < before)
+  );
 }
 
 /** A tag filter as the index stores tags: no leading `#`, no trailing `/`, lowercase. */

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { type CallToolResult, createMcpHttpHandler } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
@@ -618,6 +618,54 @@ describe.each(BOTH_ERAS)("MCP server, %s era", (_era, via) => {
     expect((await t.call("ragdown_list", { session_id: "nobody" })).text).toBe("No documents.");
   });
 
+  it("searches and lists only the documents changed in a date range, and logs it", async () => {
+    const t = await connect({ RAGDOWN_QUERY_LOG: "true" });
+    await t.write("notes/old.md", "# Old\n\nThe pg_restore flags we used before.");
+    await t.write("notes/new.md", "# New\n\nThe pg_restore flags we use now.");
+    // The connect already indexed ops/backups.md at today's time.
+    await utimes(join(t.docsDir, "notes/old.md"), new Date("2026-11-02"), new Date("2026-11-02"));
+    await utimes(join(t.docsDir, "notes/new.md"), new Date("2026-12-09"), new Date("2026-12-09"));
+    await t.rag.sync(false);
+    const found = async (args: Record<string, unknown>) =>
+      [
+        ...new Set(
+          (
+            JSON.parse(
+              (await t.call("ragdown_recall", { query: "pg_restore", format: "json", ...args }))
+                .text,
+            ).hits as { path: string }[]
+          ).map((hit) => hit.path),
+        ),
+      ].sort();
+
+    expect(await found({ since: "2026-12-01" })).toEqual(["notes/new.md", "ops/backups.md"]);
+    expect(await found({ before: "2026-12-01" })).toEqual(["notes/old.md"]);
+    expect(await found({ since: "2026-12-01", before: "2026-12-10T00:00:00Z" })).toEqual([
+      "notes/new.md",
+    ]);
+    expect((await t.list({ since: "2026-11-01", before: "2026-12-01" })).paths).toEqual([
+      "notes/old.md",
+    ]);
+    expect((await t.call("ragdown_list", { since: "2026-12-10", before: "2026-12-01" })).text).toBe(
+      "No documents.",
+    );
+
+    for (const [tool, args] of [
+      ["ragdown_recall", { query: "pg_restore", since: "last week" }],
+      ["ragdown_list", { before: "2026-13-45" }],
+    ] as const) {
+      const refused = await t.call(tool, args);
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toMatch(/^(since|before) must be a date such as 2026-12-01/);
+    }
+
+    const logged = (await readFile(join(t.config.dataDir, "query-log.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { filters?: Record<string, string> });
+    expect(logged[0]?.filters).toEqual({ since: "2026-12-01" });
+  });
+
   it("lists a document's description, which is not searched", async () => {
     const t = await connect();
     await t.write("ops/dr.md", "---\ndescription: Zebra crossing plan\n---\n# DR\n\nFail over.");
@@ -770,6 +818,17 @@ describe.each(BOTH_ERAS)("MCP server at the root, %s era", (_era, via) => {
     expect(hidden.isError).toBe(true);
     expect(hidden.text).toContain("ragdown_folders");
     expect(hidden.text.replace("private", "nope")).toBe(missing.text);
+  });
+
+  it("searches and lists every folder by date range", async () => {
+    const t = await connectRoot();
+    await utimes(join(t.docsDir, "ops/backups.md"), new Date("2026-11-02"), new Date("2026-11-02"));
+    await t.rag.sync(true);
+    expect(await t.found({ before: "2026-12-01" })).toEqual(["[ops] backups.md"]);
+    expect(await t.found({ since: "2026-12-01" })).toEqual(["[dev] style.md"]);
+    expect((await t.call("ragdown_list", { before: "2026-12-01" })).text).toMatch(
+      /^documents: 1\n\[ops\] backups\.md/,
+    );
   });
 
   it("lists folders and documents, and counts only what an agent may see", async () => {

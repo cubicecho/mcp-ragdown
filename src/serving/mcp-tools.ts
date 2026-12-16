@@ -12,9 +12,11 @@ import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
 import type { HookTrace } from "../hook/hook-context.ts";
 import { formatHits, hitJson } from "../indexing/format.ts";
+import type { SearchFilters } from "../indexing/store.ts";
 import type { Config } from "../shared/config.ts";
 import { defaults } from "../shared/defaults.ts";
 import { errorMessage } from "../shared/errors.ts";
+import { Refusal } from "../shared/refusal.ts";
 import { docsPath, loggedHit, loggedTrace } from "../usage/query-log.ts";
 import { documentLink, type ResourceLink, registerDocuments } from "./mcp-resources.ts";
 import {
@@ -37,6 +39,16 @@ const writtenBy = z
   .describe(
     "Only documents an agent wrote ('agent': frontmatter has created_by) or only the user's own ('user')",
   );
+
+/** The `since` and `before` filters of the search and list tools, on the file's last change. */
+const since = z
+  .string()
+  .optional()
+  .describe("Only documents changed on or after this date (ISO, e.g. 2026-12-01)");
+const before = z.string().optional().describe("Only documents changed before this date");
+
+/** What `since` and `before` accept: an ISO 8601 date, or a date and time. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /** The name the MCP server and `/api/status` give for themselves. */
 export const SERVER_NAME = "ragdown";
@@ -173,6 +185,8 @@ function registerTools(
             "Only search documents with this tag (frontmatter tags or inline #tags); 'project' also matches 'project/alpha'",
           ),
         written_by: writtenBy,
+        since,
+        before,
         format: z.enum(["text", "json"]).default("text"),
         max_chars: z
           .number()
@@ -190,6 +204,7 @@ function registerTools(
           pathPrefix: args.path_prefix,
           tag: args.tag,
           writtenBy: args.written_by,
+          ...dateRange(args),
         });
         rag.rag.queryLog.search({
           endpoint: "ragdown_recall",
@@ -200,6 +215,8 @@ function registerTools(
             path_prefix: args.path_prefix,
             tag: args.tag,
             written_by: args.written_by,
+            since: args.since,
+            before: args.before,
           }),
           hits: hits.map((hit) => loggedHit(hit, dirOf(rag))),
           ms: elapsed(started),
@@ -349,7 +366,7 @@ function registerTools(
     {
       title: "List documents",
       description:
-        "Browse the documents rather than search them. Returns one line per document: its path, title, tags and last change, who wrote it and in which session when an agent did, and its description when its frontmatter has one. Optionally under a subfolder, with a tag, by who wrote it, or from one session. sort: 'recent' puts the most recently changed first.",
+        "Browse the documents rather than search them. Returns one line per document: its path, title, tags and last change, who wrote it and in which session when an agent did, and its description when its frontmatter has one. Optionally under a subfolder, with a tag, by who wrote it, changed in a date range, or from one session. sort: 'recent' puts the most recently changed first.",
       inputSchema: fields(onlyFolder, {
         path_prefix: z
           .string()
@@ -360,6 +377,8 @@ function registerTools(
           .optional()
           .describe("Only documents with this tag; 'project' also matches 'project/alpha'"),
         written_by: writtenBy,
+        since,
+        before,
         session_id: z
           .string()
           .optional()
@@ -376,6 +395,7 @@ function registerTools(
             pathPrefix: args.path_prefix,
             tag: args.tag,
             writtenBy: args.written_by,
+            ...dateRange(args),
             sessionId: args.session_id || undefined,
             sort: args.sort,
             limit: args.limit,
@@ -694,6 +714,34 @@ function dirOf(rag: Scope | Root): string | undefined {
 function filters(set: Record<string, string | undefined>): Record<string, string> | undefined {
   const named = Object.entries(set).filter((entry): entry is [string, string] => !!entry[1]);
   return named.length > 0 ? Object.fromEntries(named) : undefined;
+}
+
+/** The `since` and `before` a call gave, as the epoch milliseconds the filters take. */
+function dateRange(args: {
+  since?: string;
+  before?: string;
+}): Pick<SearchFilters, "since" | "before"> {
+  return { since: parseDate("since", args.since), before: parseDate("before", args.before) };
+}
+
+/**
+ * A date argument in epoch milliseconds; a date with no time is UTC midnight. Undefined when the
+ * call left it out or empty.
+ *
+ * @throws Refusal when it is not an ISO 8601 date, naming the argument.
+ */
+function parseDate(name: string, value: string | undefined): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const ms = ISO_DATE.test(value) ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(ms)) {
+    throw new Refusal(
+      400,
+      `${name} must be a date such as 2026-12-01, or a date and time such as 2026-12-01T09:00:00Z`,
+    );
+  }
+  return ms;
 }
 
 const elapsed = (started: number) => Math.round(performance.now() - started);
