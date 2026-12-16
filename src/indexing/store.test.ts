@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { chunkMarkdown, embeddingText, readDocumentMeta } from "../documents/chunk.ts";
 import { tempSetup } from "../shared/testing.ts";
 import { type Embedder, HashEmbedder } from "./embedder.ts";
-import { callsByAlias, matchesFilters, type SearchFilters, Store } from "./store.ts";
+import { callsByAlias, matchesFilters, recencyShare, type SearchFilters, Store } from "./store.ts";
 
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -427,6 +427,36 @@ describe("Store", () => {
         ["plain.md", {}],
       ]);
     });
+  });
+
+  it("ranks a recently changed document up only when told to", async () => {
+    const t = await tempSetup();
+    cleanup = t.cleanup;
+    const embedder: Embedder = new HashEmbedder();
+    const store = await Store.open(t.config.dataDir, embedder, true);
+    const nowMs = Date.parse("2026-12-01");
+    const files = [
+      ["old.md", "# Vacuum\n\nPostgres vacuum runs nightly at two.", nowMs - 400 * 86_400_000],
+      ["new.md", "# Vacuum\n\nPostgres vacuum runs nightly at three now.", nowMs],
+    ] as const;
+    await store.apply(
+      await Promise.all(
+        files.map(async ([path, markdown, mtimeMs]) => {
+          const chunks = chunkMarkdown(markdown, path);
+          const vectors = await embedder.embed(chunks.map(embeddingText), "document");
+          return { path, hash: path, mtimeMs, size: 0, chunks, vectors, supersedes: [] };
+        }),
+      ),
+      [],
+    );
+    const query = "postgres vacuum runs nightly at two";
+    const first = async (boost?: number) =>
+      (await store.search(query, 2, {}, boost ? { recency: { boost, nowMs } } : {}))[0]?.path;
+
+    expect(await first()).toBe("old.md");
+    expect(await first(1)).toBe("new.md");
+    expect(recencyShare(nowMs, { boost: 1, nowMs })).toBeCloseTo(1 / 61, 10);
+    expect(recencyShare(nowMs - 180 * 86_400_000, { boost: 1, nowMs })).toBeCloseTo(0.5 / 61, 10);
   });
 
   it("rebuilds an index laid out before the frontmatter fields column", async () => {

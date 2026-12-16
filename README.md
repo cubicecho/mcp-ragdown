@@ -332,6 +332,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | `RAGDOWN_NOTES_DIR` | `notes` | Where `ragdown_remember` writes, relative to each folder (a subfolder endpoint writes into the subfolder). A relative path inside the folder, not a dot-folder. |
 | `RAGDOWN_TEXT_LIMIT` | `2000` | Characters per hit in text output. Every cut names the `ragdown_read_doc` call that returns the rest. |
 | `RAGDOWN_MAX_PER_DOCUMENT` | `0` | Most sections of one document a search returns and `ragdown_context` injects; the rest are filled from other documents. `0` is no cap. See [Design](#design). |
+| `RAGDOWN_RECENCY_BOOST` | `0` | How far a recently changed document's sections rank up in a search that names nothing, in rank-1 shares halved every 180 days of the file's age. `0` is off; `0.05` is the measured value. See [Design](#design). |
 | `RAGDOWN_FOLLOW_LINKS` | `0` | How many of a search's best hits have the wikilinks in their own section followed: each linked document's two closest sections are placed right after the hit, within its folder and under the search's filters. `0` is off. See [Design](#design). |
 | `RAGDOWN_QUERY_LOG` | `false` | Log every search, hook call and `ragdown_read_doc` to `query-log.jsonl` in the data dir, for the web UI's **Settings → Usage**. Never sent anywhere. See [Design](#design). |
 | `RAGDOWN_LAN_ADVERTISE` | `false` | `serve` only. Announce the server on the local network over mDNS (`_mcp._tcp`). See [Network discovery](#network-discovery). |
@@ -571,6 +572,19 @@ other questions and none of first place or top 8. Raising the linked documents' 
 cost first place and found nothing. The hook gains nothing either way: it gates on each chunk's own
 cosine, which a linked section's is not near
 ([`links.ts`](scripts/bench/README.md)). Turn it on for a vault whose notes lean on their links.
+
+**Recency, off by default.** Two documents can say the same thing at different times, and only the
+later one is still true. `supersedes` settles that when someone writes it; `RAGDOWN_RECENCY_BOOST`
+is for a folder where nobody does. Under rank fusion, every section gains that many rank-1 shares,
+halved for every 180 days since its file changed; a query routed to score fusion is not boosted.
+On three generated corpora with an older copy of half the documents (its numbers changed, no
+`supersedes`), 0.05 put the current section ahead of the stale one for 75–79% of questions against
+38–43%, with the right section's first place and top 5 unchanged. It works as a tie-breaker, and
+only as one: 0.1 cost one corpus 3 points of first place, 0.25 cost 8–18, and a 30-day half-life
+gained no more than 180 days. 0.05 was chosen after the held-out corpora were seen, and the stale
+copies differ from the current ones only in their numbers, which real notes rarely do
+([`recency.ts`](scripts/bench/README.md)). Turn it on for a folder of notes that pile up rather
+than get edited.
 
 **The query log, off by default.** Search is tuned on generated corpora; `RAGDOWN_QUERY_LOG` (or
 **Settings → Server**) records how it does on real ones. Each `ragdown_recall`, `ragdown_context`

@@ -88,13 +88,17 @@ export class Ragdown {
    * @param filters - the documents to search, with paths relative to the docs folder.
    *
    * At most `config.maxPerDocument` sections of one document come back, when it is set, and the
-   * first `config.followLinks` hits bring in the documents their sections link.
+   * first `config.followLinks` hits bring in the documents their sections link. With
+   * `config.recencyBoost`, recently changed documents rank up, their age counted to now.
    */
   async recall(query: string, topK: number, filters: SearchFilters = {}): Promise<Hit[]> {
     return this.store.search(query, topK, filters, {
       perDocument: this.config.maxPerDocument,
       followLinks: this.config.followLinks,
       folders: this.config.mode === "folders",
+      ...(this.config.recencyBoost > 0
+        ? { recency: { boost: this.config.recencyBoost, nowMs: Date.now() } }
+        : {}),
     });
   }
 

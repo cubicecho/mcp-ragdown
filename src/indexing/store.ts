@@ -12,6 +12,8 @@ import type { Embedder } from "./embedder.ts";
 import { holdsName, namesSomething } from "./identifiers.ts";
 
 const TABLE = "chunks";
+/** Milliseconds in a day, for a document's age. */
+const DAY_MS = 86_400_000;
 /** The meta file's permission bits: readable and writable by its owner only. */
 const META_FILE_MODE = 0o600;
 /**
@@ -68,6 +70,16 @@ export interface SearchOptions {
    * the whole index being one folder (`stdio`).
    */
   folders?: boolean;
+  /** Ranks recently changed documents up (`recencyShare`), in a query that names nothing. */
+  recency?: Recency;
+}
+
+/** How much a recently changed document ranks up, and the time its age is counted to. */
+export interface Recency {
+  /** Rank-1 RRF shares for a document changed at `nowMs`, halved every `defaults.recencyHalfLifeDays`. */
+  boost: number;
+  /** Now, in epoch milliseconds. */
+  nowMs: number;
 }
 
 /** Who a document says wrote it: an `agent` when its frontmatter has `created_by`, else the `user`. */
@@ -529,7 +541,8 @@ export class Store {
    * names something (`identifiers.ts`) is fused by score and weighted to BM25 instead: by rank, a
    * chunk both sides half-agree on beats the one chunk that holds the name. Under rank fusion, a
    * chunk of a document the query calls by one of its aliases gets one more rank-1 share: the
-   * embedder has never seen an alias, and BM25 sees it on the document's first chunk only. A
+   * embedder has never seen an alias, and BM25 sees it on the document's first chunk only; with
+   * `options.recency`, every chunk gets a share that shrinks with its document's age. A
    * document another document's frontmatter supersedes is left out, though `readDocument` still
    * opens it.
    *
@@ -545,7 +558,7 @@ export class Store {
     filters: SearchFilters = {},
     options: SearchOptions = {},
   ): Promise<Hit[]> {
-    const { perDocument = 0, followLinks = 0, folders = false } = options;
+    const { perDocument = 0, followLinks = 0, folders = false, recency } = options;
     if (filters.pathPrefixes?.length === 0) {
       return [];
     }
@@ -632,6 +645,9 @@ export class Store {
       for (const entry of fused.values()) {
         if (callsByAlias(query, splitAliases(entry.row.aliases))) {
           entry.score += defaults.aliasBoost / (defaults.rrfK + 1);
+        }
+        if (recency) {
+          entry.score += recencyShare(entry.row.mtime_ms, recency);
         }
       }
     }
@@ -790,6 +806,12 @@ function splitFields(column: string): Record<string, string[]> {
 /** A tag filter as the index stores tags: no leading `#`, no trailing `/`, lowercase. */
 export function normalizeTag(tag: string | undefined): string | undefined {
   return tag?.trim().replace(/^#+/, "").replace(/\/+$/, "").toLowerCase();
+}
+
+/** The RRF score a section of a document changed at `mtimeMs` gains from `recency`. */
+export function recencyShare(mtimeMs: number, recency: Recency): number {
+  const ageDays = Math.max(0, recency.nowMs - mtimeMs) / DAY_MS;
+  return (recency.boost * 0.5 ** (ageDays / defaults.recencyHalfLifeDays)) / (defaults.rrfK + 1);
 }
 
 /** A chunk in the fused ranking. */
