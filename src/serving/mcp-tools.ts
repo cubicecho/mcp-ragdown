@@ -186,13 +186,11 @@ function registerTools(
     (args) =>
       inDocuments(args, async (rag) => {
         const started = performance.now();
-        const hits = await rag.recall(
-          args.query,
-          args.top_k,
-          args.path_prefix,
-          args.tag,
-          args.written_by,
-        );
+        const hits = await rag.recall(args.query, args.top_k, {
+          pathPrefix: args.path_prefix,
+          tag: args.tag,
+          writtenBy: args.written_by,
+        });
         rag.rag.queryLog.search({
           endpoint: "ragdown_recall",
           scope: scopeName(rag),

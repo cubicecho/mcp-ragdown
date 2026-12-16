@@ -174,9 +174,14 @@ for (const query of queries) {
   const ids = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
   const shipped = (await store.search(query.q, LIMIT)).map((hit) => hit.id);
   if (ids.slice(0, LIMIT).join() === shipped.join()) reproduced++;
-  const following = await store.search(query.q, LIMIT, undefined, undefined, undefined, {
-    followLinks: 1,
-  });
+  const following = await store.search(
+    query.q,
+    LIMIT,
+    {},
+    {
+      followLinks: 1,
+    },
+  );
   fused.push({
     query,
     vector: vector as Float32Array,

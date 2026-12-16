@@ -36,16 +36,19 @@ describe("Scope", () => {
     const hits = (await alpha?.recall("restore postgres", 10)) ?? [];
     // Not projects/alpha-old: a scope is a folder, not a string prefix.
     expect(hits.map((hit) => hit.path).sort()).toEqual(["backups.md", "ops/deploy.md"]);
-    expect((await alpha?.recall("postgres", 10, "./ops/"))?.map((hit) => hit.path)).toEqual([
-      "ops/deploy.md",
-    ]);
-    await expect(alpha?.recall("postgres", 10, "../beta")).rejects.toThrow(/outside/);
+    expect(
+      (await alpha?.recall("postgres", 10, { pathPrefix: "./ops/" }))?.map((hit) => hit.path),
+    ).toEqual(["ops/deploy.md"]);
+    await expect(alpha?.recall("postgres", 10, { pathPrefix: "../beta" })).rejects.toThrow(
+      /outside/,
+    );
 
     const root = new Scope(rag);
-    expect((await root.recall("restore", 10, "projects/alpha")).map((h) => h.path).sort()).toEqual([
-      "projects/alpha/backups.md",
-      "projects/alpha/ops/deploy.md",
-    ]);
+    expect(
+      (await root.recall("restore", 10, { pathPrefix: "projects/alpha" }))
+        .map((h) => h.path)
+        .sort(),
+    ).toEqual(["projects/alpha/backups.md", "projects/alpha/ops/deploy.md"]);
   });
 
   it("reads, remembers and counts inside its folder only", async () => {
@@ -448,12 +451,12 @@ describe("superseding a document", () => {
     expect((await ops.readDocument("pg")).path).toBe("pg.md");
     await expect(ops.readDocument("kafka")).rejects.toThrow(/no such document/);
 
-    const tagged = await work.recall("postgres", 10, undefined, "infra");
+    const tagged = await work.recall("postgres", 10, { tag: "infra" });
     expect(new Set(tagged.map((h) => h.path))).toEqual(new Set(["ops/pg.md"]));
-    expect((await work.recall("postgres", 10, undefined, "streams")).map((h) => h.path)).toEqual([
+    expect((await work.recall("postgres", 10, { tag: "streams" })).map((h) => h.path)).toEqual([
       "kafka.md",
     ]);
-    expect(await work.recall("postgres", 10, undefined, "infr")).toEqual([]);
+    expect(await work.recall("postgres", 10, { tag: "infr" })).toEqual([]);
 
     const doc = await work.remember("Decision", "Use postgres.", [], "decision");
     expect(doc.path).toBe("notes/decision.md");

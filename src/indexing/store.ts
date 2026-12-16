@@ -71,6 +71,19 @@ export interface SearchOptions {
 /** Who a document says wrote it: an `agent` when its frontmatter has `created_by`, else the `user`. */
 export type WrittenBy = "agent" | "user";
 
+/** What a search is narrowed to. A document must pass every filter set; none set is no filter. */
+export interface SearchFilters {
+  /**
+   * Only files under any of these paths, relative to the docs root; an empty list is nowhere to
+   * search, so it finds nothing.
+   */
+  pathPrefixes?: string[];
+  /** Only documents with this tag or one nested under it (`project` takes in `project/alpha`). */
+  tag?: string;
+  /** Only documents an agent wrote, or only the ones the user did. */
+  writtenBy?: WrittenBy;
+}
+
 /** A document read, chunked and embedded, ready to replace what the index holds for its path. */
 export interface FileUpdate {
   path: string;
@@ -502,22 +515,16 @@ export class Store {
    * closest sections in right after it, under the same filters, each with its own similarity: a
    * note that says "see [[Restore procedure]]" brings the procedure with it.
    *
-   * @param pathPrefixes - limits both retrievers to files under any of these relative paths; an
-   *   empty list is nowhere to search, so it finds nothing.
-   * @param tag - limits both to documents with this tag or one nested under it (`project` takes in
-   *   `project/alpha`).
-   * @param writtenBy - limits both to documents an agent wrote, or to the ones the user did.
+   * @param filters - limit both retrievers, and the linked sections, to the documents they pass.
    */
   async search(
     query: string,
     limit: number,
-    pathPrefixes?: string[],
-    tag?: string,
-    writtenBy?: WrittenBy,
+    filters: SearchFilters = {},
     options: SearchOptions = {},
   ): Promise<Hit[]> {
     const { perDocument = 0, followLinks = 0, folders = false } = options;
-    if (pathPrefixes?.length === 0) {
+    if (filters.pathPrefixes?.length === 0) {
       return [];
     }
     const [queryVector] = await this.embedder.embed([query], "query");
@@ -528,25 +535,7 @@ export class Store {
     // A replaced fact that still reads as confident prose is worse than no hit at all. Filtered
     // here rather than after fusion, so a replaced document cannot take up the pool a current one
     // would have filled.
-    const superseded = await this.supersededPaths();
-    const wantedTag = tag?.trim().replace(/^#+/, "").replace(/\/+$/, "").toLowerCase();
-    const clauses = [
-      ...(pathPrefixes
-        ? [
-            `(${pathPrefixes.map((prefix) => `starts_with(path, ${sqlString(prefix)})`).join(" OR ")})`,
-          ]
-        : []),
-      ...(wantedTag
-        ? [
-            `(strpos(tags, ${sqlString(` ${wantedTag} `)}) > 0 OR strpos(tags, ${sqlString(` ${wantedTag}/`)}) > 0)`,
-          ]
-        : []),
-      ...(writtenBy ? [`created_by ${writtenBy === "agent" ? "<>" : "="} ''`] : []),
-      ...(superseded.size > 0
-        ? [`path NOT IN (${[...superseded].map(sqlString).join(", ")})`]
-        : []),
-    ];
-    const where = clauses.length > 0 ? clauses.join(" AND ") : undefined;
+    const where = filterClause(filters, await this.supersededPaths());
 
     // The dense side asks for `_distance` and leaves the vector column behind: for a cosine search
     // the distance is 1 - similarity, so a vector per row would be copied out only to recompute a
@@ -705,6 +694,34 @@ export class Store {
     }
     return out;
   }
+}
+
+/**
+ * The SQL `where` both retrievers share: `filters`, and no chunk of a `superseded` path. Undefined
+ * when nothing is left out.
+ */
+export function filterClause(filters: SearchFilters, superseded: Set<string>): string | undefined {
+  const tag = normalizeTag(filters.tag);
+  const clauses = [
+    ...(filters.pathPrefixes
+      ? [
+          `(${filters.pathPrefixes.map((prefix) => `starts_with(path, ${sqlString(prefix)})`).join(" OR ")})`,
+        ]
+      : []),
+    ...(tag
+      ? [
+          `(strpos(tags, ${sqlString(` ${tag} `)}) > 0 OR strpos(tags, ${sqlString(` ${tag}/`)}) > 0)`,
+        ]
+      : []),
+    ...(filters.writtenBy ? [`created_by ${filters.writtenBy === "agent" ? "<>" : "="} ''`] : []),
+    ...(superseded.size > 0 ? [`path NOT IN (${[...superseded].map(sqlString).join(", ")})`] : []),
+  ];
+  return clauses.length > 0 ? clauses.join(" AND ") : undefined;
+}
+
+/** A tag filter as the index stores tags: no leading `#`, no trailing `/`, lowercase. */
+export function normalizeTag(tag: string | undefined): string | undefined {
+  return tag?.trim().replace(/^#+/, "").replace(/\/+$/, "").toLowerCase();
 }
 
 /** A chunk in the fused ranking. */

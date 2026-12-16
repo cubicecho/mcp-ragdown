@@ -147,17 +147,17 @@ describe("Store", () => {
 
     const query = "postgres replication lag";
     const paths = async (perDocument?: number) =>
-      (await store.search(query, 3, undefined, undefined, undefined, { perDocument })).map(
-        (hit) => hit.path,
-      );
+      (await store.search(query, 3, {}, { perDocument })).map((hit) => hit.path);
     expect(await paths()).toEqual(["long.md", "long.md", "long.md"]);
     expect(await paths(2)).toEqual(["long.md", "long.md", "short.md"]);
     // Too few documents to fill the result: the capped sections come back after the rest.
-    expect(
-      (await store.search(query, 6, undefined, undefined, undefined, { perDocument: 1 })).map(
-        (hit) => hit.path,
-      ),
-    ).toEqual(["long.md", "short.md", "long.md", "long.md", "long.md"]);
+    expect((await store.search(query, 6, {}, { perDocument: 1 })).map((hit) => hit.path)).toEqual([
+      "long.md",
+      "short.md",
+      "long.md",
+      "long.md",
+      "long.md",
+    ]);
   });
 
   describe("following links", () => {
@@ -225,9 +225,14 @@ describe("Store", () => {
       expect(plain[0]?.heading).toBe("Gateway outage");
       expect(plain.map((hit) => hit.sources)).not.toContainEqual(expect.arrayContaining(["link"]));
 
-      const hits = await store.search(query, 4, undefined, undefined, undefined, {
-        followLinks: 1,
-      });
+      const hits = await store.search(
+        query,
+        4,
+        {},
+        {
+          followLinks: 1,
+        },
+      );
       expect(hits[0]?.heading).toBe("Gateway outage");
       const linked = hits.slice(1, 3);
       expect(linked.map((hit) => hit.path)).toEqual([
@@ -256,9 +261,14 @@ describe("Store", () => {
           .concat("\n\n## See also\n\n[[Restore procedure]]"),
         "Restore procedure.md": procedure,
       });
-      const hits = await store.search(query, 3, undefined, undefined, undefined, {
-        followLinks: 1,
-      });
+      const hits = await store.search(
+        query,
+        3,
+        {},
+        {
+          followLinks: 1,
+        },
+      );
       expect(hits.some((hit) => hit.sources.includes("link"))).toBe(false);
     });
 
@@ -267,7 +277,7 @@ describe("Store", () => {
         { "incident.md": incident, "Restore procedure.md": procedure },
         { "incident.md": ["ops"] },
       );
-      const hits = await store.search(query, 4, undefined, "ops", undefined, { followLinks: 1 });
+      const hits = await store.search(query, 4, { tag: "ops" }, { followLinks: 1 });
       expect(hits.map((hit) => hit.path)).not.toContain("Restore procedure.md");
     });
 
@@ -277,7 +287,7 @@ describe("Store", () => {
         "home/Restore procedure.md": procedure,
       });
       const linkedPaths = async (folders: boolean) =>
-        (await store.search(query, 4, undefined, undefined, undefined, { followLinks: 1, folders }))
+        (await store.search(query, 4, {}, { followLinks: 1, folders }))
           .filter((hit) => hit.sources.includes("link"))
           .map((hit) => hit.path);
       // One index of the whole docs dir: the name matches wherever the document is.

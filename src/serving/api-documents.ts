@@ -154,7 +154,7 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
     }
     const tag = params.get("tag") || undefined;
     const started = performance.now();
-    const hits = await new Scope(rag, name).recall(query, topK, undefined, tag);
+    const hits = await new Scope(rag, name).recall(query, topK, { tag });
     rag.queryLog.search({
       endpoint: "/api/search",
       scope: name,
