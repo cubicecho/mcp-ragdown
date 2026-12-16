@@ -109,6 +109,61 @@ For related documents on every prompt without Claude asking, Claude Code's `mcp_
   `SessionStart` at launch, which needs no reset.
 - Claude Code caps a hook's output at 10,000 characters; `RAGDOWN_HOOK_MAX_CHARS` defaults to 6,000.
 
+### Claude Code plugin
+
+The `ragdown` plugin is the server and both hooks above in one install. This repository is its
+marketplace:
+
+```
+/plugin install ragdown --marketplace cubicecho/mcp-ragdown
+```
+
+(Before Claude Code 2.1.275: `/plugin marketplace add cubicecho/mcp-ragdown`, then
+`/plugin install ragdown@mcp-ragdown`.) The install asks for two things, which
+`/plugin configure ragdown@mcp-ragdown` changes later:
+
+- **ragdown endpoint**: `http://localhost:3300/mcp/work` for one folder with MCP on, or
+  `http://localhost:3300/mcp` for all of them when the root is on.
+- **Token**: `RAGDOWN_TOKEN`, kept in the system keychain. Leave it empty under
+  `SECURE_LOCAL_NET=true`.
+
+It has no command and runs nothing on your machine: `.mcp.json` adds the endpoint as the server
+`plugin:ragdown:ragdown`, and `hooks/hooks.json` is the JSON above with that server's name. Its tools
+are named `mcp__plugin_ragdown_ragdown__<tool>`, which is what a permission rule names. Remove a
+server you added by hand for the same endpoint, or Claude sees every tool twice. One install is one
+endpoint; for several folders, point it at `/mcp`.
+
+Claude Code does not put a plugin's options into an `mcp_tool` hook's input, so the plugin has no
+`top_k` or `min_score` of its own: set them in the folder's `hook` settings (the web UI's folder
+settings, or `.ragdown.json`) or the server's `RAGDOWN_HOOK_*`.
+
+## OpenCode plugin
+
+`integrations/opencode/ragdown` is an OpenCode plugin that calls `ragdown_context` with each prompt
+and adds the block to it. It speaks MCP itself over `fetch`, so it needs nothing but OpenCode and the
+endpoint. In `opencode.json`:
+
+```json
+{
+  "plugins": [
+    { "package": "./path/to/mcp-ragdown/integrations/opencode/ragdown",
+      "options": { "url": "http://localhost:3300/mcp/work", "token": "<RAGDOWN_TOKEN>" } }
+  ]
+}
+```
+
+- `url` is required; `token` is left out under `SECURE_LOCAL_NET=true`.
+- `timeout` (ms, default 3,000): a server that is down, slow or refuses only costs that prompt its
+  documents. The reason goes to stderr.
+- `folder`, `top_k`, `min_score`, `min_ratio`, `max_chars` go to `ragdown_context` as given; left out,
+  the folder's and the server's apply. `folder` is for bare `/mcp` only.
+- `tool`: only behind an aggregate such as mcp-router that lists several `<server>__ragdown_context`.
+  One alone is found by listing.
+
+Each OpenCode session is a ragdown session (`opencode:<id>`), so a section is added once per session,
+and a compaction resets that so it can be added again. It works on OpenCode 2 (`setup` and
+`ctx.session.hook`) and OpenCode 1 (`chat.message`).
+
 ## Folders
 
 `serve` treats every top-level directory of `RAGDOWN_DOCS_DIR` as a **folder**, found as it
