@@ -189,6 +189,26 @@ describe("OpenCode plugin", () => {
     expect(again.prompt.text).toBe(event.prompt.text);
   });
 
+  it("keeps its prompt hook on an OpenCode 2 that has no compaction hook", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const url = await serve();
+    const registered: Record<string, (event: unknown) => Promise<void>> = {};
+    await (await load()).setup({
+      options: { url },
+      session: {
+        hook: async (name: string, callback: (event: unknown) => Promise<void>) => {
+          if (name !== "prompt") {
+            throw new Error(`unknown hook ${name}`);
+          }
+          registered[name] = callback;
+        },
+      },
+    });
+    const event = { sessionID: "v2", prompt: { text: prompt } };
+    await registered.prompt?.(event);
+    expect(event.prompt.text).toContain("<ragdown-context ");
+  });
+
   it("adds nothing, and does not throw, when the server refuses or is not there", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const url = await serve({ SECURE_LOCAL_NET: "false", RAGDOWN_TOKEN: "right" });

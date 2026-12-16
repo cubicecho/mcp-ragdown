@@ -216,14 +216,25 @@ export default {
       return;
     }
     await ctx.session.hook("prompt", async (event) => {
-      const context = await contextFor(options, event.prompt.text ?? "", event.sessionID);
+      const text = event.prompt?.text;
+      if (typeof text !== "string") {
+        return;
+      }
+      const context = await contextFor(options, text, event.sessionID);
       if (context !== "") {
-        event.prompt.text = `${event.prompt.text}\n\n${context}`;
+        event.prompt.text = `${text}\n\n${context}`;
       }
     });
-    await ctx.session.hook("compaction", async (event) => {
-      await resetSession(options, event.sessionID);
-    });
+    // A build without the compaction hook still gets the prompt hook: the session then never resets.
+    try {
+      await ctx.session.hook("compaction", async (event) => {
+        await resetSession(options, event?.sessionID);
+      });
+    } catch (error) {
+      console.error(
+        `ragdown plugin: no compaction hook (${error instanceof Error ? error.message : String(error)}); sections are not added again after a compaction`,
+      );
+    }
   },
   // OpenCode 1, which calls `server()` and ignores `setup`: the same through `chat.message` and `event`.
   async server(_input, options = {}) {
