@@ -18,6 +18,7 @@ npm run typecheck        # tsc --noEmit
 npm run lint             # biome check .
 npm run format           # biome check --write .
 npm test                 # vitest run — real LanceDB, hash embedder, no model download
+npm run test:coverage    # the same, with v8 coverage of src/ into coverage/
 npm run build            # web UI into web/dist; npm run dev:web for Vite with an /api proxy
 npm start                # stdio MCP server (needs RAGDOWN_DOCS_DIR)
 node src/cli.ts serve    # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
