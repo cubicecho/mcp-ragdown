@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { LeaveDialog } from "@/components/leave-dialog";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { PageLayout } from "@/components/page-layout";
+import { ReadingWidthToggle } from "@/components/reading-width-toggle";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { TriangleAlert } from "@/components/ui/icons";
@@ -13,6 +14,7 @@ import { ApiError, type Doc } from "@/lib/api";
 import { withinFolder } from "@/lib/folders";
 import { splitFrontmatter } from "@/lib/markdown";
 import { useSaveDoc, useUploadDoc } from "@/lib/queries";
+import { pageWidthOf, type ReadingWidth, textClassOf } from "@/lib/reading-width";
 
 /** CodeMirror is most of the editor's weight: it loads the first time someone presses Edit. */
 const WikilinkEditor = lazy(() => import("@/components/wikilink-editor"));
@@ -30,12 +32,17 @@ export function DocEditor({
   title,
   doc,
   known,
+  width,
+  onWidthChange,
   onClose,
 }: {
   path: string;
   title: string;
   doc: Doc;
   known: ReadonlySet<string>;
+  /** The reading width, which the viewer owns so that it outlasts the editor. */
+  width: ReadingWidth;
+  onWidthChange: (width: ReadingWidth) => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState(doc.text);
@@ -104,7 +111,7 @@ export function DocEditor({
   return (
     <>
       <PageLayout
-        width="prose"
+        width={pageWidthOf(width)}
         title={title}
         backSlot={
           <p className="break-all font-mono text-muted-foreground text-xs">{withinFolder(path)}</p>
@@ -112,6 +119,7 @@ export function DocEditor({
         description={busy ? "Saving…" : dirty ? "Unsaved changes" : "No unsaved changes"}
         actionSlot={
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <ReadingWidthToggle value={width} onValueChange={onWidthChange} />
             <SegmentedGroup
               aria-label="Editor view"
               variant="framed"
@@ -177,7 +185,12 @@ export function DocEditor({
               </Suspense>
             </div>
             {view === "preview" ? (
-              <MarkdownPreview content={body} path={path} known={known} />
+              <MarkdownPreview
+                content={body}
+                path={path}
+                known={known}
+                className={textClassOf(width)}
+              />
             ) : null}
           </>
         }

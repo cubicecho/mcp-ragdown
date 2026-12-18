@@ -10,6 +10,7 @@ import { McpOffHint } from "@/components/folder-actions";
 import { LoadError, LoadState } from "@/components/load-state";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { PageLayout } from "@/components/page-layout";
+import { ReadingWidthToggle } from "@/components/reading-width-toggle";
 import { SidebarLayout } from "@/components/split-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ import { errorMessage } from "@/lib/form-errors";
 import { formatAgo, formatBytes, formatCount } from "@/lib/format";
 import { listValue, slug, splitFrontmatter } from "@/lib/markdown";
 import { useDoc, useDocs, useFolders, useMoveDoc, useSearch, useWritable } from "@/lib/queries";
+import { pageWidthOf, textClassOf, useReadingWidth } from "@/lib/reading-width";
 import type { TreeEntry } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 
@@ -682,6 +684,7 @@ function DocPreview({
   const doc = useDoc(path);
   const writable = useWritable();
   const [editing, setEditing] = useState(false);
+  const [width, setWidth] = useReadingWidth();
   const { edit } = route.useSearch();
   const navigate = useNavigate();
 
@@ -729,6 +732,8 @@ function DocPreview({
         title={title}
         doc={doc.data}
         known={known}
+        width={width}
+        onWidthChange={setWidth}
         onClose={() => {
           setEditing(false);
           void doc.refetch();
@@ -739,7 +744,7 @@ function DocPreview({
 
   return (
     <PageLayout
-      width="prose"
+      width={pageWidthOf(width)}
       title={title}
       backSlot={
         <p className="break-all font-mono text-muted-foreground text-xs">{withinFolder(path)}</p>
@@ -755,6 +760,7 @@ function DocPreview({
       }
       actionSlot={
         <>
+          <ReadingWidthToggle value={width} onValueChange={setWidth} />
           <CopyButton variant="outline" value={path} label="Copy path" />
           <DownloadDoc path={path} />
           {writable && doc.data ? (
@@ -851,7 +857,13 @@ function DocPreview({
           </div>
         ) : (
           <>
-            <MarkdownPreview content={parsed.body} path={path} known={known} collapsible />
+            <MarkdownPreview
+              content={parsed.body}
+              path={path}
+              known={known}
+              collapsible
+              className={textClassOf(width)}
+            />
             <Backlinks folder={folder} path={path} />
           </>
         )
