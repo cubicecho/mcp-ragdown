@@ -18,14 +18,15 @@ npm run typecheck        # tsc --noEmit
 npm run lint             # biome check .
 npm run format           # biome check --write .
 npm test                 # vitest run — real LanceDB, hash embedder, no model download
+npm run test:coverage    # the same, with v8 coverage of src/ into coverage/
 npm run build            # web UI into web/dist; npm run dev:web for Vite with an /api proxy
 npm start                # stdio MCP server (needs RAGDOWN_DOCS_DIR)
 node src/cli.ts serve    # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
 docker build -t mcp-ragdown .
 ```
 
-CI (`.github/workflows/ci.yml`) runs lint, typecheck and tests, and boots the image. Release
-(`release.yml`) runs semantic-release on main and pushes an amd64 and arm64 image to GHCR and Docker Hub;
+CI (`.github/workflows/ci.yml`) runs lint, typecheck and tests, comments the tests' coverage on
+the PR, and boots the image. Release (`release.yml`) runs semantic-release on main and pushes an amd64 and arm64 image to GHCR and Docker Hub;
 the Docker Hub credentials are organisation secrets, never files in this repo.
 
 Run typecheck (server and web), lint and test before every commit.
