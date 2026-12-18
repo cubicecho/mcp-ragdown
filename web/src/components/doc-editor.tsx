@@ -40,7 +40,7 @@ export function DocEditor({
   title: string;
   doc: Doc;
   known: ReadonlySet<string>;
-  /** The reading width, which the viewer owns so that it outlasts the editor. */
+  /** The reading width, owned by the viewer, which stays mounted while the editor is open. */
   width: ReadingWidth;
   onWidthChange: (width: ReadingWidth) => void;
   onClose: () => void;

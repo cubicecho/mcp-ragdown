@@ -1,23 +1,18 @@
 import { FoldHorizontal } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
-import { ReadingWidth } from "@/lib/reading-width";
+import { READING_WIDTH_FULL, READING_WIDTH_PROSE, type ReadingWidth } from "@/lib/reading-width";
 
-/**
- * One pressed-or-not button in a document's header actions: pressed, the document sits in the
- * narrow prose column; not, it runs the page's full width.
- *
- * @param props.value - The current reading width.
- * @param props.onValueChange - Called with the other width when pressed.
- * @returns The button.
- */
+/** A header button that, pressed, shows the document in the prose column instead of full width. */
 export function ReadingWidthToggle({
   value,
   onValueChange,
 }: {
+  /** The current reading width. */
   value: ReadingWidth;
+  /** Called with the other width when pressed. */
   onValueChange: (width: ReadingWidth) => void;
 }) {
-  const isProse = value === ReadingWidth.Prose;
+  const isProse = value === READING_WIDTH_PROSE;
   return (
     <Button
       variant="outline"
@@ -26,7 +21,7 @@ export function ReadingWidthToggle({
       aria-pressed={isProse}
       hint={isProse ? "Show the document full width" : "Show the document at prose width"}
       className="aria-pressed:border-active aria-pressed:text-active"
-      onClick={() => onValueChange(isProse ? ReadingWidth.Full : ReadingWidth.Prose)}
+      onClick={() => onValueChange(isProse ? READING_WIDTH_FULL : READING_WIDTH_PROSE)}
       iconSlot={<FoldHorizontal />}
     />
   );

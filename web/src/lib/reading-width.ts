@@ -1,9 +1,12 @@
 import { useCallback, useState } from "react";
 import type { PageLayoutProps } from "@/components/page-layout";
 
+/** A document shown across the page's full width. */
+export const READING_WIDTH_FULL = "full" as const;
+/** A document shown in the narrow prose column. */
+export const READING_WIDTH_PROSE = "prose" as const;
 /** How wide a document is shown, in the viewer and the editor alike. */
-export const ReadingWidth = { Full: "full", Prose: "prose" } as const;
-export type ReadingWidth = (typeof ReadingWidth)[keyof typeof ReadingWidth];
+export type ReadingWidth = typeof READING_WIDTH_FULL | typeof READING_WIDTH_PROSE;
 
 /** Where this browser keeps the reader's choice. */
 const KEY = "ragdown.width";
@@ -15,11 +18,11 @@ const KEY = "ragdown.width";
  */
 export function getReadingWidth(): ReadingWidth {
   try {
-    return localStorage.getItem(KEY) === ReadingWidth.Prose
-      ? ReadingWidth.Prose
-      : ReadingWidth.Full;
+    return localStorage.getItem(KEY) === READING_WIDTH_PROSE
+      ? READING_WIDTH_PROSE
+      : READING_WIDTH_FULL;
   } catch {
-    return ReadingWidth.Full;
+    return READING_WIDTH_FULL;
   }
 }
 
@@ -37,10 +40,12 @@ export function setReadingWidth(width: ReadingWidth) {
 }
 
 /**
- * The reading width, remembered in this browser. One owner per page: the viewer holds it and
- * hands it to the editor, since the viewer stays mounted while the editor is open.
+ * The reading width, remembered in this browser.
  *
  * @returns The width, and a setter that also stores it.
+ *
+ * @remarks
+ * The viewer holds it and hands it to the editor, which it stays mounted beneath.
  */
 export function useReadingWidth(): [ReadingWidth, (width: ReadingWidth) => void] {
   const [width, setWidth] = useState(getReadingWidth);
@@ -58,7 +63,7 @@ export function useReadingWidth(): [ReadingWidth, (width: ReadingWidth) => void]
  * @returns `page`, the app's widest column with its gutter, or `prose`.
  */
 export function pageWidthOf(width: ReadingWidth): NonNullable<PageLayoutProps["width"]> {
-  return width === ReadingWidth.Prose ? "prose" : "page";
+  return width === READING_WIDTH_PROSE ? "prose" : "page";
 }
 
 /**
@@ -76,5 +81,5 @@ const UNCAPPED_TEXT =
  * @returns {@link UNCAPPED_TEXT} at full width; nothing at prose width, which keeps the caps.
  */
 export function textClassOf(width: ReadingWidth): string | undefined {
-  return width === ReadingWidth.Full ? UNCAPPED_TEXT : undefined;
+  return width === READING_WIDTH_FULL ? UNCAPPED_TEXT : undefined;
 }
