@@ -11,12 +11,19 @@ export type ReadingWidth = typeof READING_WIDTH_FULL | typeof READING_WIDTH_PROS
 /** Where this browser keeps the reader's choice. */
 const KEY = "ragdown.width";
 
+/** The reader's choice while storage refuses it; undefined once a choice is stored. */
+let unstoredWidth: ReadingWidth | undefined;
+
 /**
  * The reading width last chosen in this browser.
  *
- * @returns The stored width, or full width when none (or something unknown) is stored, or storage is denied.
+ * @returns The width chosen since the page loaded if storage refused it, otherwise the stored
+ * width, or full width when none (or something unknown) is stored or storage is denied.
  */
 export function getReadingWidth(): ReadingWidth {
+  if (unstoredWidth) {
+    return unstoredWidth;
+  }
   try {
     return localStorage.getItem(KEY) === READING_WIDTH_PROSE
       ? READING_WIDTH_PROSE
@@ -34,8 +41,10 @@ export function getReadingWidth(): ReadingWidth {
 export function setReadingWidth(width: ReadingWidth) {
   try {
     localStorage.setItem(KEY, width);
+    unstoredWidth = undefined;
   } catch {
-    // Storage denied: the choice lasts until the page is left.
+    // Storage denied: the choice lasts until the page is reloaded or closed.
+    unstoredWidth = width;
   }
 }
 
