@@ -3,9 +3,16 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { errorMessage, isErrorWithCause } from "../core/errors.ts";
+import { isRecord } from "../core/json.ts";
 
 /** The migrations drizzle-kit generated from `schema.ts`. */
 export const MIGRATIONS_DIR = join(import.meta.dirname, "../../drizzle");
+
+/** What to do about a file system error of PGlite's, by its `errno`: WASI's numbers, not the host's. */
+const REASON_BY_PGLITE_ERRNO: Readonly<Record<number, string>> = Object.freeze({
+  2: "no permission. The folder and everything in it must belong to the user the server runs as",
+  51: "no space left on the disk. Free some, then start again",
+});
 
 /** The Drizzle client, the same whichever of the two databases is under it. */
 export type DatabaseClient = PgAsyncDatabase<PgQueryResultHKT>;
@@ -116,5 +123,20 @@ export function databaseReason(error: unknown): string {
   if (isSeveral) {
     return databaseReason(error.errors[0]);
   }
-  return isErrorWithCause(error) ? databaseReason(error.cause) : errorMessage(error);
+  if (isErrorWithCause(error)) {
+    return databaseReason(error.cause);
+  }
+  return isPgliteFileError(error)
+    ? (REASON_BY_PGLITE_ERRNO[error.errno] ?? `file system error ${error.errno}`)
+    : errorMessage(error);
+}
+
+/**
+ * Whether something caught is what PGlite throws when it cannot use a file.
+ *
+ * @param error - What was caught.
+ * @returns True for its plain object, which is not an `Error` and has no message.
+ */
+function isPgliteFileError(error: unknown): error is { errno: number } {
+  return isRecord(error) && error.name === "ErrnoError" && typeof error.errno === "number";
 }

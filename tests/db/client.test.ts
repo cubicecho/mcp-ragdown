@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Config, loadConfig } from "../../server/core/config.ts";
-import { createPing } from "../../server/db/client.ts";
+import { createPing, databaseReason } from "../../server/db/client.ts";
 import { DATA_DIR_LOCK_FILE } from "../../server/db/data-dir-lock.ts";
 import { PGLITE_DIR } from "../../server/db/pglite.ts";
 import { openPostgres } from "../../server/db/postgres.ts";
@@ -14,6 +14,8 @@ import { startDatabase } from "../../server/db/start-database.ts";
 import { temporaryPostgres, tempSetup, testDatabase } from "../helpers.ts";
 
 const POSTGRES_URL = process.env.DATABASE_URL;
+/** Root ignores a folder's mode. */
+const IS_ROOT = process.getuid?.() === 0;
 
 const closers: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -197,6 +199,45 @@ describe("DATABASE_URL", () => {
     const config = loadConfig({ RAGDOWN_DOCS_DIR: ".", DATABASE_URL: "mysql://db/x" }, "single");
 
     expect(config.databaseUrl).toBeNull();
+  });
+});
+
+describe("a PGlite folder that cannot be used", () => {
+  it.skipIf(IS_ROOT)("is refused with what to do about its owner", async () => {
+    const t = await tempSetup({}, "folders");
+    closers.push(t.cleanup);
+    const path = join(t.config.dataDir, PGLITE_DIR);
+    await mkdir(path, { recursive: true });
+    await chmod(path, 0o000);
+    closers.push(() => chmod(path, 0o755));
+
+    const start = startDatabase(t.config, unexpectedLoss);
+
+    await expect(start).rejects.toThrow(/cannot be opened: no permission.*must belong to the user/);
+    expect(await readdir(t.config.dataDir)).not.toContain(DATA_DIR_LOCK_FILE);
+  });
+
+  it("is refused with the error's number when it is a file", async () => {
+    const t = await tempSetup({}, "folders");
+    closers.push(t.cleanup);
+    await mkdir(t.config.dataDir, { recursive: true });
+    await writeFile(join(t.config.dataDir, PGLITE_DIR), "");
+
+    const start = startDatabase(t.config, unexpectedLoss);
+
+    await expect(start).rejects.toThrow(/cannot be opened: file system error 54$/);
+  });
+});
+
+describe("databaseReason", () => {
+  it("says that the disk is full, also under Drizzle's own error", () => {
+    // What PGlite throws for ENOSPC: a plain object, not an Error.
+    const diskFull = { name: "ErrnoError", errno: 51 };
+
+    expect(databaseReason(diskFull)).toMatch(/no space left/);
+    expect(databaseReason(new Error("insert into …", { cause: diskFull }))).toMatch(
+      /no space left/,
+    );
   });
 });
 
