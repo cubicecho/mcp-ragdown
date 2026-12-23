@@ -1,0 +1,24 @@
+{
+  "name": "ragdown",
+  "version": "0.1.0",
+  "description": "Connects a ragdown endpoint and adds the documents related to each prompt to the session's context before the model's first turn",
+  "author": { "name": "cubicecho" },
+  "homepage": "https://github.com/cubicecho/mcp-ragdown",
+  "repository": "https://github.com/cubicecho/mcp-ragdown",
+  "keywords": ["markdown", "rag", "mcp", "hook", "UserPromptSubmit"],
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "ragdown endpoint",
+      "description": "A ragdown MCP endpoint: /mcp/<folder> for one folder with MCP on, or /mcp for every such folder when the server runs with RAGDOWN_ROOT_MCP",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "Token",
+      "description": "The server's RAGDOWN_TOKEN. Leave it empty when the server runs with SECURE_LOCAL_NET=true",
+      "sensitive": true,
+      "default": ""
+    }
+  }
+}

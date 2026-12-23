@@ -18,14 +18,15 @@ npm run typecheck        # tsc --noEmit
 npm run lint             # biome check .
 npm run format           # biome check --write .
 npm test                 # vitest run — real LanceDB, hash embedder, no model download
+npm run test:coverage    # the same, with v8 coverage of src/ into coverage/
 npm run build            # web UI into web/dist; npm run dev:web for Vite with an /api proxy
 npm start                # stdio MCP server (needs RAGDOWN_DOCS_DIR)
 node src/cli.ts serve    # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
 docker build -t mcp-ragdown .
 ```
 
-CI (`.github/workflows/ci.yml`) runs lint, typecheck and tests, and boots the image. Release
-(`release.yml`) runs semantic-release on main and pushes an amd64 and arm64 image to GHCR and Docker Hub;
+CI (`.github/workflows/ci.yml`) runs lint, typecheck and tests, comments the tests' coverage on
+the PR, and boots the image. Release (`release.yml`) runs semantic-release on main and pushes an amd64 and arm64 image to GHCR and Docker Hub;
 the Docker Hub credentials are organisation secrets, never files in this repo.
 
 Run typecheck (server and web), lint and test before every commit.
@@ -100,6 +101,16 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `testing.ts`: temp dirs and real servers for the tests.
 - `web/`: the web UI (React, TanStack Query/Router, Tailwind, cubeui/shadcn). Its own tsconfig;
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
+- `integrations/`: client packaging of the hook, outside the server and the image.
+  - `claude-code/ragdown/`: a Claude Code plugin with no script: `.mcp.json` (the endpoint from the
+    install form's `url` and `token`) and `hooks/hooks.json`, README's `mcp_tool` hooks with the
+    server `plugin:ragdown:ragdown`. `.claude-plugin/marketplace.json` at the root lists it. Its
+    hook inputs must stay README's: `src/integrations.test.ts` checks both, and the tools and
+    arguments against a real endpoint. Check with `claude plugin validate .`; bump its `version`
+    by hand.
+  - `opencode/ragdown/`: an OpenCode plugin, plain dependency-free JavaScript, with its own small
+    MCP client over `fetch` (mcp-skills-manager's) calling `ragdown_context`. Tested against a real
+    `serve` in the same test file.
 - `Dockerfile`: model baked in, unused native binaries pruned. `serve` is the entrypoint.
 
 ## Network discovery

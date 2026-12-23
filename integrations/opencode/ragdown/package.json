@@ -1,0 +1,8 @@
+{
+  "name": "opencode-ragdown",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenCode plugin: adds the ragdown documents related to each prompt to it",
+  "type": "module",
+  "main": "index.js"
+}

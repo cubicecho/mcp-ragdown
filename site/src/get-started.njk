@@ -227,8 +227,12 @@ ragdown_read_doc({ path: "Backups#Restore" })                   <span class="cmt
     <div class="step" id="hook">
       <div class="step-head"><span class="step-num">8</span><h2>Add documents to every turn with a hook</h2></div>
       <p>For context without the model having to ask, a hook calls <code>ragdown_context</code> before each turn.
-        It is an MCP tool like the others, so it needs a client whose hooks call MCP tools. Claude Code's
-        <code>mcp_tool</code> hooks do, in <code>.claude/settings.json</code>:</p>
+        It is an MCP tool like the others, so it needs a client whose hooks call MCP tools. In Claude Code the
+        <code>ragdown</code> plugin is the server and its hooks in one install; it asks for the endpoint and the token:</p>
+      <pre class="code"><code>/plugin install ragdown --marketplace cubicecho/mcp-ragdown</code></pre>
+      <p>Remove the server you added with <code>claude mcp add</code> first, or Claude sees every tool twice. Without
+        the plugin, Claude Code's <code>mcp_tool</code> hooks call the server you added, in
+        <code>.claude/settings.json</code>:</p>
       <pre class="code"><code>{
   "hooks": {
     "UserPromptSubmit": [
@@ -263,9 +267,9 @@ ragdown_read_doc({ path: "Backups#Restore" })                   <span class="cmt
       <h2 style="margin: 0 0 10px;">That's it — your documents are in the loop.</h2>
       <p style="margin: 0 auto 22px; max-width: 60ch;">Keep writing Markdown; the index follows. For every tool,
         setting and route — and how to pick an embedder — read the docs.</p>
-      <div class="cta-row" style="justify-content: center;">
-        <a class="btn btn-primary" href="{{ '/docs/' | url }}">Read the docs</a>
-        <a class="btn btn-ghost" href="{{ site.repo }}">GitHub ↗</a>
+      <div class="cta" style="justify-content: center;">
+        <a class="button" href="{{ '/docs/' | url }}">Read the docs</a>
+        <a class="button secondary" href="{{ site.repo }}">GitHub ↗</a>
       </div>
     </div>
 

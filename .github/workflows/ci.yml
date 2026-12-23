@@ -13,6 +13,10 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # The coverage comment is the only write.
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -33,7 +37,13 @@ jobs:
       # Real LanceDB in temp dirs with the hash embedder: no model download, no
       # services. There is no build step; Node runs src/ by type stripping.
       - name: Test
-        run: npm test
+        run: npm run test:coverage
+
+      # One comment per PR, updated on each push, for the files the PR touches.
+      # `always()` so a red run still reports the coverage it got.
+      - name: Coverage comment
+        if: always() && github.event_name == 'pull_request'
+        uses: davelosert/vitest-coverage-report-action@v2
 
   # The image is only pushed from main, so without this a broken Dockerfile
   # would first be noticed by a release. Builds, does not push. Once per
