@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Scope } from "../documents/scope.ts";
-import { tempSetup } from "../shared/testing.ts";
+import { defaults } from "../shared/defaults.ts";
+import { eventually, tempSetup } from "../shared/testing.ts";
 import { Ragdown } from "./engine.ts";
+import { request } from "./primary.ts";
+
+const REQUEST_TIMEOUT_MS = 2000;
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
@@ -68,5 +73,52 @@ describe("Ragdown", () => {
     expect(await reader.sync(false, ["nowhere/"])).toMatchObject({ added: 0, unchanged: 0 });
     // The reader's own handle on the table sees the primary's commit.
     expect((await reader.recall("kubernetes ingress", 1))[0]?.path).toBe("new.md");
+  });
+
+  it("refuses to switch the embedder in a reader", async () => {
+    const t = await setup();
+    const reader = await Ragdown.start(t.config);
+    closers.push(() => reader.close());
+
+    const switching = reader.switchEmbedder(reader.embedder);
+
+    await expect(switching).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("answers an op it does not know with an error naming it", async () => {
+    const t = await setup();
+
+    const reply = request(t.config.socketPath, { op: "compact" }, REQUEST_TIMEOUT_MS);
+
+    await expect(reply).rejects.toThrow("unknown op: compact");
+  });
+
+  it("makes a reader the primary once the primary closes", async () => {
+    const t = await setup();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const reader = await Ragdown.start(t.config);
+    closers.push(() => reader.close());
+    await t.primary.close();
+
+    vi.advanceTimersByTime(defaults.takeoverIntervalMs);
+
+    await eventually(async () => reader.role === "primary");
+  });
+
+  it("syncs the index itself after taking over", async () => {
+    const t = await setup();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const reader = await Ragdown.start(t.config);
+    closers.push(() => reader.close());
+    await t.primary.close();
+    await t.write("after.md", "# After\n\nWritten while nobody was the primary.");
+    vi.advanceTimersByTime(defaults.takeoverIntervalMs);
+    await eventually(async () => reader.role === "primary");
+
+    await reader.sync(false);
+
+    expect((await reader.recall("written while nobody was the primary", 1))[0]?.path).toBe(
+      "after.md",
+    );
   });
 });
