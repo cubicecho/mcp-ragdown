@@ -9,6 +9,7 @@
     "ignoreUnknown": true,
     "includes": [
       "server/**",
+      "src/**",
       "web/**",
       "scripts/**",
       "integrations/**",
@@ -62,7 +63,7 @@
   },
   "overrides": [
     {
-      "includes": ["server/**"],
+      "includes": ["server/**", "src/**"],
       "linter": {
         "rules": {
           "style": {

@@ -19,5 +19,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["server", "scripts", "*.ts"]
+  "include": ["server", "src", "scripts", "*.ts"]
 }

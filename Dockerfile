@@ -54,6 +54,8 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /models /models
 COPY package.json ./
 COPY server ./server
+# The old entry path, for a container started with its own command.
+COPY src ./src
 COPY --from=web /app/web/dist ./web/dist
 
 ENV NODE_ENV=production
