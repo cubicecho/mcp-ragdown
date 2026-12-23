@@ -1,5 +1,3 @@
-import { readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
 import {
   embedderMinScore,
   type HookChanges,
@@ -12,15 +10,14 @@ import { type Config, parsePublicUrl } from "./config.ts";
 import { errorMessage } from "./errors.ts";
 import { isRecord } from "./json.ts";
 import { Refusal } from "./refusal.ts";
-import { writeAtomic } from "./write-atomic.ts";
 
 /**
- * The server-wide settings the web UI can change, kept beside the folders rather than with the
- * index: the index is disposable and these are not. A dot-file, so the indexer never reads it.
+ * Where versions before the database kept the settings saved from the web UI, in the docs dir. Read
+ * once, by `importSettingsFile`.
  */
 export const SERVER_SETTINGS_FILE = ".ragdown-server.json";
 
-/** What the file holds: only the values set in the UI. Each one wins over its variable. */
+/** The settings saved from the web UI: only the values set there. Each wins over its variable. */
 export interface ServerSettings {
   embedder?: string;
   watch?: boolean;
@@ -51,47 +48,46 @@ export interface SettingsChanges {
 const invalid = (message: string) => new Refusal(400, message);
 
 const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0;
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /**
- * The saved settings that are valid. A missing file is no settings; a bad file or a bad value is
- * logged and skipped, so the variable applies rather than the server failing to start.
+ * The settings a file of them holds, checked value by value.
+ *
+ * @param raw - The file's JSON.
+ * @param onInvalid - Told why a value is skipped, once for each.
+ * @returns The valid ones.
  */
-export async function readServerSettings(docsDir: string): Promise<ServerSettings> {
-  const path = join(docsDir, SERVER_SETTINGS_FILE);
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch {
-    return {};
-  }
-  try {
-    const raw: unknown = JSON.parse(text);
-    if (!isRecord(raw)) {
-      throw new Error("not a JSON object");
+export function parseSavedSettings(
+  raw: Record<string, unknown>,
+  onInvalid: (reason: string) => void,
+): ServerSettings {
+  let settings: ServerSettings = {};
+  for (const change of singleChanges(raw)) {
+    try {
+      settings = applyChanges(settings, parseChanges(change));
+    } catch (error) {
+      onInvalid(errorMessage(error));
     }
-    return applyChanges({}, parseChanges(raw));
-  } catch (error) {
-    console.error(`[ragdown] ignoring ${path}, using the environment: ${errorMessage(error)}`);
-    return {};
   }
+  return settings;
 }
 
-/** Write the saved settings, or remove the file when none is left. */
-export async function writeServerSettings(
-  docsDir: string,
-  settings: ServerSettings,
-): Promise<void> {
-  const path = join(docsDir, SERVER_SETTINGS_FILE);
-  if (Object.keys(settings).length === 0) {
-    await rm(path, { force: true });
-    return;
-  }
-  await writeAtomic(path, `${JSON.stringify(settings, null, 2)}\n`);
+/** `raw` as one change for each value in it, those of `hook` included. */
+function singleChanges(raw: Record<string, unknown>): Record<string, unknown>[] {
+  return Object.entries(raw).flatMap(([key, value]) =>
+    key === "hook" && isRecord(value)
+      ? Object.entries(value).map(([hookKey, hookValue]) => ({ hook: { [hookKey]: hookValue } }))
+      : [{ [key]: value }],
+  );
+}
+
+/** How many values are saved, those of `hook` included. */
+export function countSettings({ hook = {}, ...others }: ServerSettings): number {
+  return Object.keys(others).length + Object.keys(hook).length;
 }
 
 /**
- * Check a request body, or a settings file, value by value.
+ * Check a request body value by value.
  *
  * @throws with `status: 400` naming the first value that cannot be what its key holds.
  */

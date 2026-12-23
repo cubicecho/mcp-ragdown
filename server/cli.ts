@@ -98,7 +98,7 @@ async function serve(config: Config): Promise<void> {
   const [
     { Ragdown },
     { assertAuthConfigured, createHttpServer },
-    { applySettings, readServerSettings },
+    { applySettings },
     { startDatabase },
     { createAdvertiser },
   ] = await Promise.all([
@@ -109,7 +109,7 @@ async function serve(config: Config): Promise<void> {
     import("@cubicecho/mcp-discovery/mdns"),
   ]);
   assertAuthConfigured(config);
-  const database = await startDatabase(config, (error) => {
+  const { database, saved } = await startDatabase(config, (error) => {
     console.error(`[db] ${errorMessage(error)}`);
     process.exit(1);
   });
@@ -121,7 +121,7 @@ async function serve(config: Config): Promise<void> {
   };
   try {
     // What the web UI saved wins over the environment it was started with.
-    applySettings(config, await readServerSettings(config.docsDir));
+    applySettings(config, saved);
     const ready = Ragdown.start(config);
     ready.catch(abandon);
     // Follows `config.lanAdvertise`, which a settings change updates in place; the HTTP server

@@ -31,13 +31,13 @@ describe("startDatabase", () => {
     const t = await tempSetup({}, "folders");
     closers.push(t.cleanup);
 
-    const database = await startDatabase(t.config, unexpectedLoss);
+    const { database } = await startDatabase(t.config, unexpectedLoss);
     await database.client.insert(serverSettings).values({ textLimit: 5 });
     await database.close();
 
     expect(existsSync(join(t.config.dataDir, PGLITE_DIR, "PG_VERSION"))).toBe(true);
     expect(await readdir(t.config.dataDir)).not.toContain(DATA_DIR_LOCK_FILE);
-    const reopened = await startDatabase(t.config, unexpectedLoss);
+    const { database: reopened } = await startDatabase(t.config, unexpectedLoss);
     closers.push(reopened.close);
     expect(await reopened.client.select().from(serverSettings)).toMatchObject([{ textLimit: 5 }]);
   });
@@ -53,10 +53,12 @@ describe("startDatabase", () => {
       startDatabase(t.config, unexpectedLoss),
       startDatabase(t.config, unexpectedLoss),
     ]);
-    closers.push(() => Promise.all(both.map((database) => database.close())));
+    closers.push(() => Promise.all(both.map(({ database }) => database.close())));
 
-    await both[0].client.insert(serverSettings).values({ textLimit: 5 });
-    expect(await both[1].client.select().from(serverSettings)).toMatchObject([{ textLimit: 5 }]);
+    await both[0].database.client.insert(serverSettings).values({ textLimit: 5 });
+    expect(await both[1].database.client.select().from(serverSettings)).toMatchObject([
+      { textLimit: 5 },
+    ]);
     expect(existsSync(t.config.dataDir)).toBe(false);
   });
 });

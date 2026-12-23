@@ -202,7 +202,7 @@ async function handle(
     await handleMcp(await ready, config, path, req, res, serveMcp);
     return;
   }
-  await handleApi(await ready, config, path, req, res, onSettingsChange);
+  await handleApi(await ready, config, database, path, req, res, onSettingsChange);
 }
 
 /**
@@ -356,6 +356,7 @@ async function folderFactory(
 async function handleApi(
   rag: Ragdown,
   config: Config,
+  database: Database,
   path: string,
   req: IncomingMessage,
   res: ServerResponse,
@@ -373,7 +374,7 @@ async function handleApi(
   if (path === "/api/folders" || path.startsWith("/api/folders/") || path === "/api/loose") {
     await handleFolders(request);
   } else if (path === "/api/settings") {
-    await handleSettings(request, onSettingsChange);
+    await handleSettings(request, database, onSettingsChange);
   } else if (path === "/api/query-log") {
     await handleQueryLog(request);
   } else {

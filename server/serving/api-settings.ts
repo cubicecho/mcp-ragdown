@@ -6,8 +6,9 @@ import {
   applySettings,
   parseChanges,
   type SettingsChanges,
-  writeServerSettings,
 } from "../core/server-settings.ts";
+import type { Database } from "../db/client.ts";
+import { saveSettings } from "../db/settings-store.ts";
 import { createEmbedder, LOCAL_EMBEDDERS, scoreScale } from "../indexing/embedder.ts";
 import type { Ragdown } from "./engine.ts";
 import { type ApiRequest, allow, assertWritable, json, readJsonObject } from "./http-io.ts";
@@ -74,9 +75,15 @@ let settingsChange: Promise<unknown> = Promise.resolve();
 
 /**
  * Save a change to the server settings and put it into effect. The new embedder is loaded before
- * anything is saved, so a name that cannot be loaded changes nothing.
+ * anything is saved, so a name that cannot be loaded changes nothing,
+ * and neither does a database that does not take the change.
  */
-async function changeSettings(rag: Ragdown, config: Config, changes: SettingsChanges) {
+async function changeSettings(
+  rag: Ragdown,
+  config: Config,
+  database: Database,
+  changes: SettingsChanges,
+) {
   const saved = applyChanges(config.saved, changes);
   const embedder = saved.embedder ?? config.env.embedder;
   if (embedder !== config.embedder) {
@@ -89,11 +96,11 @@ async function changeSettings(rag: Ragdown, config: Config, changes: SettingsCha
     const loaded = await createEmbedder({ ...config, embedder }).catch((error: unknown) => {
       throw new Refusal(400, errorMessage(error));
     });
-    await writeServerSettings(config.docsDir, saved);
+    await saveSettings(database.client, saved);
     applySettings(config, saved);
     await rag.switchEmbedder(loaded);
   } else {
-    await writeServerSettings(config.docsDir, saved);
+    await saveSettings(database.client, saved);
     applySettings(config, saved);
   }
   rag.setWatch();
@@ -103,14 +110,19 @@ async function changeSettings(rag: Ragdown, config: Config, changes: SettingsCha
  * `PATCH /api/settings`: save the server settings and answer with what now applies.
  *
  * @param request - The authorized request.
+ * @param database - Where the settings are saved.
  * @param onChange - Told once a change is applied, for state outside the server (the LAN advert).
  */
-export async function handleSettings(request: ApiRequest, onChange: () => void): Promise<void> {
+export async function handleSettings(
+  request: ApiRequest,
+  database: Database,
+  onChange: () => void,
+): Promise<void> {
   const { rag, config, req, res } = request;
   allow(request, "PATCH");
   assertWritable(config);
   const changes = parseChanges(await readJsonObject(req));
-  const change = settingsChange.then(() => changeSettings(rag, config, changes));
+  const change = settingsChange.then(() => changeSettings(rag, config, database, changes));
   settingsChange = change.catch(() => undefined);
   await change;
   onChange();
