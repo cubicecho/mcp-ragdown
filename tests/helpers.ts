@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Config, loadConfig, type Mode } from "./config.ts";
+import { type Config, loadConfig, type Mode } from "../server/core/config.ts";
 
 /**
  * A docs folder and data dir under a fresh temp dir, with the hash embedder so tests need no model.

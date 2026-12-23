@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaults } from "../core/defaults.ts";
-import { eventually, tempSetup } from "../core/testing.ts";
-import { Scope } from "../documents/scope.ts";
-import { Ragdown } from "./engine.ts";
-import { request } from "./primary.ts";
+import { defaults } from "../../server/core/defaults.ts";
+import { Scope } from "../../server/documents/scope.ts";
+import { Ragdown } from "../../server/serving/engine.ts";
+import { request } from "../../server/serving/primary.ts";
+import { eventually, tempSetup } from "../helpers.ts";
 
 const REQUEST_TIMEOUT_MS = 2000;
 

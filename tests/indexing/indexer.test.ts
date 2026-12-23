@@ -1,10 +1,10 @@
 import { rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually, tempSetup } from "../core/testing.ts";
-import { HashEmbedder } from "./embedder.ts";
-import { Indexer, narrowReport } from "./indexer.ts";
-import { Store } from "./store.ts";
+import { HashEmbedder } from "../../server/indexing/embedder.ts";
+import { Indexer, narrowReport } from "../../server/indexing/indexer.ts";
+import { Store } from "../../server/indexing/store.ts";
+import { eventually, tempSetup } from "../helpers.ts";
 
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {

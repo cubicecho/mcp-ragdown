@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.ts";
+import { loadConfig } from "../../server/core/config.ts";
 
 /** Long enough that `<data dir>/primary.sock` passes the 100-byte cap on a unix socket path. */
 const LONG_NAME_LENGTH = 120;

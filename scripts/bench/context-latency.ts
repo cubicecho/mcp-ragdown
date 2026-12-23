@@ -14,7 +14,7 @@ import { cpus, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectLatest } from "@cubicecho/mcp-host/testing";
 import { isRecord } from "../../server/core/json.ts";
-import { eventually } from "../../server/core/testing.ts";
+import { eventually } from "../../tests/helpers.ts";
 import { docs, questions, renderDoc } from "./gen.ts";
 import { interleaved } from "./scale.ts";
 

@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Refusal } from "../core/refusal.ts";
-import { resolvePath } from "./resolve-path.ts";
+import { Refusal } from "../../server/core/refusal.ts";
+import { resolvePath } from "../../server/documents/resolve-path.ts";
 
 const BAD_REQUEST = 400;
 const READ = { create: false, markdownOnly: false };

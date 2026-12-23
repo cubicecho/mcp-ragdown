@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findLinks, parseLink, resolveLink, resolveRef } from "./links.ts";
+import { findLinks, parseLink, resolveLink, resolveRef } from "../../server/documents/links.ts";
 
 const documents = [
   { path: "Home.md", aliases: [] },

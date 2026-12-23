@@ -1,9 +1,14 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaults } from "../core/defaults.ts";
-import { tempSetup } from "../core/testing.ts";
-import { type LoggedHit, QueryLog, type QueryRecord, type SearchRecord } from "./query-log.ts";
-import { summarize } from "./usage-summary.ts";
+import { defaults } from "../../server/core/defaults.ts";
+import {
+  type LoggedHit,
+  QueryLog,
+  type QueryRecord,
+  type SearchRecord,
+} from "../../server/usage/query-log.ts";
+import { summarize } from "../../server/usage/usage-summary.ts";
+import { tempSetup } from "../helpers.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {

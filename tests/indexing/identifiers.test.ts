@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exactNames, holdsName, namesSomething } from "./identifiers.ts";
+import { exactNames, holdsName, namesSomething } from "../../server/indexing/identifiers.ts";
 
 describe("namesSomething", () => {
   it("finds the shapes a name takes", () => {

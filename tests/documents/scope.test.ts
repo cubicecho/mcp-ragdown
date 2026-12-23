@@ -1,11 +1,11 @@
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../core/config.ts";
-import { applySettings } from "../core/server-settings.ts";
-import { tempSetup } from "../core/testing.ts";
-import { Ragdown } from "../serving/engine.ts";
-import { openScope, Scope } from "./scope.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import { applySettings } from "../../server/core/server-settings.ts";
+import { openScope, Scope } from "../../server/documents/scope.ts";
+import { Ragdown } from "../../server/serving/engine.ts";
+import { tempSetup } from "../helpers.ts";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {

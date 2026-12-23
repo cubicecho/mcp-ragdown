@@ -12,15 +12,19 @@ import { type CallToolResult, MODERN_PROTOCOL_VERSION } from "@cubicecho/mcp-hos
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
-import { loadConfig } from "../core/config.ts";
+import { loadConfig } from "../../server/core/config.ts";
 import {
   applySettings,
   readServerSettings,
   SERVER_SETTINGS_FILE,
-} from "../core/server-settings.ts";
-import { eventually, tempSetup } from "../core/testing.ts";
-import { Ragdown } from "./engine.ts";
-import { assertAuthConfigured, createHttpServer, type HttpOptions } from "./http.ts";
+} from "../../server/core/server-settings.ts";
+import { Ragdown } from "../../server/serving/engine.ts";
+import {
+  assertAuthConfigured,
+  createHttpServer,
+  type HttpOptions,
+} from "../../server/serving/http.ts";
+import { eventually, tempSetup } from "../helpers.ts";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {

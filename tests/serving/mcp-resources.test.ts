@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { type CallToolResult, createMcpHttpHandler } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { tempSetup } from "../core/testing.ts";
-import { Root } from "../documents/root.ts";
-import { openScope, Scope } from "../documents/scope.ts";
-import { Ragdown } from "./engine.ts";
-import type { ResourceLink } from "./mcp-resources.ts";
-import { mcpServerFactory } from "./mcp-tools.ts";
+import { Root } from "../../server/documents/root.ts";
+import { openScope, Scope } from "../../server/documents/scope.ts";
+import { Ragdown } from "../../server/serving/engine.ts";
+import type { ResourceLink } from "../../server/serving/mcp-resources.ts";
+import { mcpServerFactory } from "../../server/serving/mcp-tools.ts";
+import { tempSetup } from "../helpers.ts";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {

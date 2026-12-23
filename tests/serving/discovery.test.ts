@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { tempSetup } from "../core/testing.ts";
-import { discoveryEndpoints } from "./discovery.ts";
+import { discoveryEndpoints } from "../../server/serving/discovery.ts";
+import { tempSetup } from "../helpers.ts";
 
 describe("discoveryEndpoints", () => {
   it("names cards after the host, so two servers on one network stay apart", async () => {

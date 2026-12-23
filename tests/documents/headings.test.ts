@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headingRange } from "./headings.ts";
+import { headingRange } from "../../server/documents/headings.ts";
 
 describe("headingRange", () => {
   it("runs from the heading to the line before the next heading at its level", () => {

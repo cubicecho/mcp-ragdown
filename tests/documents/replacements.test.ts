@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyReplacements } from "./replacements.ts";
+import { applyReplacements } from "../../server/documents/replacements.ts";
 
 const text = "# Backups\n\nNightly snapshots.\n\n## Restore\n\nRun pg_restore twice.\n";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defaults } from "../core/defaults.ts";
-import { SessionMemory } from "./session-memory.ts";
+import { defaults } from "../../server/core/defaults.ts";
+import { SessionMemory } from "../../server/hook/session-memory.ts";
 
 /**
  * A memory holding `defaults.maxSessions` sessions, named `s0` onwards, each having seen one chunk

@@ -3,7 +3,7 @@ import { connect, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { claimSocket, type Handler, request } from "./primary.ts";
+import { claimSocket, type Handler, request } from "../../server/serving/primary.ts";
 
 const OWNER_ONLY = 0o600;
 const PERMISSION_BITS = 0o777;

@@ -5,7 +5,7 @@ import {
   embeddingText,
   readDocumentMeta,
   readSupersedes,
-} from "./chunk.ts";
+} from "../../server/documents/chunk.ts";
 
 describe("chunkMarkdown", () => {
   it("scopes chunks by heading with a breadcrumb and original line numbers", () => {

@@ -2,10 +2,16 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Table } from "@lancedb/lancedb";
 import { afterEach, describe, expect, it } from "vitest";
-import { tempSetup } from "../core/testing.ts";
-import { chunkMarkdown, embeddingText, readDocumentMeta } from "../documents/chunk.ts";
-import { type Embedder, HashEmbedder } from "./embedder.ts";
-import { callsByAlias, matchesFilters, recencyShare, type SearchFilters, Store } from "./store.ts";
+import { chunkMarkdown, embeddingText, readDocumentMeta } from "../../server/documents/chunk.ts";
+import { type Embedder, HashEmbedder } from "../../server/indexing/embedder.ts";
+import {
+  callsByAlias,
+  matchesFilters,
+  recencyShare,
+  type SearchFilters,
+  Store,
+} from "../../server/indexing/store.ts";
+import { tempSetup } from "../helpers.ts";
 
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
