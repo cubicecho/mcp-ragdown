@@ -109,7 +109,8 @@ async function withTimeLimit<T>(work: Promise<T>, timeoutMs: number): Promise<T>
  * @returns The message of the error at the bottom of the chain.
  */
 export function databaseReason(error: unknown): string {
-  if (error instanceof AggregateError && error.errors.length > 0) {
+  const isSeveral = error instanceof AggregateError && error.errors.length > 0;
+  if (isSeveral) {
     return databaseReason(error.errors[0]);
   }
   return isErrorWithCause(error) ? databaseReason(error.cause) : errorMessage(error);

@@ -119,7 +119,8 @@ function withoutNulls<T extends Record<string, unknown>>(
   const kept: { [K in keyof T]?: NonNullable<T[K]> } = {};
   for (const key in values) {
     const value = values[key];
-    if (value !== null && value !== undefined) {
+    const hasValue = value !== null && value !== undefined;
+    if (hasValue) {
       kept[key] = value;
     }
   }

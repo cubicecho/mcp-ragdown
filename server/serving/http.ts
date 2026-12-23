@@ -153,7 +153,8 @@ async function handle(
 ): Promise<void> {
   const path = new URL(req.url ?? "/", "http://localhost").pathname;
 
-  if (path === "/healthz" && req.method === "GET") {
+  const isHealthCheck = path === "/healthz" && req.method === "GET";
+  if (isHealthCheck) {
     await handleHealth(database, res);
     return;
   }

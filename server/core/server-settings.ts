@@ -74,11 +74,12 @@ export function parseSavedSettings(
 
 /** `raw` as one change for each value in it, those of `hook` included. */
 function singleChanges(raw: Record<string, unknown>): Record<string, unknown>[] {
-  return Object.entries(raw).flatMap(([key, value]) =>
-    key === "hook" && isRecord(value)
+  return Object.entries(raw).flatMap(([key, value]) => {
+    const isHook = key === "hook" && isRecord(value);
+    return isHook
       ? Object.entries(value).map(([hookKey, hookValue]) => ({ hook: { [hookKey]: hookValue } }))
-      : [{ [key]: value }],
-  );
+      : [{ [key]: value }];
+  });
 }
 
 /** How many values are saved, those of `hook` included. */

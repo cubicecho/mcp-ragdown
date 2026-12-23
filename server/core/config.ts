@@ -251,7 +251,8 @@ function parseDatabaseUrl(raw: string | undefined): string | null {
   if (url === "") {
     return null;
   }
-  if (!/^postgres(ql)?:\/\//i.test(url)) {
+  const isPostgresUrl = /^postgres(ql)?:\/\//i.test(url);
+  if (!isPostgresUrl) {
     throw new Error(
       "DATABASE_URL must be a Postgres URL, such as postgres://user:password@host:5432/ragdown. Unset it to keep the database in RAGDOWN_DATA_DIR",
     );
