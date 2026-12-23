@@ -4,7 +4,7 @@ import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../../server/core/config.ts";
+import { type Config, loadConfig } from "../../server/core/config.ts";
 import { createPing } from "../../server/db/client.ts";
 import { DATA_DIR_LOCK_FILE } from "../../server/db/data-dir-lock.ts";
 import { PGLITE_DIR } from "../../server/db/pglite.ts";
@@ -60,6 +60,37 @@ describe("startDatabase", () => {
       { textLimit: 5 },
     ]);
     expect(existsSync(t.config.dataDir)).toBe(false);
+  });
+});
+
+describe("a database that a newer version migrated", () => {
+  /** Records a migration that only a later version has, as that version's start would. */
+  const migrateFurther = async (config: Config) => {
+    const { database } = await startDatabase(config, unexpectedLoss);
+    await database.client.execute(
+      sql`insert into drizzle.__drizzle_migrations (hash, created_at, name) values ('later', 1, '29990101000000_later')`,
+    );
+    await database.close();
+  };
+
+  it("is refused in PGlite, and the data dir is freed", async () => {
+    const t = await tempSetup({}, "folders");
+    closers.push(t.cleanup);
+    await migrateFurther(t.config);
+
+    await expect(startDatabase(t.config, unexpectedLoss)).rejects.toThrow(/newer version.*backup/);
+
+    expect(await readdir(t.config.dataDir)).not.toContain(DATA_DIR_LOCK_FILE);
+  });
+
+  it.runIf(POSTGRES_URL)("is refused in Postgres", async () => {
+    const own = await temporaryPostgres(POSTGRES_URL ?? "");
+    closers.push(own.close);
+    const t = await tempSetup({ DATABASE_URL: own.url }, "folders");
+    closers.push(t.cleanup);
+    await migrateFurther(t.config);
+
+    await expect(startDatabase(t.config, unexpectedLoss)).rejects.toThrow(/newer version.*backup/);
   });
 });
 

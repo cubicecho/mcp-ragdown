@@ -1,8 +1,22 @@
+import { and, eq, sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { pgSchema, text } from "drizzle-orm/pg-core";
 import type { Config } from "../core/config.ts";
 import type { ServerSettings } from "../core/server-settings.ts";
-import { type Database, databaseReason, openDatabase } from "./client.ts";
+import {
+  type Database,
+  type DatabaseClient,
+  databaseReason,
+  MIGRATIONS_DIR,
+  openDatabase,
+} from "./client.ts";
 import { importSettingsFile } from "./import-settings-file.ts";
 import { findSavedSettings } from "./settings-store.ts";
+
+/** Where Drizzle's migrator records the migrations a database has had, by folder name. */
+const MIGRATIONS_SCHEMA = "drizzle";
+const MIGRATIONS_TABLE = "__drizzle_migrations";
+const appliedMigrations = pgSchema(MIGRATIONS_SCHEMA).table(MIGRATIONS_TABLE, { name: text() });
 
 /** What a start gets from the database. */
 export interface StartedDatabase {
@@ -30,6 +44,7 @@ export async function startDatabase(
   try {
     signal?.throwIfAborted();
     await database.exclusively(async () => {
+      await refuseNewerDatabase(database.client);
       await database.migrate();
       await importSettingsFile(database.client, config.docsDir);
     }, signal);
@@ -41,5 +56,32 @@ export async function startDatabase(
     throw new Error(`the database could not be prepared: ${databaseReason(error)}`, {
       cause: error,
     });
+  }
+}
+
+/**
+ * Stops a start on a database that a newer version has migrated.
+ *
+ * @param client - The database, which may be empty.
+ * @throws If it has had a migration this version does not know.
+ */
+async function refuseNewerDatabase(client: DatabaseClient): Promise<void> {
+  const tables = await client
+    .select({ name: sql<string>`table_name` })
+    .from(sql`information_schema.tables`)
+    .where(and(eq(sql`table_schema`, MIGRATIONS_SCHEMA), eq(sql`table_name`, MIGRATIONS_TABLE)));
+  const isNew = tables.length === 0;
+  if (isNew) {
+    return;
+  }
+  const applied = await client.select().from(appliedMigrations);
+  const known = new Set(
+    readMigrationFiles({ migrationsFolder: MIGRATIONS_DIR }).map((migration) => migration.name),
+  );
+  const isNewer = applied.some(({ name }) => name !== null && !known.has(name));
+  if (isNewer) {
+    throw new Error(
+      "a newer version of ragdown wrote it. Run that version again, or restore the backup taken before the upgrade",
+    );
   }
 }
