@@ -170,6 +170,29 @@ describe("DATABASE_URL", () => {
     },
   );
 
+  it.each([
+    "postgres://u:hun/ter2@db/x",
+    "postgres://u:hun?ter2@db/x",
+    "postgres://u:hun#ter2@db/x",
+    "postgres://u:123/ter2@db/x",
+    "postgresql://u:hun/ter2@h1:1,h2:2/x",
+  ])("refuses the unescaped password in %s without repeating it", (url) => {
+    const load = () => loadConfig({ RAGDOWN_DOCS_DIR: ".", DATABASE_URL: url }, "folders");
+
+    expect(load).toThrow(/^(?!.*(hun|123|ter2)).*percent-encoded.*%2F/);
+  });
+
+  it.each([
+    "postgres://u:hun%2Fter2@db:5432/x?sslmode=require",
+    "postgres://u:p@h1:1,h2:2/x",
+    "postgres://db/x",
+    "postgres://u:p@db",
+  ])("takes %s as it is", (url) => {
+    const config = loadConfig({ RAGDOWN_DOCS_DIR: ".", DATABASE_URL: url }, "folders");
+
+    expect(config.databaseUrl).toBe(url);
+  });
+
   it("is not read for stdio", () => {
     const config = loadConfig({ RAGDOWN_DOCS_DIR: ".", DATABASE_URL: "mysql://db/x" }, "single");
 

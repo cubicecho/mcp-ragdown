@@ -244,7 +244,12 @@ export function parsePublicUrl(raw: string): string | undefined {
  *
  * @param raw - The variable's value.
  * @returns The URL, or null when the variable is unset or empty.
- * @throws If it is not a Postgres URL. The message leaves the value out: it may hold a password.
+ * @throws If it is not a Postgres URL.
+ * @throws If an `@` comes after the host, the sign of a password that is not percent-encoded.
+ *
+ * @remarks
+ * No message repeats the value, which may hold a password. The driver ends the host at the first `/`
+ * or `?`, so it would take the start of such a password for the host, and log it.
  */
 function parseDatabaseUrl(raw: string | undefined): string | null {
   const url = raw?.trim() ?? "";
@@ -255,6 +260,12 @@ function parseDatabaseUrl(raw: string | undefined): string | null {
   if (!isPostgresUrl) {
     throw new Error(
       "DATABASE_URL must be a Postgres URL, such as postgres://user:password@host:5432/ragdown. Unset it to keep the database in RAGDOWN_DATA_DIR",
+    );
+  }
+  const hasAtSignAfterHost = /^[^:]+:\/\/[^/?#]*[/?#].*@/s.test(url);
+  if (hasAtSignAfterHost) {
+    throw new Error(
+      "DATABASE_URL has an @ after its host. In a user name, a password or an option, the characters /, #, ? and @ must be percent-encoded: %2F, %23, %3F and %40",
     );
   }
   return url;

@@ -422,6 +422,7 @@ database, with the settings saved under **Settings → Server**:
 - **With `DATABASE_URL`** it is that Postgres, 18 or later. Give each server a database of its own:
   the settings are one row, so two servers on one database share them, each reading at its start
   what the other saved. Add `?sslmode=require` to the URL for TLS.
+  Percent-encode `/`, `#`, `?` and `@` in the password: `/` is `%2F`.
 
 The rest of the data directory is the index, which can be deleted at the cost of a rebuild. The
 database cannot, so put the directory on a volume.
@@ -549,7 +550,8 @@ server listens on `PORT` (3000) on the host itself.
 - **Two `serve` processes on one data directory** need `DATABASE_URL`. The second refuses to start
   without it.
 - **To go back** to 6.x, stop the server and rename `.ragdown-server.json.imported` back to
-  `.ragdown-server.json`. Settings changed since the upgrade are lost.
+  `.ragdown-server.json`. Settings changed since the upgrade are lost, and those
+  changed on 6.x are not imported when 7.0 runs on the same data directory again.
 
 ## Upgrading from 4.x
 
