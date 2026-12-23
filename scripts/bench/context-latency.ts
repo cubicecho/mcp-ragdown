@@ -49,10 +49,19 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/**
+ * Whether a process has ended.
+ *
+ * @param child - The process.
+ * @returns true once it exited by itself or a signal ended it.
+ */
+function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 /** Sends SIGTERM and waits for the process to end. */
 async function stopProcess(server: ChildProcess): Promise<void> {
-  const hasExited = server.exitCode !== null || server.signalCode !== null;
-  if (hasExited) {
+  if (hasExited(server)) {
     return;
   }
   const exited = once(server, "exit");
@@ -98,8 +107,9 @@ async function startServer(root: string, embedder: string, queryLog: boolean): P
   try {
     const url = `http://127.0.0.1:${port}`;
     await eventually(async () => {
-      if (child.exitCode !== null) {
-        throw new Error(`serve exited with code ${child.exitCode}; its log is above`);
+      if (hasExited(child)) {
+        const cause = child.signalCode ?? `code ${child.exitCode}`;
+        throw new Error(`serve ended before it was ready (${cause}); its log is above`);
       }
       const response = await fetch(`${url}/api/status`).catch(() => undefined);
       const status: unknown = await response?.json();
