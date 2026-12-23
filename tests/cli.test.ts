@@ -18,7 +18,11 @@ afterEach(async () => {
   }
 });
 
-/** A command of the CLI, running, with what it wrote and how it ended. */
+/**
+ * A command of the CLI, running, with what it wrote and how it ended.
+ * `start` in index.test.ts is its near copy: that one starts any entry with no auth set, on a docs
+ * dir of its own, where this one has `SECURE_LOCAL_NET` on and the docs dir it is given.
+ */
 function run(command: "serve" | "stdio", env: Record<string, string>) {
   const child: ChildProcess = spawn(process.execPath, [CLI, command], {
     env: {

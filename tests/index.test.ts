@@ -13,7 +13,11 @@ afterEach(async () => {
   }
 });
 
-/** Starts `node <args>` on a docs dir of its own, with only `env` configuring it. */
+/**
+ * Starts `node <args>` on a docs dir of its own, with only `env` configuring it.
+ * `run` in cli.test.ts is its near copy: that one starts a CLI command with `SECURE_LOCAL_NET` on,
+ * on the docs dir it is given, where this one starts any entry with no auth set.
+ */
 async function start(args: string[], env: Record<string, string>) {
   const t = await tempSetup();
   closers.push(t.cleanup);
