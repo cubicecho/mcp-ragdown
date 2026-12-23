@@ -19,7 +19,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
-import { Store } from "../../src/indexing/store.ts";
+import { Store } from "../../server/indexing/store.ts";
 import {
   corpus,
   FOLDERS,

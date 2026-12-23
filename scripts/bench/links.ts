@@ -15,13 +15,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
-import { chunkMarkdown, embeddingText } from "../../src/documents/chunk.ts";
-import { findLinks, resolveRef } from "../../src/documents/links.ts";
-import { embedderMinScore } from "../../src/hook/hook-settings.ts";
-import { createEmbedder } from "../../src/indexing/embedder.ts";
-import { namesSomething } from "../../src/indexing/identifiers.ts";
-import { Store } from "../../src/indexing/store.ts";
-import { defaults } from "../../src/shared/defaults.ts";
+import { defaults } from "../../server/core/defaults.ts";
+import { chunkMarkdown, embeddingText } from "../../server/documents/chunk.ts";
+import { findLinks, resolveRef } from "../../server/documents/links.ts";
+import { embedderMinScore } from "../../server/hook/hook-settings.ts";
+import { createEmbedder } from "../../server/indexing/embedder.ts";
+import { namesSomething } from "../../server/indexing/identifiers.ts";
+import { Store } from "../../server/indexing/store.ts";
 import {
   docs as baseDocs,
   hardQuestions,

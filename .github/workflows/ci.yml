@@ -35,7 +35,7 @@ jobs:
         run: npm run typecheck
 
       # Real LanceDB in temp dirs with the hash embedder: no model download, no
-      # services. There is no build step; Node runs src/ by type stripping.
+      # services. There is no build step; Node runs server/ by type stripping.
       - name: Test
         run: npm run test:coverage
 

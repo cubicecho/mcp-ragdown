@@ -21,12 +21,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
-import { breadcrumb, chunkMarkdown, embeddingText } from "../../src/documents/chunk.ts";
-import { embedderMinScore } from "../../src/hook/hook-settings.ts";
-import { createEmbedder } from "../../src/indexing/embedder.ts";
-import { namesSomething } from "../../src/indexing/identifiers.ts";
-import { callsByAlias, Store } from "../../src/indexing/store.ts";
-import { defaults } from "../../src/shared/defaults.ts";
+import { defaults } from "../../server/core/defaults.ts";
+import { breadcrumb, chunkMarkdown, embeddingText } from "../../server/documents/chunk.ts";
+import { embedderMinScore } from "../../server/hook/hook-settings.ts";
+import { createEmbedder } from "../../server/indexing/embedder.ts";
+import { namesSomething } from "../../server/indexing/identifiers.ts";
+import { callsByAlias, Store } from "../../server/indexing/store.ts";
 import { docs, hardQuestions, headingPath, questions, renderDoc } from "./gen.ts";
 
 const here = import.meta.dirname;
