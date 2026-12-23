@@ -2,8 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Table } from "@lancedb/lancedb";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempSetup } from "../core/testing.ts";
 import { chunkMarkdown, embeddingText, readDocumentMeta } from "../documents/chunk.ts";
-import { tempSetup } from "../shared/testing.ts";
 import { type Embedder, HashEmbedder } from "./embedder.ts";
 import { callsByAlias, matchesFilters, recencyShare, type SearchFilters, Store } from "./store.ts";
 

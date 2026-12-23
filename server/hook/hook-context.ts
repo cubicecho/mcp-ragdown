@@ -1,7 +1,7 @@
+import { defaults } from "../core/defaults.ts";
 import { formatHit } from "../indexing/format.ts";
 import { exactNames, holdsName } from "../indexing/identifiers.ts";
 import { callsByAlias, capPerDocument, type Hit } from "../indexing/store.ts";
-import { defaults } from "../shared/defaults.ts";
 import type { HookSettings } from "./hook-settings.ts";
 
 /** What the hook did with one prompt, gate by gate: what the query log records of a hook call. */

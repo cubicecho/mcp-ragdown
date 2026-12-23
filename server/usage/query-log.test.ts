@@ -1,7 +1,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaults } from "../shared/defaults.ts";
-import { tempSetup } from "../shared/testing.ts";
+import { defaults } from "../core/defaults.ts";
+import { tempSetup } from "../core/testing.ts";
 import { type LoggedHit, QueryLog, type QueryRecord, type SearchRecord } from "./query-log.ts";
 import { summarize } from "./usage-summary.ts";
 

@@ -1,4 +1,4 @@
-import { defaults } from "../shared/defaults.ts";
+import { defaults } from "../core/defaults.ts";
 
 /**
  * The chunk ids `ragdown_context` already returned for each session, least recently used first.

@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
 import { Agent } from "undici";
-import type { Config } from "../shared/config.ts";
-import { defaults } from "../shared/defaults.ts";
-import { isRecord } from "../shared/json.ts";
+import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
+import { isRecord } from "../core/json.ts";
 
 /** What turns text into vectors: a local model, an OpenAI-compatible endpoint, or the test hash. */
 export interface Embedder {

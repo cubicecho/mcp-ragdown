@@ -2,13 +2,13 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
+import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
+import { hasCode } from "../core/errors.ts";
+import { Refusal } from "../core/refusal.ts";
 import { Scope } from "../documents/scope.ts";
 import { getFolder } from "../folders/folder-settings.ts";
 import { supersededBy } from "../indexing/store.ts";
-import type { Config } from "../shared/config.ts";
-import { defaults } from "../shared/defaults.ts";
-import { hasCode } from "../shared/errors.ts";
-import { Refusal } from "../shared/refusal.ts";
 import { loggedHit } from "../usage/query-log.ts";
 import {
   type ApiRequest,

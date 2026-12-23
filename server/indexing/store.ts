@@ -2,12 +2,12 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
 import { Field, FixedSizeList, Float32, Float64, Int32, Schema, Utf8 } from "apache-arrow";
+import { defaults } from "../core/defaults.ts";
+import { errorMessage } from "../core/errors.ts";
+import { isRecord } from "../core/json.ts";
+import { writeAtomic } from "../core/write-atomic.ts";
 import { CHUNKER_VERSION, type Chunk, embeddingText } from "../documents/chunk.ts";
 import { findLinks, type LinkDocument, resolveRef } from "../documents/links.ts";
-import { defaults } from "../shared/defaults.ts";
-import { errorMessage } from "../shared/errors.ts";
-import { isRecord } from "../shared/json.ts";
-import { writeAtomic } from "../shared/write-atomic.ts";
 import type { Embedder } from "./embedder.ts";
 import { holdsName, namesSomething } from "./identifiers.ts";
 

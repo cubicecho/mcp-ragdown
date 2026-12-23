@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tempSetup } from "../shared/testing.ts";
+import { tempSetup } from "../core/testing.ts";
 import { discoveryEndpoints } from "./discovery.ts";
 
 describe("discoveryEndpoints", () => {

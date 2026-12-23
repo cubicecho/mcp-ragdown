@@ -13,8 +13,8 @@ import { type AddressInfo, createServer } from "node:net";
 import { cpus, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectLatest } from "@cubicecho/mcp-host/testing";
-import { isRecord } from "../../server/shared/json.ts";
-import { eventually } from "../../server/shared/testing.ts";
+import { isRecord } from "../../server/core/json.ts";
+import { eventually } from "../../server/core/testing.ts";
 import { docs, questions, renderDoc } from "./gen.ts";
 import { interleaved } from "./scale.ts";
 

@@ -1,7 +1,7 @@
+import { defaults } from "../core/defaults.ts";
+import { isRecord } from "../core/json.ts";
+import { Refusal } from "../core/refusal.ts";
 import { scoreScale } from "../indexing/embedder.ts";
-import { defaults } from "../shared/defaults.ts";
-import { isRecord } from "../shared/json.ts";
-import { Refusal } from "../shared/refusal.ts";
 
 /** The defaults `ragdown_context` runs with once every layer has had its say. */
 export interface HookSettings {

@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { tempSetup } from "./core/testing.ts";
 import { Ragdown } from "./serving/engine.ts";
 import { createHttpServer } from "./serving/http.ts";
-import { tempSetup } from "./shared/testing.ts";
 
 const repo = join(import.meta.dirname, "..");
 const pluginDir = join(repo, "integrations/claude-code/ragdown");

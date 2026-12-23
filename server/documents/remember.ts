@@ -1,6 +1,6 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
-import { hasCode } from "../shared/errors.ts";
+import { hasCode } from "../core/errors.ts";
 import { isInside, toPosix } from "./document-paths.ts";
 
 /** What `writeRemembered` needs to write one new document. */

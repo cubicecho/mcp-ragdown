@@ -1,6 +1,9 @@
 import type { Dirent } from "node:fs";
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { errorMessage, hasCode } from "../core/errors.ts";
+import { isRecord } from "../core/json.ts";
+import { Refusal } from "../core/refusal.ts";
 import { isIndexedName, MARKDOWN } from "../documents/document-paths.ts";
 import {
   type HookChanges,
@@ -8,9 +11,6 @@ import {
   mergeHookChanges,
   readHookOverrides,
 } from "../hook/hook-settings.ts";
-import { errorMessage, hasCode } from "../shared/errors.ts";
-import { isRecord } from "../shared/json.ts";
-import { Refusal } from "../shared/refusal.ts";
 
 /** A folder's settings file, at its root. A dot-file: Obsidian and the indexer both skip it. */
 export const SETTINGS_FILE = ".ragdown.json";

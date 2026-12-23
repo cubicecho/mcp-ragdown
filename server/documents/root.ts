@@ -1,9 +1,9 @@
+import { Refusal } from "../core/refusal.ts";
 import { createFolder, type Folder, getFolder, listFolders } from "../folders/folder-settings.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
 import type { Hit } from "../indexing/store.ts";
 import type { Ragdown } from "../serving/engine.ts";
-import { Refusal } from "../shared/refusal.ts";
 import { normalizeFolder, openScope, type Scope, type ScopeFilters, sessionKey } from "./scope.ts";
 
 /** The directory the root's own session memory is kept under: no folder's. */

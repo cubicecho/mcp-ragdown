@@ -10,15 +10,15 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, posix, relative, resolve } from "node:path";
+import { checkBaseHash, contentHash, isVersion, shortHash } from "../core/content-hash.ts";
+import { hasCode } from "../core/errors.ts";
+import { Refusal } from "../core/refusal.ts";
+import { writeAtomic } from "../core/write-atomic.ts";
 import { readSettings } from "../folders/folder-settings.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
 import { type Hit, matchesFilters, type SearchFilters, supersededBy } from "../indexing/store.ts";
 import type { Ragdown } from "../serving/engine.ts";
-import { checkBaseHash, contentHash, isVersion, shortHash } from "../shared/content-hash.ts";
-import { hasCode } from "../shared/errors.ts";
-import { Refusal } from "../shared/refusal.ts";
-import { writeAtomic } from "../shared/write-atomic.ts";
 import { listAttachments } from "./attachments.ts";
 import { readDocumentMeta } from "./chunk.ts";
 import { isIndexedName, isInside, MARKDOWN, toPosix } from "./document-paths.ts";

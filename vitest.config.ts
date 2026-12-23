@@ -9,7 +9,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["server/**/*.ts"],
-      exclude: ["server/**/*.test.ts", "server/shared/testing.ts"],
+      exclude: ["server/**/*.test.ts", "server/core/testing.ts"],
       // json-summary and json are what CI's PR comment reads.
       reporter: ["text-summary", "json-summary", "json"],
       reportOnFailure: true,

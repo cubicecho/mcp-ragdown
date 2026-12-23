@@ -6,8 +6,8 @@ import {
   hostSlug,
   type KeyValueInput,
 } from "@cubicecho/mcp-discovery";
+import type { Config } from "../core/config.ts";
 import { listFolders } from "../folders/folder-settings.ts";
-import type { Config } from "../shared/config.ts";
 import { VERSION } from "./mcp-tools.ts";
 
 /** The reverse-DNS namespace every card's name starts with; the host's slug is appended to it. */

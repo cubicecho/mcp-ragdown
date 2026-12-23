@@ -1,4 +1,4 @@
-import { Refusal } from "../shared/refusal.ts";
+import { Refusal } from "../core/refusal.ts";
 
 /** One change to part of a document: an exact passage, and the text that takes its place. */
 export interface Replacement {

@@ -7,13 +7,13 @@ import {
   isKeylessDiscover,
   type McpServerFactory,
 } from "@cubicecho/mcp-host";
+import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
+import { errorMessage } from "../core/errors.ts";
+import { Refusal } from "../core/refusal.ts";
 import { Root } from "../documents/root.ts";
 import { openScope } from "../documents/scope.ts";
 import { getFolder } from "../folders/folder-settings.ts";
-import type { Config } from "../shared/config.ts";
-import { defaults } from "../shared/defaults.ts";
-import { errorMessage } from "../shared/errors.ts";
-import { Refusal } from "../shared/refusal.ts";
 import { handleDocuments } from "./api-documents.ts";
 import { handleFolders } from "./api-folders.ts";
 import { handleQueryLog } from "./api-query-log.ts";

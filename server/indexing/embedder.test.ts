@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { type Config, loadConfig } from "../shared/config.ts";
+import { type Config, loadConfig } from "../core/config.ts";
 import { createEmbedder, scoreScale } from "./embedder.ts";
 
 const config = (embedder: string) => ({ embedder, modelsDir: "/tmp", threads: 1 }) as Config;

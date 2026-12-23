@@ -1,4 +1,4 @@
-import { defaults } from "../shared/defaults.ts";
+import { defaults } from "../core/defaults.ts";
 import type { LoggedHit, QueryRecord, SearchRecord } from "./query-log.ts";
 
 /** A query nothing answered: its best hit was under the floor, or it had none. */

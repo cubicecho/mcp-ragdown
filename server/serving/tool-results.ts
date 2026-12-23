@@ -1,6 +1,6 @@
+import { shortHash } from "../core/content-hash.ts";
 import type { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
-import { shortHash } from "../shared/content-hash.ts";
 
 type Read = Awaited<ReturnType<Scope["readDocument"]>>;
 type Written = Awaited<ReturnType<Scope["writeDocument"]>>;

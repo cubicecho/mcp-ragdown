@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { defaults } from "../core/defaults.ts";
+import { eventually, tempSetup } from "../core/testing.ts";
 import { Scope } from "../documents/scope.ts";
-import { defaults } from "../shared/defaults.ts";
-import { eventually, tempSetup } from "../shared/testing.ts";
 import { Ragdown } from "./engine.ts";
 import { request } from "./primary.ts";
 

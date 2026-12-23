@@ -1,8 +1,8 @@
 import { basename, posix } from "node:path";
 import { type CallToolResult, type McpServer, ResourceTemplate } from "@cubicecho/mcp-host";
+import { errorMessage } from "../core/errors.ts";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
-import { errorMessage } from "../shared/errors.ts";
 import { docsPath } from "../usage/query-log.ts";
 
 /**

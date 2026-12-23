@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { type CallToolResult, createMcpHttpHandler } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { contentHash } from "../core/content-hash.ts";
+import { tempSetup } from "../core/testing.ts";
 import { Root } from "../documents/root.ts";
 import { Scope } from "../documents/scope.ts";
-import { contentHash } from "../shared/content-hash.ts";
-import { tempSetup } from "../shared/testing.ts";
 import { Ragdown } from "./engine.ts";
 import { mcpServerFactory } from "./mcp-tools.ts";
 

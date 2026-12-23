@@ -12,12 +12,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
+import { defaults } from "../../server/core/defaults.ts";
 import { chunkMarkdown, embeddingText } from "../../server/documents/chunk.ts";
 import { embedderMinScore } from "../../server/hook/hook-settings.ts";
 import { createEmbedder } from "../../server/indexing/embedder.ts";
 import { namesSomething } from "../../server/indexing/identifiers.ts";
 import { capPerDocument, Store } from "../../server/indexing/store.ts";
-import { defaults } from "../../server/shared/defaults.ts";
 import { blockAt, docs, hardQuestions, headingPath, questions, renderDoc } from "./gen.ts";
 
 const here = import.meta.dirname;

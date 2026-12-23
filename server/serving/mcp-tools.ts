@@ -8,16 +8,16 @@ import {
   type ToolAnnotations,
 } from "@cubicecho/mcp-host";
 import { z } from "zod";
+import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
+import { errorMessage } from "../core/errors.ts";
+import { Refusal } from "../core/refusal.ts";
 import { FIELD_KEY } from "../documents/chunk.ts";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
 import type { HookTrace } from "../hook/hook-context.ts";
 import { formatHits, hitJson } from "../indexing/format.ts";
 import type { SearchFilters } from "../indexing/store.ts";
-import type { Config } from "../shared/config.ts";
-import { defaults } from "../shared/defaults.ts";
-import { errorMessage } from "../shared/errors.ts";
-import { Refusal } from "../shared/refusal.ts";
 import { docsPath, loggedHit, loggedTrace } from "../usage/query-log.ts";
 import { documentLink, type ResourceLink, registerDocuments } from "./mcp-resources.ts";
 import {

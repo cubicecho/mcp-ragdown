@@ -1,7 +1,7 @@
 import { rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually, tempSetup } from "../shared/testing.ts";
+import { eventually, tempSetup } from "../core/testing.ts";
 import { HashEmbedder } from "./embedder.ts";
 import { Indexer, narrowReport } from "./indexer.ts";
 import { Store } from "./store.ts";

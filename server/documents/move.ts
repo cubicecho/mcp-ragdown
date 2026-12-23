@@ -1,8 +1,8 @@
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, posix, relative, resolve } from "node:path";
-import { hasCode } from "../shared/errors.ts";
-import { Refusal } from "../shared/refusal.ts";
-import { writeAtomic } from "../shared/write-atomic.ts";
+import { hasCode } from "../core/errors.ts";
+import { Refusal } from "../core/refusal.ts";
+import { writeAtomic } from "../core/write-atomic.ts";
 import { listAttachments } from "./attachments.ts";
 import { isInside, MARKDOWN, toPosix } from "./document-paths.ts";
 import { findLinks, type LinkDocument, type LinkRef, resolveLink, resolveRef } from "./links.ts";

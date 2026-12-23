@@ -1,14 +1,14 @@
-import { createEmbedder, LOCAL_EMBEDDERS, scoreScale } from "../indexing/embedder.ts";
-import type { Config } from "../shared/config.ts";
-import { errorMessage } from "../shared/errors.ts";
-import { Refusal } from "../shared/refusal.ts";
+import type { Config } from "../core/config.ts";
+import { errorMessage } from "../core/errors.ts";
+import { Refusal } from "../core/refusal.ts";
 import {
   applyChanges,
   applySettings,
   parseChanges,
   type SettingsChanges,
   writeServerSettings,
-} from "../shared/server-settings.ts";
+} from "../core/server-settings.ts";
+import { createEmbedder, LOCAL_EMBEDDERS, scoreScale } from "../indexing/embedder.ts";
 import type { Ragdown } from "./engine.ts";
 import { type ApiRequest, allow, assertWritable, json, readJsonObject } from "./http-io.ts";
 

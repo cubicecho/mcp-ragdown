@@ -1,6 +1,10 @@
 import { type Dirent, type FSWatcher, watch } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { contentHash } from "../core/content-hash.ts";
+import { defaults } from "../core/defaults.ts";
+import { errorMessage } from "../core/errors.ts";
+import { isRecord } from "../core/json.ts";
 import {
   chunkMarkdown,
   embeddingText,
@@ -8,10 +12,6 @@ import {
   readSupersedes,
 } from "../documents/chunk.ts";
 import { isSkippedEntry, MARKDOWN, toPosix } from "../documents/document-paths.ts";
-import { contentHash } from "../shared/content-hash.ts";
-import { defaults } from "../shared/defaults.ts";
-import { errorMessage } from "../shared/errors.ts";
-import { isRecord } from "../shared/json.ts";
 import type { Embedder } from "./embedder.ts";
 import type { FileUpdate, Store } from "./store.ts";
 

@@ -1,4 +1,8 @@
 import type { Server } from "node:net";
+import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
+import { errorMessage } from "../core/errors.ts";
+import { Refusal } from "../core/refusal.ts";
 import { SessionMemory } from "../hook/session-memory.ts";
 import { createEmbedder, type Embedder, scoreScale } from "../indexing/embedder.ts";
 import { Indexer, isSyncReport, narrowReport, type SyncReport } from "../indexing/indexer.ts";
@@ -9,10 +13,6 @@ import {
   type SearchFilters,
   Store,
 } from "../indexing/store.ts";
-import type { Config } from "../shared/config.ts";
-import { defaults } from "../shared/defaults.ts";
-import { errorMessage } from "../shared/errors.ts";
-import { Refusal } from "../shared/refusal.ts";
 import { QueryLog } from "../usage/query-log.ts";
 import { claimSocket, request } from "./primary.ts";
 

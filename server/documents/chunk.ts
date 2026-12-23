@@ -1,5 +1,5 @@
 import { basename, extname, posix } from "node:path";
-import { defaults } from "../shared/defaults.ts";
+import { defaults } from "../core/defaults.ts";
 
 /**
  * Bumped whenever chunk boundaries or the embedded text change, so an existing index built by the

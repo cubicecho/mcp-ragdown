@@ -2,8 +2,8 @@
 import { hostname } from "node:os";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
-import { type Config, loadConfig } from "./shared/config.ts";
-import { errorMessage } from "./shared/errors.ts";
+import { type Config, loadConfig } from "./core/config.ts";
+import { errorMessage } from "./core/errors.ts";
 
 /*
  * Both commands log to stderr only: for `stdio` stdout is the JSON-RPC channel, and a stray
@@ -102,7 +102,7 @@ async function serve(config: Config): Promise<void> {
   ] = await Promise.all([
     import("./serving/engine.ts"),
     import("./serving/http.ts"),
-    import("./shared/server-settings.ts"),
+    import("./core/server-settings.ts"),
     import("@cubicecho/mcp-discovery/mdns"),
   ]);
   assertAuthConfigured(config);

@@ -1,8 +1,8 @@
 import { chmod, mkdir, unlink } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
-import { errorMessage, hasCode } from "../shared/errors.ts";
-import { isRecord } from "../shared/json.ts";
+import { errorMessage, hasCode } from "../core/errors.ts";
+import { isRecord } from "../core/json.ts";
 
 /**
  * One process per index is the primary: it writes the index and watches the folder. Every other

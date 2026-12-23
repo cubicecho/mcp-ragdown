@@ -1,3 +1,5 @@
+import type { Config } from "../core/config.ts";
+import { Refusal } from "../core/refusal.ts";
 import {
   createFolder,
   deleteFolder,
@@ -10,8 +12,6 @@ import {
 } from "../folders/folder-settings.ts";
 import { parseHookChanges } from "../hook/hook-settings.ts";
 import type { FileState } from "../indexing/store.ts";
-import type { Config } from "../shared/config.ts";
-import { Refusal } from "../shared/refusal.ts";
 import type { Ragdown } from "./engine.ts";
 import {
   type ApiRequest,

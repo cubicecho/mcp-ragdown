@@ -1,7 +1,7 @@
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { join, posix } from "node:path";
-import { hasCode } from "../shared/errors.ts";
-import { Refusal } from "../shared/refusal.ts";
+import { hasCode } from "../core/errors.ts";
+import { Refusal } from "../core/refusal.ts";
 import { isIndexedName, isInside, MARKDOWN } from "./document-paths.ts";
 
 /**

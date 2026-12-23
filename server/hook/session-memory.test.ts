@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaults } from "../shared/defaults.ts";
+import { defaults } from "../core/defaults.ts";
 import { SessionMemory } from "./session-memory.ts";
 
 /**

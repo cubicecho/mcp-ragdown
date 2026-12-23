@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Config } from "../shared/config.ts";
-import { defaults } from "../shared/defaults.ts";
-import { isRecord } from "../shared/json.ts";
-import { Refusal } from "../shared/refusal.ts";
+import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
+import { isRecord } from "../core/json.ts";
+import { Refusal } from "../core/refusal.ts";
 import type { Ragdown } from "./engine.ts";
 
 /** One authorized `/api` request, as each resource's handler is given it. */

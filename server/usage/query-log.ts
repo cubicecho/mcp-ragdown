@@ -1,12 +1,12 @@
 import { appendFileSync, renameSync, statSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { join, posix } from "node:path";
+import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
+import { errorMessage, hasCode } from "../core/errors.ts";
+import { isRecord } from "../core/json.ts";
 import type { HookTrace } from "../hook/hook-context.ts";
 import type { Hit } from "../indexing/store.ts";
-import type { Config } from "../shared/config.ts";
-import { defaults } from "../shared/defaults.ts";
-import { errorMessage, hasCode } from "../shared/errors.ts";
-import { isRecord } from "../shared/json.ts";
 
 /** In the data dir, beside the index; `.1` is the one rotated file. */
 export const QUERY_LOG_FILE = "query-log.jsonl";
