@@ -1,5 +1,5 @@
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
-import { createServer, request } from "node:http";
+import { createServer, type IncomingHttpHeaders, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import {
@@ -13,6 +13,7 @@ import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../../server/core/config.ts";
+import { defaults } from "../../server/core/defaults.ts";
 import {
   applySettings,
   readServerSettings,
@@ -956,6 +957,127 @@ describe("HTTP server", () => {
       expect((await fetch(`${t.url}/api/query-log`, { method: "PUT", headers })).status).toBe(405);
     },
   );
+});
+
+describe("routing edges", () => {
+  /** An answer as it came over the wire. */
+  interface RawAnswer {
+    status: number;
+    headers: IncomingHttpHeaders;
+    text: string;
+  }
+
+  /**
+   * A request whose path is sent as it is written, where `fetch` would resolve `..` first.
+   *
+   * @param url - The server.
+   * @param method - The HTTP method.
+   * @param path - The request target.
+   * @param [headers] - Its headers.
+   * @returns The answer.
+   */
+  const send = (
+    url: string,
+    method: string,
+    path: string,
+    headers: Record<string, string> = {},
+  ): Promise<RawAnswer> =>
+    new Promise((done, fail) => {
+      const req = request(url, { method, path, headers }, (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          text += chunk;
+        });
+        res.on("end", () => done({ status: res.statusCode ?? 0, headers: res.headers, text }));
+      });
+      req.on("error", fail);
+      req.end();
+    });
+
+  const JSON_TYPE = "application/json";
+  const HTML_TYPE = "text/html; charset=utf-8";
+
+  it.each([
+    { method: "HEAD", path: "/api/status", status: 404, type: JSON_TYPE },
+    { method: "OPTIONS", path: "/api/status", status: 404, type: JSON_TYPE },
+    { method: "POST", path: "/api/status", status: 404, type: JSON_TYPE },
+    { method: "GET", path: "/api/status/", status: 404, type: JSON_TYPE },
+    { method: "GET", path: "/api/docs/", status: 404, type: JSON_TYPE },
+    { method: "GET", path: "/api/%", status: 404, type: JSON_TYPE },
+    { method: "OPTIONS", path: "/api/docs", status: 401, type: JSON_TYPE },
+    { method: "HEAD", path: "/api/docs", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/api/folders/", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/api/folders/%", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/api/folders/a/b", status: 401, type: JSON_TYPE },
+    { method: "OPTIONS", path: "/mcp/ops", status: 401, type: JSON_TYPE },
+    { method: "PUT", path: "/mcp/nope", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/mcp/", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/mcp/%", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/a/../mcp/ops", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/a/%2E%2E/api/docs", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/API/STATUS", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/MCP/ops", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/mcpx", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/api", status: 200, type: HTML_TYPE },
+    { method: "HEAD", path: "/docs/", status: 200, type: HTML_TYPE },
+    { method: "OPTIONS", path: "/", status: 404, type: JSON_TYPE },
+    { method: "POST", path: "/", status: 404, type: JSON_TYPE },
+  ])("answers $method $path without the token with $status", async (expected) => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const answer = await send(t.url, expected.method, expected.path);
+    expect(answer.status).toBe(expected.status);
+    expect(answer.headers["content-type"]).toBe(expected.type);
+  });
+
+  it.each([
+    { method: "GET", path: "/mcp/", status: 404, error: "Pick a folder: /mcp/<folder>" },
+    { method: "GET", path: "/api/folders/", status: 405, error: "Method not allowed" },
+    { method: "GET", path: "/api/folders/%", status: 405, error: "Method not allowed" },
+    { method: "OPTIONS", path: "/api/docs", status: 405, error: "Method not allowed" },
+    { method: "GET", path: "/mcp/ops/../../api/nope", status: 404, error: "Not found" },
+  ])("answers $method $path with the token with $status", async (expected) => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const answer = await send(t.url, expected.method, expected.path, auth("secret"));
+    expect(answer.status).toBe(expected.status);
+    expect(JSON.parse(answer.text)).toEqual({ error: expected.error });
+  });
+
+  it("never reaches a human-only folder through a dot segment", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    await t.write("private/a.md", "# A");
+    for (const path of ["/mcp/ops/../private", "/mcp/ops/%2E%2E/private"]) {
+      expect((await send(t.url, "GET", path, auth("secret"))).status, path).toBe(404);
+    }
+  });
+
+  it("sends the headers it always has, and no others", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const names = async (path: string) =>
+      Object.keys((await send(t.url, "GET", path)).headers).sort();
+    const always = ["connection", "content-type", "date", "keep-alive", "transfer-encoding"];
+    expect(await names("/api/status")).toEqual(always);
+    expect(await names("/api/docs")).toEqual(always);
+    expect(await names("/")).toEqual(["cache-control", ...always]);
+  });
+
+  it("refuses a body past each route's cap with a 413", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const post = (path: string, padBytes: number) =>
+      fetch(`${t.url}${path}`, {
+        method: "POST",
+        headers: { ...auth("secret"), "content-type": "application/json" },
+        body: JSON.stringify({ path: "ops/a.md", text: "# A", pad: "x".repeat(padBytes) }),
+      });
+
+    const folder = await post("/api/folders", defaults.maxBodyBytes);
+    expect(folder.status).toBe(413);
+    expect(await folder.json()).toEqual({ error: "Body too large" });
+    expect((await post("/mcp/ops", defaults.maxBodyBytes)).status).toBe(413);
+    // An upload may be larger than that, up to a cap of its own.
+    expect((await post("/api/doc", defaults.maxBodyBytes)).status).toBe(201);
+    expect((await post("/api/doc", defaults.maxUploadBytes)).status).toBe(413);
+  });
 });
 
 describe("key-less server/discover", () => {
