@@ -1,4 +1,4 @@
-import { FilePlus as FilePlusSource } from "lucide-react";
+import { FilePlus as FilePlusSource, FoldHorizontal as FoldHorizontalSource } from "lucide-react";
 import { icon } from "@/components/ui/icons";
 
 /**
@@ -7,3 +7,5 @@ import { icon } from "@/components/ui/icons";
  */
 /** A new document in a subfolder. */
 export const FilePlus = icon(FilePlusSource);
+/** A document drawn in the narrow prose column. */
+export const FoldHorizontal = icon(FoldHorizontalSource);
