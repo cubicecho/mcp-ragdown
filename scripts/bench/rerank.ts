@@ -8,9 +8,9 @@
 //   ONLY=ettin-17m,minilm-l6 node scripts/bench/rerank.ts
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chunkMarkdown, embeddingText } from "../../src/documents/chunk.ts";
-import { createEmbedder } from "../../src/indexing/embedder.ts";
-import { type Hit, Store } from "../../src/indexing/store.ts";
+import { chunkMarkdown, embeddingText } from "../../server/documents/chunk.ts";
+import { createEmbedder } from "../../server/indexing/embedder.ts";
+import { type Hit, Store } from "../../server/indexing/store.ts";
 import { docs, hardQuestions, headingPath, questions, renderDoc } from "./gen.ts";
 import { interleaved } from "./scale.ts";
 

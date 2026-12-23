@@ -45,7 +45,7 @@ COPY web ./web
 RUN npm run build
 
 # ── Stage 3: runtime ──────────────────────────────────────────────────────────
-# No build step: Node 26 runs the TypeScript in src/ directly by type stripping.
+# No build step: Node 26 runs the TypeScript in server/ directly by type stripping.
 FROM node:26-slim
 
 WORKDIR /app
@@ -53,7 +53,7 @@ WORKDIR /app
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /models /models
 COPY package.json ./
-COPY src ./src
+COPY server ./server
 COPY --from=web /app/web/dist ./web/dist
 
 ENV NODE_ENV=production
@@ -80,4 +80,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e 'fetch("http://localhost:" + (process.env.PORT || 3000) + "/api/status").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
 
-CMD ["node", "src/cli.ts", "serve"]
+CMD ["node", "server/cli.ts", "serve"]

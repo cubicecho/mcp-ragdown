@@ -5,9 +5,9 @@
 //   D context   — C plus an LLM one-line context sentence per chunk (Anthropic Contextual Retrieval)
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Chunk, chunkMarkdown, embeddingText } from "../../src/documents/chunk.ts";
-import { createEmbedder } from "../../src/indexing/embedder.ts";
-import { Store } from "../../src/indexing/store.ts";
+import { type Chunk, chunkMarkdown, embeddingText } from "../../server/documents/chunk.ts";
+import { createEmbedder } from "../../server/indexing/embedder.ts";
+import { Store } from "../../server/indexing/store.ts";
 import { docs, questions, renderDoc } from "./gen.ts";
 import type { ChatResponse } from "./openai.ts";
 

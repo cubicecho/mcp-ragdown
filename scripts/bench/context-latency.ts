@@ -13,8 +13,8 @@ import { type AddressInfo, createServer } from "node:net";
 import { cpus, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectLatest } from "@cubicecho/mcp-host/testing";
-import { isRecord } from "../../src/shared/json.ts";
-import { eventually } from "../../src/shared/testing.ts";
+import { isRecord } from "../../server/shared/json.ts";
+import { eventually } from "../../server/shared/testing.ts";
 import { docs, questions, renderDoc } from "./gen.ts";
 import { interleaved } from "./scale.ts";
 
@@ -37,7 +37,7 @@ const REMOVE_RETRY_DELAY_MS = 50;
 /** Where the servers are reached. */
 const LOOPBACK = "127.0.0.1";
 const FOLDER = "runbooks";
-const CLI = join(import.meta.dirname, "../../src/cli.ts");
+const CLI = join(import.meta.dirname, "../../server/cli.ts");
 const MODELS_DIR = join(homedir(), ".cache/ragdown-bench-models");
 /** The hash embedder's cosines are below the hook's default gates, which would empty every block. */
 const HASH_GATES = { RAGDOWN_HOOK_MIN_SCORE: "0.2", RAGDOWN_HOOK_MIN_RATIO: "0" };

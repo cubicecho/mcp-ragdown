@@ -8,7 +8,7 @@
 //     counts as 0, weighted sum. `rsf-cos` takes the dense side from cosine over every candidate
 //     instead, since a lexical-only row's cosine is known anyway;
 //   - distribution-based score fusion (DBSF): each side normalised by its mean ± 3σ;
-//   - routed: a query `namesSomething` (src/indexing/identifiers.ts) leans on BM25. `routed rrf / rsf
+//   - routed: a query `namesSomething` (server/indexing/identifiers.ts) leans on BM25. `routed rrf / rsf
 //     0.2` is what `store.search` ships.
 //
 // Tokenizer variants are each their own small FTS table over the same `search_text`. The first,
@@ -24,12 +24,12 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
-import { chunkMarkdown, embeddingText } from "../../src/documents/chunk.ts";
-import { embedderMinScore } from "../../src/hook/hook-settings.ts";
-import { createEmbedder } from "../../src/indexing/embedder.ts";
-import { exactNames, holdsName, namesSomething } from "../../src/indexing/identifiers.ts";
-import { Store } from "../../src/indexing/store.ts";
-import { defaults } from "../../src/shared/defaults.ts";
+import { chunkMarkdown, embeddingText } from "../../server/documents/chunk.ts";
+import { embedderMinScore } from "../../server/hook/hook-settings.ts";
+import { createEmbedder } from "../../server/indexing/embedder.ts";
+import { exactNames, holdsName, namesSomething } from "../../server/indexing/identifiers.ts";
+import { Store } from "../../server/indexing/store.ts";
+import { defaults } from "../../server/shared/defaults.ts";
 import { docs, hardQuestions, headingPath, questions, renderDoc } from "./gen.ts";
 
 const here = import.meta.dirname;
