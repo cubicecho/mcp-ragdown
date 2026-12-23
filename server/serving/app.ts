@@ -126,7 +126,7 @@ export function createApp({
   app.all(API_PATHS, notFound);
 
   // The UI's static files need no token: they hold no documents.
-  app.get(ANY_PATH, (req, res) => serveWeb(webDir, urlOf(req).pathname, res));
+  app.get(ANY_PATH, (req, res) => serveWeb(webDir, req.path, res));
   app.use(notFound);
   app.use(sendError);
   return app;

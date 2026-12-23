@@ -1041,6 +1041,7 @@ describe("routing edges", () => {
     { method: "GET", path: "/mcpx", status: 200, type: HTML_TYPE },
     { method: "GET", path: "/api", status: 200, type: HTML_TYPE },
     { method: "HEAD", path: "/docs/", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/..//", status: 200, type: HTML_TYPE },
     { method: "OPTIONS", path: "/", status: 404, type: JSON_TYPE },
     { method: "POST", path: "/", status: 404, type: JSON_TYPE },
   ])("answers $method $path without the token with $status", async (expected) => {
