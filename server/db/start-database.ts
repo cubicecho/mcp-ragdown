@@ -77,7 +77,12 @@ async function refuseNewerDatabase(client: DatabaseClient): Promise<void> {
   const known = new Set(
     readMigrationFiles({ migrationsFolder: MIGRATIONS_DIR }).map((migration) => migration.name),
   );
-  const isNewer = applied.some(({ name }) => name !== null && !known.has(name));
+  const isNewer = applied.some(({ name }) => {
+    if (name === null) {
+      return false;
+    }
+    return !known.has(name);
+  });
   if (isNewer) {
     throw new Error(
       "a newer version of ragdown wrote it. Run that version again, or restore the backup taken before the upgrade",
