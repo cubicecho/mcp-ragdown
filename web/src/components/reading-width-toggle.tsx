@@ -26,7 +26,7 @@ export function ReadingWidthToggle({
       aria-label="Prose width"
       aria-pressed={value === READING_WIDTH_PROSE}
       hint={hint}
-      className="aria-pressed:border-active aria-pressed:text-active"
+      className="aria-pressed:border-active aria-pressed:bg-active/40 aria-pressed:hover:bg-active/60 aria-pressed:focus-visible:bg-active/60"
       onClick={() => onValueChange(next)}
       iconSlot={<FoldHorizontal />}
     />
