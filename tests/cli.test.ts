@@ -4,7 +4,7 @@ import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually, tempSetup } from "./helpers.ts";
+import { eventually, freePort, tempSetup } from "./helpers.ts";
 
 const CLI = join(import.meta.dirname, "../server/cli.ts");
 const START_TIMEOUT_MS = 30_000;
@@ -44,15 +44,6 @@ function run(command: "serve" | "stdio", env: Record<string, string>) {
   };
   closers.push(() => stop("SIGKILL"));
   return { child, out, exited, stop };
-}
-
-/** A port nothing listens on. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise((done) => probe.close(done));
-  return port;
 }
 
 /** A docs dir as a server of an older version left it: folders, documents, and saved settings. */

@@ -1,9 +1,8 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually, tempSetup } from "./helpers.ts";
+import { eventually, freePort, tempSetup } from "./helpers.ts";
 
 const SERVER_DIR = join(import.meta.dirname, "../server");
 
@@ -13,16 +12,6 @@ afterEach(async () => {
     await close();
   }
 });
-
-/** A port nothing listens on at the moment. */
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const { port } = probe.address() as AddressInfo;
-  probe.close();
-  await once(probe, "close");
-  return port;
-}
 
 /** Starts `node <args>` on a docs dir of its own, with only `env` configuring it. */
 async function start(args: string[], env: Record<string, string>) {

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import postgres from "postgres";
@@ -55,6 +57,20 @@ export async function eventually(check: () => Promise<boolean>, timeoutMs = 5000
     }
     await new Promise((done) => setTimeout(done, 50));
   }
+}
+
+/**
+ * Finds a port nothing listens on at the moment.
+ *
+ * @returns The port number.
+ */
+export async function freePort(): Promise<number> {
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  await once(probe, "close");
+  return port;
 }
 
 /** A test file's database: one for the whole file, emptied between its tests. */
