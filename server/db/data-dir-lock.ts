@@ -42,9 +42,7 @@ export interface DataDirLock {
 }
 
 /**
- * Makes this process the only one that uses the PGlite database in a data dir. A lockfile whose
- * holder is gone is taken over: at once when its pid is not running here, otherwise once the file
- * has gone untouched for `staleMs`.
+ * Makes this process the only one that uses the PGlite database in a data dir.
  *
  * @param dataDir - The data dir, which must exist.
  * @param onLost - Called if another process takes the lock over, as it may after this one hung.
@@ -52,6 +50,10 @@ export interface DataDirLock {
  * @param [signal] - Gives up waiting for the holder of the file.
  * @returns The lock.
  * @throws If a running process holds it, naming the process.
+ *
+ * @remarks
+ * A lockfile whose holder is gone is taken over: at once when its pid is not running here,
+ * otherwise once the file has gone untouched for `staleMs`.
  */
 export async function lockDataDir(
   dataDir: string,
@@ -157,14 +159,16 @@ function keepLock(
 }
 
 /**
- * Whether the holder of a lockfile is gone. Waits up to `staleMs` to find out, unless the pid is
- * one of this machine's and settles it.
+ * Whether the holder of a lockfile is gone.
  *
  * @param path - The lockfile.
  * @param seen - The file as it was found.
  * @param timings - How long to watch it, and how often to look.
  * @param [signal] - Gives up waiting.
  * @returns False as soon as the holder shows it is running.
+ *
+ * @remarks
+ * Waits up to `staleMs` to find out, unless the pid is one of this machine's and settles it.
  */
 async function isAbandoned(
   path: string,
@@ -201,14 +205,17 @@ async function isAbandoned(
 }
 
 /**
- * Deletes an abandoned lockfile, unless another process has replaced it. A second file, which only
- * one process can create, makes the check and the delete one step to every other contender.
+ * Deletes an abandoned lockfile, unless another process has replaced it.
  *
  * @param path - The lockfile.
  * @param abandoned - The file as it was when it was found to be abandoned.
  * @param timings - How long another's removal may take, and how long to wait before trying again.
  * @param [signal] - Gives up waiting.
  * @returns Whether it was this process that deleted it.
+ *
+ * @remarks
+ * A second file, which only one process can create, makes the check and the delete one step to
+ * every other contender.
  */
 async function removeAbandoned(
   path: string,
@@ -239,7 +246,13 @@ async function removeAbandoned(
   }
 }
 
-/** Creates the file, or answers false when there is one. */
+/**
+ * Creates a file, unless there is one.
+ *
+ * @param path - The file.
+ * @param text - What to write in it.
+ * @returns False when there was one, which is left as it is.
+ */
 async function createFile(path: string, text: string): Promise<boolean> {
   try {
     await writeFile(path, text, { flag: "wx" });
@@ -252,7 +265,15 @@ async function createFile(path: string, text: string): Promise<boolean> {
   }
 }
 
-/** Reads the file, or answers undefined when there is none. Opening it refreshes what NFS cached. */
+/**
+ * Reads a file and when it was last touched.
+ *
+ * @param path - The file.
+ * @returns What was seen, or undefined when there is no file.
+ *
+ * @remarks
+ * Opening the file refreshes what NFS cached of it.
+ */
 async function look(path: string): Promise<Sighting | undefined> {
   try {
     await using file = await open(path, "r");
@@ -267,7 +288,12 @@ async function look(path: string): Promise<Sighting | undefined> {
   }
 }
 
-/** The holder a lockfile names, or undefined when it does not hold one. */
+/**
+ * Reads the holder out of a lockfile's text.
+ *
+ * @param text - The text.
+ * @returns The holder, or undefined when the text does not name one.
+ */
 function parseHolder(text: string): Holder | undefined {
   try {
     const raw: unknown = JSON.parse(text);
@@ -283,7 +309,12 @@ function parseHolder(text: string): Holder | undefined {
   }
 }
 
-/** Whether a process with this pid is running here, whoever owns it. */
+/**
+ * Whether a process is running on this machine, whoever owns it.
+ *
+ * @param pid - Its process id.
+ * @returns True while it runs.
+ */
 function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -293,7 +324,13 @@ function isRunning(pid: number): boolean {
   }
 }
 
-/** What the second process is told. */
+/**
+ * What a process is told when another has the data dir.
+ *
+ * @param dataDir - The data dir.
+ * @param text - The lockfile's text.
+ * @returns The message, naming the holder when the text does.
+ */
 function inUseMessage(dataDir: string, text: string): string {
   const holder = parseHolder(text);
   const who = holder ? `process ${holder.pid} on ${holder.host}` : "another process";

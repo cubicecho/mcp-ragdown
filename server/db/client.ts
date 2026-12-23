@@ -103,10 +103,13 @@ async function withTimeLimit<T>(work: Promise<T>, timeoutMs: number): Promise<T>
 }
 
 /**
- * Why a query failed, in the database's words. Drizzle's own message is the SQL and its values.
+ * Why a query failed, in the database's words.
  *
  * @param error - What was caught.
  * @returns The message of the error at the bottom of the chain.
+ *
+ * @remarks
+ * Drizzle's own message is the SQL and its values.
  */
 export function databaseReason(error: unknown): string {
   const isSeveral = error instanceof AggregateError && error.errors.length > 0;

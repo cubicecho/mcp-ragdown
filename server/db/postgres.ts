@@ -70,11 +70,14 @@ export async function openPostgres(
 }
 
 /**
- * Makes the connection pool. Nothing connects until the first query.
+ * Makes the connection pool.
  *
  * @param url - `DATABASE_URL`.
  * @returns The pool.
  * @throws If the URL cannot be read.
+ *
+ * @remarks
+ * Nothing connects until the first query.
  */
 function connect(url: string): Sql {
   try {

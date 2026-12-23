@@ -22,11 +22,15 @@ export async function findSavedSettings(
 }
 
 /**
- * Saves the settings over what was saved before. The row stays when none is left in it.
+ * Saves the settings over what was saved before.
  *
  * @param client - The database.
  * @param settings - Every saved setting. One that is left out is cleared.
- * @throws If the database does not take them. The reason is logged and not in the message.
+ * @throws If the database does not take them.
+ *
+ * @remarks
+ * The row stays when no setting is left in it. Why a save failed is logged, and is not in the
+ * error's message.
  */
 export async function saveSettings(
   client: DatabaseClient,
@@ -68,7 +72,12 @@ export async function insertSettings(
   return inserted.length > 0;
 }
 
-/** Every setting's column, null for one that is not saved. */
+/**
+ * The settings as a row's columns.
+ *
+ * @param settings - The saved settings.
+ * @returns Every setting's column, null for one that is not saved.
+ */
 function toColumns(settings: ServerSettings): SettingColumns {
   return {
     embedder: settings.embedder ?? null,
@@ -87,7 +96,12 @@ function toColumns(settings: ServerSettings): SettingColumns {
   };
 }
 
-/** The settings a row holds, with no key for a null column. */
+/**
+ * The settings a row holds.
+ *
+ * @param row - The row.
+ * @returns The settings, with no key for a null column.
+ */
 function toSettings(row: SettingColumns): ServerSettings {
   const hook: HookOverrides = withoutNulls({
     top_k: row.hookTopK,
@@ -112,7 +126,13 @@ function toSettings(row: SettingColumns): ServerSettings {
   };
 }
 
-/** A copy of `values` with only the keys that hold something. */
+/**
+ * Copies an object without its empty keys.
+ *
+ * @typeParam T - The object's type, whose keys may hold null.
+ * @param values - The object.
+ * @returns The copy, with only the keys that hold something.
+ */
 function withoutNulls<T extends Record<string, unknown>>(
   values: T,
 ): { [K in keyof T]?: NonNullable<T[K]> } {

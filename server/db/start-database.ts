@@ -26,14 +26,13 @@ export interface StartedDatabase {
 }
 
 /**
- * Opens the database, brings its tables up to date, and imports the settings file of an older
- * version once.
+ * Opens the database, migrates it, and imports an older version's settings file once.
  *
  * @param config - Read for `databaseUrl`, `dataDir` and `docsDir`.
  * @param onLost - Called if another process takes the PGlite dir over: stop writing at once.
  * @param [signal] - Gives the start up, at the next point where nothing is half done.
  * @returns The database, ready to use, and the saved settings.
- * @throws If the database cannot be used. Nothing is left open.
+ * @throws If the database cannot be used, or the start was given up. Nothing is left open.
  */
 export async function startDatabase(
   config: Pick<Config, "databaseUrl" | "dataDir" | "docsDir">,

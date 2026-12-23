@@ -10,14 +10,16 @@ import { lockDataDir } from "./data-dir-lock.ts";
 export const PGLITE_DIR = "pg";
 
 /**
- * Opens the PGlite database in a data dir, creating both when they are missing. PGlite itself lets
- * two processes write to one folder, so the lockfile is what keeps the second out.
+ * Opens the PGlite database in a data dir, creating both when they are missing.
  *
  * @param dataDir - `RAGDOWN_DATA_DIR`.
  * @param onLost - Called if another process takes the folder over.
  * @param [signal] - Gives up waiting for another process's lockfile.
  * @returns The database, not yet migrated.
  * @throws If another process has it open, or it cannot be read.
+ *
+ * @remarks
+ * PGlite itself lets two processes write to one folder: the lockfile is what keeps the second out.
  */
 export async function openPglite(
   dataDir: string,

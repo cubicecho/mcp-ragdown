@@ -74,9 +74,17 @@ export function publicSettings(config: Config) {
 let settingsChange: Promise<unknown> = Promise.resolve();
 
 /**
- * Save a change to the server settings and put it into effect. The new embedder is loaded before
- * anything is saved, so a name that cannot be loaded changes nothing,
- * and neither does a database that does not take the change.
+ * Saves a change to the server settings and puts it into effect.
+ *
+ * @param rag - The engine.
+ * @param config - The running config, updated in place.
+ * @param database - Where the settings are saved.
+ * @param changes - The change.
+ * @throws {@link Refusal} If the embedder cannot be loaded, or this process does not own the index.
+ *
+ * @remarks
+ * The new embedder is loaded before anything is saved, so a name that cannot be loaded changes
+ * nothing, and neither does a database that does not take the change.
  */
 async function changeSettings(
   rag: Ragdown,

@@ -72,7 +72,12 @@ export function parseSavedSettings(
   return settings;
 }
 
-/** `raw` as one change for each value in it, those of `hook` included. */
+/**
+ * Splits a file of settings into changes of one value each.
+ *
+ * @param raw - The file's JSON.
+ * @returns One change for each value, those of `hook` included.
+ */
 function singleChanges(raw: Record<string, unknown>): Record<string, unknown>[] {
   return Object.entries(raw).flatMap(([key, value]) => {
     const isHook = key === "hook" && isRecord(value);
@@ -82,7 +87,12 @@ function singleChanges(raw: Record<string, unknown>): Record<string, unknown>[] 
   });
 }
 
-/** How many values are saved, those of `hook` included. */
+/**
+ * Counts the saved values.
+ *
+ * @param settings - The saved settings.
+ * @returns How many there are, those of `hook` included.
+ */
 export function countSettings({ hook = {}, ...others }: ServerSettings): number {
   return Object.keys(others).length + Object.keys(hook).length;
 }

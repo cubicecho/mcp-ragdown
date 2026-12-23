@@ -16,12 +16,14 @@ import { findSavedSettings, insertSettings } from "./settings-store.ts";
 export const IMPORTED_SETTINGS_FILE = `${SERVER_SETTINGS_FILE}.imported`;
 
 /**
- * Moves the settings of `.ragdown-server.json`, where versions before the database kept them, into
- * the database, and renames the file. Does nothing once there is a row, so a file that could not
- * be renamed is never read again.
+ * Moves the settings an older version kept in `.ragdown-server.json` into the database.
  *
  * @param client - The database.
  * @param docsDir - The docs dir, which may be read-only.
+ *
+ * @remarks
+ * The file is renamed afterwards. Nothing happens once there is a row, so a file that could not be
+ * renamed is never read again.
  */
 export async function importSettingsFile(client: DatabaseClient, docsDir: string): Promise<void> {
   if (await findSavedSettings(client)) {

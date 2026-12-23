@@ -207,11 +207,13 @@ async function handle(
 }
 
 /**
- * `GET /healthz`: 200 while the database answers, 503 while it does not. Public, so why it does
- * not is only logged.
+ * `GET /healthz`: 200 while the database answers, 503 while it does not.
  *
  * @param database - The server's own database.
  * @param res - The response.
+ *
+ * @remarks
+ * The route is public, so why the database does not answer is only logged.
  */
 async function handleHealth(database: Database, res: ServerResponse): Promise<void> {
   try {
