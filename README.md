@@ -441,10 +441,22 @@ docker compose cp ragdown:/data/pg ./ragdown-pg-backup
 docker compose start ragdown
 ```
 
-To restore, copy it back to `/data/pg` the same way, over nothing: an empty volume, or with the old
-`pg/` moved away.
+To restore it, move the database that is there out of the way, copy the backup in, and give it to
+`node`, the user the server runs as:
+
+```bash
+docker compose create ragdown   # on a new machine; changes nothing where the container exists
+docker compose stop ragdown
+docker compose run --rm --user root ragdown sh -c 'if [ -e /data/pg ]; then mv /data/pg "/data/pg-$(date +%s)"; fi'
+docker compose cp ./ragdown-pg-backup ragdown:/data/pg
+docker compose run --rm --user root ragdown chown -R node:node /data/pg
+docker compose start ragdown
+```
 
 For Postgres, `pg_dump -Fc "$DATABASE_URL" > ragdown.dump`, and `pg_restore` into an empty database.
+
+**There is no downgrade.** Take a backup before an upgrade: an older version refuses to start on a
+database that a newer one has migrated.
 
 `GET /healthz` is 503 while the database does not answer, and the image's health check asks it.
 

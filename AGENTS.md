@@ -72,7 +72,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   `DATABASE_URL` names. Only `serve` loads it: `stdio` must never import it, since PGlite allows one
   process. Commit the migration with every change to `schema.ts`, and never edit one that is on main.
   - `client.ts`: `Database`, the same over both drivers (`pglite.ts`, `postgres.ts`).
-  - `start-database.ts`: open, migrate, import, in that order, with one server at a time doing it.
+  - `start-database.ts`: open, refuse a database a newer version migrated, migrate, import, in that
+    order, with one server at a time doing it. A signal during a start gives it up through here.
   - `data-dir-lock.ts`: the lockfile that keeps a second process off the PGlite folder, which PGlite
     itself does not. A pid says nothing across containers, so the holder touches the file.
   - `settings-store.ts`: the one row of server settings; null is "the variable applies".
