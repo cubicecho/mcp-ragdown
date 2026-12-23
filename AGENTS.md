@@ -18,10 +18,10 @@ npm run typecheck        # tsc --noEmit
 npm run lint             # biome check .
 npm run format           # biome check --write .
 npm test                 # vitest run — real LanceDB, hash embedder, no model download
-npm run test:coverage    # the same, with v8 coverage of src/ into coverage/
+npm run test:coverage    # the same, with v8 coverage of server/ into coverage/
 npm run build            # web UI into web/dist; npm run dev:web for Vite with an /api proxy
 npm start                # stdio MCP server (needs RAGDOWN_DOCS_DIR)
-node src/cli.ts serve    # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
+node server/cli.ts serve # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
 docker build -t mcp-ragdown .
 ```
 
@@ -33,11 +33,12 @@ Run typecheck (server and web), lint and test before every commit.
 
 ## Layout
 
-`src/` is grouped by concept, each test beside the module it tests. A Markdown file the index holds
+`server/` is grouped by concept, and `tests/` has the same folders. A Markdown file the index holds
 is a "document" everywhere in the code; a "file" is anything on disk, attachments included.
 
-- `src/cli.ts`: `stdio` and `serve`.
-- `src/documents/`: a document's text and where it lives.
+- `server/cli.ts`: `stdio` and `serve`. `src/cli.ts` only imports it: MCP client configs still launch
+  the old path, so removing it is a breaking change. Nothing else goes in `src/`.
+- `server/documents/`: a document's text and where it lives.
   - `chunk.ts`: Markdown to heading-scoped chunks. Bump `CHUNKER_VERSION` whenever chunk
     boundaries or `embeddingText` change; existing indexes then rebuild themselves.
   - `document-paths.ts`: the one set of rules for which names are indexed; `resolve-path.ts` holds
@@ -52,7 +53,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `remember.ts` (a new document), `provenance.ts` (the `created_by` a write records),
     `replacements.ts` (passages of a document swapped for new text) and `move.ts` (a move and the
     links it rewrites).
-- `src/indexing/`: the derived index.
+- `server/indexing/`: the derived index.
   - `embedder.ts`: `granite-small`, `bge-small`, `embeddinggemma`, `openai:<model>` and `hash`. An
     embedder's `name` is recorded in the index, so changing what a name produces means changing the
     name.
@@ -64,14 +65,14 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `matchesFilters` (listing) apply one `SearchFilters` the same way.
   - `indexer.ts`: diff sync, the single-flight sync queue, and the watcher.
   - `format.ts`: a hit as text for a prompt, and as JSON.
-- `src/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
+- `server/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
   deleting them and their `.ragdown.json` settings.
-- `src/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the
+- `server/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the
   hook's settings (call, folder, server, environment); `hook-context.ts` builds the block;
   `session-memory.ts` remembers what a session was already given.
-- `src/usage/`: the opt-in query log (`query-log.ts`: searches, hook traces and reads as JSON lines
+- `server/usage/`: the opt-in query log (`query-log.ts`: searches, hook traces and reads as JSON lines
   in the data dir, paths docs-relative) and `usage-summary.ts`, what the Usage tab shows of it.
-- `src/serving/`: the processes and their endpoints.
+- `server/serving/`: the processes and their endpoints.
   - `engine.ts`: `Ragdown`. Primary/reader roles, the store, syncs, the session memory.
   - `primary.ts`: the unix-socket lock and request protocol (newline-delimited JSON).
   - `mcp-tools.ts`: the MCP tools, including `ragdown_context` for hooks, over a `Scope` or the
@@ -89,7 +90,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     they share; `web-ui.ts` serves the built UI for every other `GET`.
   - `discovery.ts`: the MCP Server Card of each folder with MCP on (and of the root while it is
     served), which `http.ts` serves with the AI Catalog through `@cubicecho/mcp-discovery`.
-- `src/shared/`: what every concept uses.
+- `server/core/`: what every concept uses.
   - `config.ts`: the only reader of `process.env`. `mode` is `folders` (`serve`) or `single`
     (`stdio`).
   - `server-settings.ts`: the server settings the web UI saves in `.ragdown-server.json`, laid over
@@ -98,14 +99,15 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `refusal.ts`: `Refusal`, the error a caller caused, with its HTTP status. `errors.ts`,
     `json.ts`, `write-atomic.ts` and `content-hash.ts` (a document's hash, and the short one an
     agent is shown) are single small helpers.
-  - `testing.ts`: temp dirs and real servers for the tests.
+- `tests/`: each module's test, in the folder `server/` has it in; Vitest runs only what is here.
+  `helpers.ts` makes temp dirs and real servers.
 - `web/`: the web UI (React, TanStack Query/Router, Tailwind, cubeui/shadcn). Its own tsconfig;
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
 - `integrations/`: client packaging of the hook, outside the server and the image.
   - `claude-code/ragdown/`: a Claude Code plugin with no script: `.mcp.json` (the endpoint from the
     install form's `url` and `token`) and `hooks/hooks.json`, README's `mcp_tool` hooks with the
     server `plugin:ragdown:ragdown`. `.claude-plugin/marketplace.json` at the root lists it. Its
-    hook inputs must stay README's: `src/integrations.test.ts` checks both, and the tools and
+    hook inputs must stay README's: `tests/integrations.test.ts` checks both, and the tools and
     arguments against a real endpoint. Check with `claude plugin validate .`; bump its `version`
     by hand.
   - `opencode/ragdown/`: an OpenCode plugin, plain dependency-free JavaScript, with its own small
@@ -140,5 +142,5 @@ The library needs zod 4, which is why the MCP tool schemas are zod 4 too.
   protocol.
 - No hook commands or hook-only HTTP routes: anything a hook needs is an MCP tool.
 - `ragdown_context` returns empty text, never an error, when there is nothing to add.
-- Tests use real implementations in temp dirs (`src/shared/testing.ts`), not mocks.
+- Tests use real implementations in temp dirs (`tests/helpers.ts`), not mocks.
 - Conventional Commits. Never rebase.

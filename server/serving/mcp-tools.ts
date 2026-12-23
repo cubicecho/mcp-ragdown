@@ -62,7 +62,7 @@ const NO_ZONE = /T[\d:.]+$/;
 
 /** The name the MCP server and `/api/status` give for themselves. */
 export const SERVER_NAME = "ragdown";
-/** The package's own version: semantic-release bumps `package.json`, which ships beside `src`. */
+/** The package's own version: semantic-release bumps `package.json`, which ships beside `server/`. */
 export const VERSION: string = (
   JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
     version: string;

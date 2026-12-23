@@ -45,7 +45,7 @@ export interface Config {
   followLinks: number;
   /** `RAGDOWN_RECENCY_BOOST`: how much a recently changed document's sections rank up; 0 is off. */
   recencyBoost: number;
-  /** Whether searches, hook calls and reads are recorded in the data dir (`src/usage/`). */
+  /** Whether searches, hook calls and reads are recorded in the data dir (`server/usage/`). */
   queryLog: boolean;
   /** Whether `serve` announces itself on the LAN over mDNS (`_mcp._tcp`). `serve` only. */
   lanAdvertise: boolean;

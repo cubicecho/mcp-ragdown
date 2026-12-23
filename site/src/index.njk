@@ -240,7 +240,7 @@ docker compose up -d</code></pre>
 
     <h3>Without Docker <span class="pill">Node 26+</span></h3>
     <pre class="code"><code>npm install
-claude mcp add ragdown -e RAGDOWN_DOCS_DIR=$HOME/notes/work -- node /path/to/mcp-ragdown/src/cli.ts stdio</code></pre>
+claude mcp add ragdown -e RAGDOWN_DOCS_DIR=$HOME/notes/work -- node /path/to/mcp-ragdown/server/cli.ts stdio</code></pre>
     <p>Over stdio, <code>RAGDOWN_DOCS_DIR</code> is the one folder — an Obsidian vault, say — and it is served
       whatever its settings say. Node 26 runs the TypeScript directly; the default model (about 50 MB) downloads
       once on first start.</p>

@@ -63,8 +63,8 @@ are published for `linux/amd64` and `linux/arm64` to Docker Hub and `ghcr.io/cub
 
 ```bash
 npm install
-RAGDOWN_DOCS_DIR=~/notes node src/cli.ts stdio                        # what an MCP client launches
-RAGDOWN_DOCS_DIR=~/notes SECURE_LOCAL_NET=true node src/cli.ts serve  # HTTP and the web UI on :3000
+RAGDOWN_DOCS_DIR=~/notes node server/cli.ts stdio                        # what an MCP client launches
+RAGDOWN_DOCS_DIR=~/notes SECURE_LOCAL_NET=true node server/cli.ts serve  # HTTP and the web UI on :3000
 ```
 
 Requires Node 26+, which runs the TypeScript directly.
@@ -74,7 +74,7 @@ Requires Node 26+, which runs the TypeScript directly.
 Against the container, the `claude mcp add --transport http` line above. As a local process:
 
 ```bash
-claude mcp add ragdown -e RAGDOWN_DOCS_DIR=$HOME/notes/work -- node /path/to/mcp-ragdown/src/cli.ts stdio
+claude mcp add ragdown -e RAGDOWN_DOCS_DIR=$HOME/notes/work -- node /path/to/mcp-ragdown/server/cli.ts stdio
 ```
 
 `stdio` serves one folder: `RAGDOWN_DOCS_DIR` itself, whatever its `.ragdown.json` says (you chose
@@ -412,7 +412,7 @@ whichever embedder is in use. The docs directory, read-only and the token stay v
 
 ## Commands and HTTP
 
-`node src/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP, what the
+`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP, what the
 image runs). Searching, indexing and stats are MCP tools, not commands.
 
 `serve` exposes these routes:
@@ -746,6 +746,10 @@ npm run typecheck && npm run lint && npm test
 npm run build            # the web UI, into web/dist
 npm run dev:web          # Vite on :5173, proxying /api to a `serve` on :3000
 ```
+
+The server is in `server/`, in one folder per concept, and its tests are in the same folders of
+`tests/`. `src/cli.ts`, the entry before the server moved, still works: it only starts
+`server/cli.ts`.
 
 The web UI in `web/` is React, TanStack Query and Router, Tailwind and shadcn components from the
 [cubeui](https://cubicecho.github.io/cubeui) registry (`npx shadcn add @cubeui/<name>` from `web/`).
