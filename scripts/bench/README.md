@@ -50,6 +50,7 @@ resumes by re-running the same command.
 | `diversity.ts` | embedder | Whether results should spread over more documents: `RAGDOWN_MAX_PER_DOCUMENT` at 1, 2 and 3 against maximal marginal relevance at λ 0.9, 0.7 and 0.5, over the questions with one right section and the count questions that span documents, with the hook's own gates run on each top 8. |
 | `links.ts` | embedder | Whether the wikilink graph helps ranking (#51): the corpus with wikilinks written (service to upstream and team, incident to the procedure it was recovered with) and two question types only a link answers, against boosting hits linked to other hits and expanding hits into their linked documents' best sections, with the hook's own gates run on each top 8. A last row runs `store.search` with `followLinks: 1`. |
 | `fields.ts` | embedder | Whether a document's own names should count for more than its body: each document given a made-up codename as an alias, the questions asked by title and by alias, against aliases on every chunk, a third BM25 list over title, heading and aliases, and the shipped boost for the chunks of a document the query calls by an alias. Misses are split into wrong document and wrong section, and a hook column tries two rules for an aliased document. |
+| `context-latency.ts` | embedder | How long a hook waits for `ragdown_context`: the median and p95 of the whole HTTP request against real `serve` processes with the bearer token on, with the query log off and on. Runs `hash` (the server's own overhead) and `granite-small` (what a user of the default model sees); a local embedder's name as an argument runs that one instead. |
 
 ## What they found
 
@@ -358,3 +359,24 @@ drops it, and the issue requires the hook to gate on it. Exempting linked sectio
 gate gave it 20–33% on both link questions for about a point on the others; that is left for a
 real corpus to decide (the query log records the gate). So `RAGDOWN_FOLLOW_LINKS` ships off by
 default, for `ragdown_recall`, and the hook is unchanged.
+
+`context-latency.ts` is the baseline for changes to the server: 6.11.3 (`90aa4bd`), on plain
+`node:http`, before the move to Express, a database and API keys. Measured with an Intel Core
+i5-10500T (12 threads, 14 GB), Linux 7.0, Node 26.15.0, the temp dir on ext4; client and server share
+the machine. 500 calls per row after 50 untimed ones, every call answered with a block:
+
+```
+embedder         query log   median ms     p95 ms
+hash             off             12.47      15.26
+hash             on              12.42      15.32
+granite-small    off             21.79      28.96
+granite-small    on              21.80      29.90
+```
+
+A second run, with the temp dir on tmpfs, moved the medians by up to 0.2 ms and the p95s by up to
+0.8 ms, so a smaller difference than that is noise, and the query log's cost is inside it. The two
+servers of an embedder are timed in alternation. The client is the MCP SDK's, on the 2026-07-28
+protocol, and its own time is in every number. Each call is a new session's first, so it never pays
+for, or gains from, sections the session already has. `hash` runs with the hook's gates relaxed,
+since its cosines sit below the default ones. The temp dir follows `TMPDIR`. Compare a change with
+a fresh run of both versions on one machine; these absolute numbers only hold for this one.
