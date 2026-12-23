@@ -11,6 +11,8 @@
       "src/**",
       "web/**",
       "scripts/**",
+      "integrations/**",
+      ".claude-plugin/**",
       "*.ts",
       "*.json",
       "!.claude",

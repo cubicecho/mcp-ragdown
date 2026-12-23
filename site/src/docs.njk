@@ -143,8 +143,16 @@ created_by: ragdown_remember
 
         <h2 id="hooks">Hooks</h2>
         <p>There is no hook command and no hook HTTP route: a hook calls <code>ragdown_context</code> over MCP like any
-          other tool, so automatic per-prompt context needs a client whose hooks call MCP tools. Claude Code's
-          <code>mcp_tool</code> hooks do, in <code>.claude/settings.json</code>:</p>
+          other tool, so automatic per-prompt context needs a client whose hooks call MCP tools.</p>
+        <p>In Claude Code, the <code>ragdown</code> plugin is the endpoint and both hooks below in one install, with no
+          script. It asks for the endpoint (<code>/mcp/&lt;folder&gt;</code>, or <code>/mcp</code> with the root on) and
+          the token, and registers the server as <code>plugin:ragdown:ragdown</code>. Tune it with the folder's
+          <code>hook</code> settings or <code>RAGDOWN_HOOK_*</code>: Claude Code passes no plugin options to the hooks.</p>
+        <pre class="code"><code>/plugin install ragdown --marketplace cubicecho/mcp-ragdown</code></pre>
+        <p>In OpenCode, <code>integrations/opencode/ragdown</code> in the repository is a plugin that calls
+          <code>ragdown_context</code> on each prompt over <code>fetch</code>; it takes <code>url</code>,
+          <code>token</code> and the tool's tuning options. Without a plugin, Claude Code's <code>mcp_tool</code> hooks
+          call a server you added, in <code>.claude/settings.json</code>:</p>
         <pre class="code"><code>{
   "hooks": {
     "UserPromptSubmit": [
