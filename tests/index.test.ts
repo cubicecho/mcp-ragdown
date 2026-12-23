@@ -56,7 +56,7 @@ describe("serve", () => {
     const port = await freePort();
     const server = await start(args, { PORT: String(port), RAGDOWN_TOKEN: "secret" });
     await eventually(async () => {
-      const answer = await fetch(`http://127.0.0.1:${port}/api/status`).catch(() => undefined);
+      const answer = await fetch(`http://127.0.0.1:${port}/healthz`).catch(() => undefined);
       return answer?.status === 200;
     }, 15_000);
 

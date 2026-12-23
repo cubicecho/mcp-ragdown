@@ -65,8 +65,8 @@ const DOCUMENT_PATHS = [
 
 /**
  * Builds the HTTP face of the server: `/mcp/<folder>` (and `/mcp`, when the root is served) for
- * agents and hooks, `/api` for the web UI, the discovery documents, and the built UI for every
- * other `GET`.
+ * agents and hooks, `/api` for the web UI, `/healthz`, the discovery documents, and the built UI
+ * for every other `GET`.
  *
  * @param deps - What the app talks to.
  * @returns The app, not listening.
@@ -91,6 +91,9 @@ export function createApp({
   // say a token is needed, never what it is.
   app.use(discoveryMiddleware(() => discoveryEndpoints(config)));
   app.use(resolveDotSegments);
+
+  // Says that the process answers, and nothing about the engine, so it never waits for the model.
+  app.get("/healthz", (_req, res) => json(res, 200, { ok: true, version: VERSION }));
 
   // Express answers a HEAD with the GET route unless one is mounted before it.
   app.head("/api/status", notFound);

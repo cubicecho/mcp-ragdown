@@ -954,6 +954,31 @@ describe("HTTP server", () => {
   );
 });
 
+describe("GET /healthz", () => {
+  it("answers without the token", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+
+    const answer = await fetch(`${t.url}/healthz`);
+
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ ok: true, version: pkg.version });
+  });
+
+  it("answers while the model is still loading", async () => {
+    const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
+    closers.push(t.cleanup);
+    const app = await serveApp({ ready: new Promise(() => undefined), config: t.config });
+    closers.push(app.close);
+
+    const answer = await fetch(`${app.url}/healthz`);
+
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ ok: true, version: pkg.version });
+    const status = await (await fetch(`${app.url}/api/status`)).json();
+    expect(status).toMatchObject({ ready: false });
+  });
+});
+
 describe("routing edges", () => {
   /** An answer as it came over the wire. */
   interface RawAnswer {

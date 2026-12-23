@@ -77,9 +77,9 @@ USER node
 
 EXPOSE 3000
 
-# /api/status answers as soon as the process listens, reporting `ready: false`
-# while the model loads, so a slow start is not a failed one.
+# /healthz answers as soon as the process listens, whether or not the model has
+# loaded, so a slow start is not a failed one.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e 'fetch("http://localhost:" + (process.env.PORT || 3000) + "/api/status").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
+  CMD node -e 'fetch("http://localhost:" + (process.env.PORT || 3000) + "/healthz").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
 
 CMD ["node", "server/index.ts"]
