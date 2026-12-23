@@ -83,8 +83,12 @@ const NO_ROOT = "Pick a folder: /mcp/<folder>";
  * @param door - The MCP door.
  * @returns The handler of every method at `/mcp` and under it, its token check included.
  */
-export function mcpEndpoints(ready: Promise<Ragdown>, config: Config, door: McpDoor) {
-  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+export function mcpEndpoints(
+  ready: Promise<Ragdown>,
+  config: Config,
+  door: McpDoor,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
     const path = urlOf(req).pathname;
     if (!isAuthorized(config, req.headers.authorization)) {
       // The one request served without the token: a 2026-07-28 `server/discover` at an MCP door,
