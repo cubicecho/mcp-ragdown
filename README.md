@@ -30,7 +30,7 @@ services:
       - '3300:3000'
     volumes:
       - ~/notes:/docs          # one folder per directory in here; add :ro and RAGDOWN_READ_ONLY=true to forbid writes
-      - ragdown-data:/data     # the index, so restarts only diff
+      - ragdown-data:/data     # the saved settings and the index
     environment:
       RAGDOWN_TOKEN: ${RAGDOWN_TOKEN}
     restart: unless-stopped
@@ -376,7 +376,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | Variable | Default | |
 | --- | --- | --- |
 | `RAGDOWN_DOCS_DIR` | — | For `serve`, the directory holding the folders; for `stdio`, the one folder. Walked recursively. Dot-folders and `node_modules` are skipped, and symlinks are not followed. Indexes `.md`, `.markdown` and `.mdx`. |
-| `RAGDOWN_DATA_DIR` | `~/.cache/ragdown/<hash of docs dir>` | The index. Deleting it only costs a rebuild. `serve` and `stdio` on the same directory keep separate ones. |
+| `RAGDOWN_DATA_DIR` | `~/.cache/ragdown/<hash of docs dir>` | The index, and under `serve` the database (`pg/`) that holds the settings saved in the web UI. Keep it and back it up: see [Your data](#your-data). `serve` and `stdio` on the same docs directory keep separate ones. |
 | `RAGDOWN_MODELS` | `~/.cache/ragdown/models` | Model cache, shared by every folder. |
 | `RAGDOWN_EMBEDDER` | `granite-small` | A local model — `granite-small`, `bge-small` or `embeddinggemma` — or `openai:<model>` (any OpenAI-compatible `/embeddings` endpoint, such as Ollama or llama.cpp), or `hash` (tests only). See [Choosing an embedder](#choosing-an-embedder). |
 | `RAGDOWN_EMBEDDING_URL` / `_API_KEY` | OpenAI | For `openai:<model>`. |
@@ -397,6 +397,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | `RAGDOWN_HOOK_MIN_SCORE` | the embedder's own | `ragdown_context`: lowest cosine similarity returned. Defaults to the `MIN_SCORE` of the embedder in use (`0.8` for the default one), so leave it unset unless you measured a better number. |
 | `RAGDOWN_HOOK_MIN_RATIO` | `0.95` | `ragdown_context`: lowest share of the best hit's similarity a hit may have and still be injected; `0` disables it. Being a ratio, it carries across embedders as `MIN_SCORE` does not. See [Design](#design). |
 | `RAGDOWN_HOOK_MAX_CHARS` | `6000` | `ragdown_context`: most characters per prompt. |
+| `DATABASE_URL` | — | `serve` only. A `postgres://` URL, Postgres 18 or later, to keep the settings saved in the web UI in instead of `RAGDOWN_DATA_DIR`. See [Your data](#your-data). |
 | `PORT` | `3000` | `serve` only. The HTTP port. |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | `serve` only. How long an idle client connection is kept open. Above the 60 s nginx and ALB hold theirs; raise it behind a proxy that holds longer. `0` never closes one. |
 | `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
@@ -404,12 +405,61 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 
 Under `serve`, the embedder, watching, the `/mcp` root, the characters per hit, the sections per
 document, the query log, advertising on the LAN, the public address and the four `ragdown_context` defaults can also be changed while the server runs, under **Settings → Server** in the web UI. What
-is saved there is kept in `.ragdown-server.json` in the docs directory and wins over the variable of
+is saved there is kept in the [database](#your-data) and wins over the variable of
 the same setting, at once and after every restart, until it is cleared there; the variable is the
 value it goes back to. A new embedder is loaded first (so one that cannot load changes nothing),
 then the index is rebuilt with it in place. With no minimum score saved or set, the floor follows
 whichever embedder is in use. The docs directory, read-only and the token stay variables only, and
 `stdio` reads the variables alone.
+
+## Your data
+
+Your documents are the Markdown files, and nothing else holds them. `serve` also keeps a small
+database, with the settings saved under **Settings → Server**:
+
+- **By default** it is [PGlite](https://pglite.dev), Postgres inside the server's own process, in
+  `pg/` under `RAGDOWN_DATA_DIR` (`/data` in the image). It adds about 260 MB of memory.
+- **With `DATABASE_URL`** it is that Postgres, 18 or later. Give each server a database of its own:
+  the settings are one row, so two servers on one database share them, each reading at its start
+  what the other saved. Add `?sslmode=require` to the URL for TLS.
+  Percent-encode `/`, `#`, `?` and `@` in the password: `/` is `%2F`.
+
+The rest of the data directory is the index, which can be deleted at the cost of a rebuild. The
+database cannot, so put the directory on a volume.
+
+**One server per data directory.** PGlite allows one process. A second `serve` on the same data
+directory refuses to start and names the one that has it; before 7.0 it ran as a reader of the
+index. To run two, set `DATABASE_URL` on both. `stdio` does not open the database, so any number of
+those can run beside a `serve`. The holder keeps `pg.lock` in the directory. A server that was killed
+leaves it behind, and the next start takes it over by itself, after 15 seconds when it cannot tell
+sooner, as in a container.
+
+**Back it up.** For PGlite, stop the server and copy the directory:
+
+```bash
+docker compose stop ragdown
+docker compose cp ragdown:/data/pg ./ragdown-pg-backup
+docker compose start ragdown
+```
+
+To restore it, move the database that is there out of the way, copy the backup in, and give it to
+`node`, the user the server runs as:
+
+```bash
+docker compose create ragdown   # on a new machine; changes nothing where the container exists
+docker compose stop ragdown
+docker compose run --rm --user root ragdown sh -c 'if [ -e /data/pg ]; then mv /data/pg "/data/pg-$(date +%s)"; fi'
+docker compose cp ./ragdown-pg-backup ragdown:/data/pg
+docker compose run --rm --user root ragdown chown -R node:node /data/pg
+docker compose start ragdown
+```
+
+For Postgres, `pg_dump -Fc "$DATABASE_URL" > ragdown.dump`, and `pg_restore` into an empty database.
+
+**There is no downgrade.** Take a backup before an upgrade: an older version refuses to start on a
+database that a newer one has migrated.
+
+`GET /healthz` is 503 while the database does not answer, and the image's health check asks it.
 
 ## Commands and HTTP
 
@@ -420,6 +470,7 @@ image runs). Searching, indexing and stats are MCP tools, not commands.
 
 | Route | Auth | |
 | --- | --- | --- |
+| `GET /healthz` | none | `{ ok, version }`: 200 while the database answers, 503 while it does not. The reason is in the log. |
 | `GET /api/status` | none | Liveness and index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
 | `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. A `server/discover` at `/mcp/<folder>` needs no token. See [Folders](#folders). |
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
@@ -486,6 +537,21 @@ mDNS needs multicast, which Docker's default bridge network drops: in a containe
 `network_mode: host` (the commented line in [`docker-compose.yml`](docker-compose.yml)) for the
 announcement to reach the LAN. With host networking the `ports:` mapping no longer applies and the
 server listens on `PORT` (3000) on the host itself.
+
+## Upgrading to 7.0
+
+- **The settings saved in the web UI move** from `.ragdown-server.json` in the docs directory to
+  the database in the data directory. The first start imports the file and renames it to
+  `.ragdown-server.json.imported`. In a docs directory it cannot write to, the file stays and is not
+  read again.
+- **The data directory is no longer only an index.** If yours is not on a volume, or you delete it
+  now and then, the saved settings go with it. Mount one at `/data` first. See
+  [Your data](#your-data).
+- **Two `serve` processes on one data directory** need `DATABASE_URL`. The second refuses to start
+  without it.
+- **To go back** to 6.x, stop the server and rename `.ragdown-server.json.imported` back to
+  `.ragdown-server.json`. Settings changed since the upgrade are lost, and those
+  changed on 6.x are not imported when 7.0 runs on the same data directory again.
 
 ## Upgrading from 4.x
 
@@ -712,7 +778,8 @@ A file's chunks are replaced with one delete and one add. Syncs never overlap: c
 during a sync share one follow-up. The watcher debounces for 750 ms and falls back to polling
 every 60 s where recursive `fs.watch` fails.
 
-**One primary per index.** Several Claude Code windows on the same folder must not all index it.
+**One primary per index.** Several Claude Code windows on the same folder must not all index it, and
+neither must two `serve` processes that share a data directory and a Postgres.
 The process that binds `<data dir>/primary.sock` is the primary: it indexes and watches. The others
 are readers. They search the same LanceDB table (which sees the primary's commits) and forward syncs to the primary. Holding the socket *is* the lock. A crashed primary
 leaves a socket nobody listens on, and the next process takes it over; readers retry every 30 s.

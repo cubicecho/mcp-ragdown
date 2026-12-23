@@ -89,58 +89,104 @@ async function stdio(config: Config): Promise<void> {
 }
 
 /**
- * `serve`: the HTTP server, and the LAN announcement while the setting asks for one.
+ * `serve`: the server's own database, the HTTP server, and the LAN announcement while the setting
+ * asks for one.
  *
  * @param config - The environment's config, with the web UI's saved settings laid over it here.
  */
 async function serve(config: Config): Promise<void> {
+  const starting = new AbortController();
+  /** What a signal does: gives the start up, and once there is a server, shuts it down. */
+  let stop = (): void => starting.abort();
+  process.on("SIGTERM", () => stop());
+  process.on("SIGINT", () => stop());
   const [
     { Ragdown },
     { assertAuthConfigured, createHttpServer },
-    { applySettings, readServerSettings },
+    { applySettings },
+    { startDatabase },
     { createAdvertiser },
   ] = await Promise.all([
     import("./serving/engine.ts"),
     import("./serving/http.ts"),
     import("./core/server-settings.ts"),
+    import("./db/start-database.ts"),
     import("@cubicecho/mcp-discovery/mdns"),
   ]);
   assertAuthConfigured(config);
-  // What the web UI saved wins over the environment it was started with.
-  applySettings(config, await readServerSettings(config.docsDir));
-  const ready = Ragdown.start(config);
-  ready.catch((error: unknown) => {
-    console.error(`[ragdown] startup failed: ${errorMessage(error)}`);
+  const onLost = (error: Error) => {
+    console.error(`[db] ${errorMessage(error)}`);
     process.exit(1);
-  });
-  // Follows `config.lanAdvertise`, which a settings change updates in place; the HTTP server
-  // listens on every interface, so an announcement always names an address the LAN can reach.
-  const advertiser = createAdvertiser({
-    isWanted: () => config.lanAdvertise,
-    options: () => ({ name: `MCP Ragdown on ${hostname()}`, port: config.http.port }),
-    log: (message) => console.error(`[ragdown] ${message}`),
-  });
-  const server = createHttpServer(ready, config, {
-    onSettingsChange: () => void advertiser.sync(),
-  });
-  // Listening before the model loads: /api/status answers `ready: false` rather than refusing.
-  await new Promise<void>((done) => server.listen(config.http.port, done));
-  console.error(
-    `[ragdown] http on :${config.http.port}/mcp/<folder>${config.rootMcp ? " and /mcp" : ""} (docs: ${config.docsDir}, auth: ${config.http.secureLocalNet ? "off" : "bearer"})`,
-  );
-  // After listen, so a watcher that hears the announcement can already read the catalog.
-  void advertiser.sync();
-
-  const shutdown = async () => {
-    // First, so the goodbye goes out while the server can still answer.
-    await advertiser.close();
-    server.close();
-    await server.closeMcp();
-    await (await ready.catch(() => undefined))?.close();
-    process.exit(0);
   };
-  process.on("SIGTERM", () => void shutdown());
-  process.on("SIGINT", () => void shutdown());
+  const { database, saved } = await startDatabase(config, onLost, starting.signal).catch(
+    (error: unknown) => {
+      if (starting.signal.aborted) {
+        console.error("[ragdown] stopped before it had started");
+        process.exit(0);
+      }
+      throw error;
+    },
+  );
+  /** Ends a start that failed, giving the data dir up for the next one. */
+  const abandon = async (error: unknown) => {
+    console.error(`[ragdown] startup failed: ${errorMessage(error)}`);
+    await database.close().catch(() => undefined);
+    process.exit(1);
+  };
+  try {
+    // What the web UI saved wins over the environment it was started with.
+    applySettings(config, saved);
+    const ready = Ragdown.start(config);
+    ready.catch(abandon);
+    // Follows `config.lanAdvertise`, which a settings change updates in place; the HTTP server
+    // listens on every interface, so an announcement always names an address the LAN can reach.
+    const advertiser = createAdvertiser({
+      isWanted: () => config.lanAdvertise,
+      options: () => ({ name: `MCP Ragdown on ${hostname()}`, port: config.http.port }),
+      log: (message) => console.error(`[ragdown] ${message}`),
+    });
+    const server = createHttpServer(ready, config, database, {
+      onSettingsChange: () => void advertiser.sync(),
+    });
+    let isStopping = false;
+    const shutdown = async () => {
+      if (isStopping) {
+        return;
+      }
+      isStopping = true;
+      try {
+        // First, so the goodbye goes out while the server can still answer.
+        await advertiser.close();
+        server.close();
+        await server.closeMcp();
+        await (await ready.catch(() => undefined))?.close();
+      } catch (error) {
+        console.error(`[ragdown] shutdown: ${errorMessage(error)}`);
+      }
+      // Last, so nothing is still writing when the next process may open the data dir.
+      await database.close().catch((error: unknown) => {
+        console.error(`[db] close: ${errorMessage(error)}`);
+      });
+      process.exit(0);
+    };
+    stop = () => void shutdown();
+
+    // Listening before the model loads: /api/status answers `ready: false` rather than refusing.
+    await new Promise<void>((done, fail) => {
+      server.once("error", fail);
+      server.listen(config.http.port, done);
+    });
+    console.error(
+      `[ragdown] http on :${config.http.port}/mcp/<folder>${config.rootMcp ? " and /mcp" : ""} (docs: ${config.docsDir}, auth: ${config.http.secureLocalNet ? "off" : "bearer"})`,
+    );
+    if (isStopping) {
+      return;
+    }
+    // After listen, so a watcher that hears the announcement can already read the catalog.
+    void advertiser.sync();
+  } catch (error) {
+    await abandon(error);
+  }
 }
 
 main().catch((error: unknown) => {

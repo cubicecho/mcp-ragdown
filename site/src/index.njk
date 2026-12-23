@@ -220,7 +220,7 @@ title: false
       - '3300:3000'
     volumes:
       - ~/notes:/docs          <span class="cmt"># one folder per directory in here</span>
-      - ragdown-data:/data     <span class="cmt"># the index, so restarts only diff</span>
+      - ragdown-data:/data     <span class="cmt"># the saved settings and the index</span>
     environment:
       RAGDOWN_TOKEN: ${RAGDOWN_TOKEN}
     restart: unless-stopped

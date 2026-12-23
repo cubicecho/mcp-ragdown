@@ -6,8 +6,9 @@ default), keeps that index in sync with the files, and serves hybrid search. Und
 top-level directory is a folder with its own `/mcp/<folder>` server, human-only until its
 `.ragdown.json` says `"mcp": true`, and with `RAGDOWN_ROOT_MCP` bare `/mcp` serves all of those at
 once, each tool taking a `folder`; `stdio` serves the docs dir as one folder. The Markdown files
-are the source of truth; the index is derived and disposable. Agents and hooks reach it only through
-MCP tools (`ragdown_context` is the one a hook calls); the `/api` routes serve the web UI alone.
+are the source of truth; the index is derived and disposable. The server's own state (the settings
+saved in the web UI) is in a database, which is neither: documents never go into it. Agents and hooks
+reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); the `/api` routes serve the web UI alone.
 
 Read [`README.md`](README.md) first — it holds the design decisions this file only summarises.
 
@@ -22,11 +23,13 @@ npm run test:coverage    # the same, with v8 coverage of server/ into coverage/
 npm run build            # web UI into web/dist; npm run dev:web for Vite with an /api proxy
 npm start                # stdio MCP server (needs RAGDOWN_DOCS_DIR)
 node server/cli.ts serve # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
+npm run db:generate      # write a migration into drizzle/ after a change to server/db/schema.ts
+npm run db:migrate       # apply them to DATABASE_URL by hand; serve does it on every start
 docker build -t mcp-ragdown .
 ```
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck and tests, comments the tests' coverage on
-the PR, and boots the image. Release (`release.yml`) runs semantic-release on main and pushes an amd64 and arm64 image to GHCR and Docker Hub;
+the PR; runs the migrations and the database tests on a real Postgres; and boots the image. Release (`release.yml`) runs semantic-release on main and pushes an amd64 and arm64 image to GHCR and Docker Hub;
 the Docker Hub credentials are organisation secrets, never files in this repo.
 
 Run typecheck (server and web), lint and test before every commit.
@@ -65,6 +68,17 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `matchesFilters` (listing) apply one `SearchFilters` the same way.
   - `indexer.ts`: diff sync, the single-flight sync queue, and the watcher.
   - `format.ts`: a hit as text for a prompt, and as JSON.
+- `server/db/`: the server's own database, Drizzle on PGlite (`<data dir>/pg`) or on the Postgres
+  `DATABASE_URL` names. Only `serve` loads it: `stdio` must never import it, since PGlite allows one
+  process. Commit the migration with every change to `schema.ts`, and never edit one that is on main.
+  - `client.ts`: `Database`, the same over both drivers (`pglite.ts`, `postgres.ts`).
+  - `start-database.ts`: open, refuse a database a newer version migrated, migrate, import, in that
+    order, with one server at a time doing it. A signal during a start gives it up through here.
+  - `data-dir-lock.ts`: the lockfile that keeps a second process off the PGlite folder, which PGlite
+    itself does not. A pid says nothing across containers, so the holder touches the file.
+  - `settings-store.ts`: the one row of server settings; null is "the variable applies".
+  - `import-settings-file.ts`: the one import of `.ragdown-server.json`, only while there is no row.
+    A later table decides on its own whether it needs an import; never test for an empty database.
 - `server/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
   deleting them and their `.ragdown.json` settings.
 - `server/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the
@@ -82,7 +96,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `mcp-resources.ts`: the documents as resources (`ragdown://{folder}/{+path}`, read by
     `/api/doc`'s rules) and the `resource_link` the write tools put after their text. The URI
     names the folder and the folder's path on every endpoint, so it means one document anywhere.
-  - `http.ts`: `serve` — the server, bearer auth, `/mcp/<folder>[/<sub...>]`, bare `/mcp` when `root_mcp` is on, and `/api/status`, and
+  - `http.ts`: `serve` — the server, bearer auth, `/mcp/<folder>[/<sub...>]`, bare `/mcp` when `root_mcp` is on, `/healthz` and `/api/status`, and
     the dispatch to one handler per resource: `api-folders.ts` (`/api/folders`, `/api/loose`),
     `api-documents.ts` (`/api/docs`, `/api/doc`, `/api/move`, `/api/search`, `/api/resolve`,
     `/api/backlinks`, `/api/file`), `api-settings.ts` (`/api/settings`) and `api-query-log.ts`
@@ -93,14 +107,15 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
 - `server/core/`: what every concept uses.
   - `config.ts`: the only reader of `process.env`. `mode` is `folders` (`serve`) or `single`
     (`stdio`).
-  - `server-settings.ts`: the server settings the web UI saves in `.ragdown-server.json`, laid over
+  - `server-settings.ts`: the server settings the web UI saves: checking them, and laying them over
     the environment's. `serve` only.
   - `defaults.ts`: every tunable number, frozen, importing nothing. A new one goes here.
   - `refusal.ts`: `Refusal`, the error a caller caused, with its HTTP status. `errors.ts`,
     `json.ts`, `write-atomic.ts` and `content-hash.ts` (a document's hash, and the short one an
     agent is shown) are single small helpers.
 - `tests/`: each module's test, in the folder `server/` has it in; Vitest runs only what is here.
-  `helpers.ts` makes temp dirs and real servers.
+  `helpers.ts` makes temp dirs, and a database for a test file: PGlite in memory, or a new one on the
+  Postgres in `DATABASE_URL` when it is set.
 - `web/`: the web UI (React, TanStack Query/Router, Tailwind, cubeui/shadcn). Its own tsconfig;
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
 - `integrations/`: client packaging of the hook, outside the server and the image.

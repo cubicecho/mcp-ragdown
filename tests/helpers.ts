@@ -1,7 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import postgres from "postgres";
 import { type Config, loadConfig, type Mode } from "../server/core/config.ts";
+import type { Database } from "../server/db/client.ts";
+import { pgliteDatabase } from "../server/db/pglite.ts";
+import { openPostgres } from "../server/db/postgres.ts";
+import { serverSettings } from "../server/db/schema.ts";
 
 /**
  * A docs folder and data dir under a fresh temp dir, with the hash embedder so tests need no model.
@@ -49,4 +55,45 @@ export async function eventually(check: () => Promise<boolean>, timeoutMs = 5000
     }
     await new Promise((done) => setTimeout(done, 50));
   }
+}
+
+/** A test file's database: one for the whole file, emptied between its tests. */
+export interface TestDatabase extends Database {
+  /** Deletes every row. */
+  empty(): Promise<void>;
+}
+
+/**
+ * A migrated database of a test file's own: PGlite in memory, or with `DATABASE_URL` set, a new
+ * database on that Postgres, dropped on close.
+ */
+export async function testDatabase(): Promise<TestDatabase> {
+  const url = process.env.DATABASE_URL;
+  const database = url ? await temporaryPostgres(url) : await pgliteDatabase();
+  await database.migrate();
+  return {
+    ...database,
+    empty: async () => {
+      await database.client.delete(serverSettings);
+    },
+  };
+}
+
+/** A new, empty database on the server `url` names. */
+export async function temporaryPostgres(url: string): Promise<Database & { url: string }> {
+  const name = `ragdown_test_${randomUUID().replaceAll("-", "")}`;
+  const admin = postgres(url, { max: 1, onnotice: () => undefined });
+  await admin`create database ${admin(name)}`;
+  const own = new URL(url);
+  own.pathname = `/${name}`;
+  const database = await openPostgres(own.href);
+  return {
+    ...database,
+    url: own.href,
+    close: async () => {
+      await database.close();
+      await admin`drop database ${admin(name)} with (force)`;
+      await admin.end();
+    },
+  };
 }
