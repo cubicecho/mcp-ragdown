@@ -413,14 +413,15 @@ whichever embedder is in use. The docs directory, read-only and the token stay v
 
 ## Commands and HTTP
 
-`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP, what the
-image runs). Searching, indexing and stats are MCP tools, not commands.
+`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP; the
+image runs the same server from `server/index.ts`). Searching, indexing and stats are MCP tools, not commands.
 
 `serve` exposes these routes:
 
 | Route | Auth | |
 | --- | --- | --- |
-| `GET /api/status` | none | Liveness and index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
+| `GET /healthz` | none | Liveness: `{ ok, version }` as soon as the process listens, whether or not the model has loaded. The image's health check reads it. |
+| `GET /api/status` | none | Index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
 | `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. A `server/discover` at `/mcp/<folder>` needs no token. See [Folders](#folders). |
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
 | `GET /.well-known/ai-catalog.json` | none | The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card. See [Network discovery](#network-discovery). |
@@ -464,7 +465,7 @@ hold no documents, so they need none; everything it shows comes from the bearer 
   (`io.github.cubicecho.ragdown.<host>/f-<folder>`, or `/root`), the version, and the URL the
   client reached it at.
 
-These are public, with no token needed, like `/api/status`. They name the folders with MCP on and
+These are public, with no token needed, like `/healthz` and `/api/status`. They name the folders with MCP on and
 say whether a bearer token is required, but never carry the token. A human-only folder is not
 listed. Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
 

@@ -221,13 +221,14 @@ created_by: ragdown_remember
 
         <h2 id="http">Commands and HTTP</h2>
         <p><code>node server/cli.ts &lt;command&gt;</code>: <code>stdio</code> (the MCP server a client launches) or
-          <code>serve</code> (HTTP, what the Docker image runs). Searching, indexing and stats are MCP tools, not
+          <code>serve</code> (HTTP; the Docker image runs the same server from <code>server/index.ts</code>). Searching, indexing and stats are MCP tools, not
           commands. <code>serve</code> exposes these routes:</p>
         <div class="table-scroll">
           <table>
             <thead><tr><th>Route</th><th>Auth</th><th>Purpose</th></tr></thead>
             <tbody>
-              <tr><td><code>GET /api/status</code></td><td>none</td><td>Liveness and index stats; <code>ready: false</code> while the model loads. <code>settings</code> holds the non-secret tuning values for the Settings page.</td></tr>
+              <tr><td><code>GET /healthz</code></td><td>none</td><td>Liveness: <code>{ ok, version }</code> as soon as the process listens, whether or not the model has loaded.</td></tr>
+              <tr><td><code>GET /api/status</code></td><td>none</td><td>Index stats; <code>ready: false</code> while the model loads. <code>settings</code> holds the non-secret tuning values for the Settings page.</td></tr>
               <tr><td><code>/mcp/&lt;folder&gt;[/&lt;sub...&gt;]</code></td><td>bearer</td><td>Streamable HTTP MCP, stateless, for a folder with MCP on. 404 otherwise. A 2026-07-28 <code>server/discover</code> at <code>/mcp/&lt;folder&gt;</code> needs no token. See <a href="#folders">Folders</a>.</td></tr>
               <tr><td><code>/mcp</code></td><td>bearer</td><td>The same over every folder with MCP on, while <code>RAGDOWN_ROOT_MCP</code> is on, and a 404 that says to pick a folder otherwise. A <code>server/discover</code> needs no token while it is served.</td></tr>
               <tr><td><code>GET /.well-known/ai-catalog.json</code></td><td>none</td><td>The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card.</td></tr>
@@ -327,7 +328,7 @@ created_by: ragdown_remember
 
         <h2 id="security">Security notes</h2>
         <ul class="notes">
-          <li><strong>One bearer token guards everything</strong> except <code>/api/status</code>, the static UI
+          <li><strong>One bearer token guards everything</strong> except <code>/healthz</code>, <code>/api/status</code>, the static UI
             files, the discovery documents and a 2026-07-28 <code>server/discover</code> at an MCP endpoint, which
             answers with the server's name, capabilities and instructions, never a document. Generate it with
             <code>openssl rand -hex 32</code>.</li>
