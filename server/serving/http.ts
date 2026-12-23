@@ -11,6 +11,7 @@ import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { type Database, databaseReason } from "../db/client.ts";
 import { Root } from "../documents/root.ts";
 import { openScope } from "../documents/scope.ts";
 import { getFolder } from "../folders/folder-settings.ts";
@@ -69,12 +70,14 @@ type ServeMcp = (
  *
  * @param ready - The engine, once it has started.
  * @param config - The running config; a settings change updates it in place.
+ * @param database - The server's own database.
  * @param [options] - Where the web UI is, and who to tell about a settings change.
  * @returns The server, not yet listening.
  */
 export function createHttpServer(
   ready: Promise<Ragdown>,
   config: Config,
+  database: Database,
   options: HttpOptions = {},
 ): HttpServer {
   const { webDir = WEB_DIR, onSettingsChange = () => undefined } = options;
@@ -122,7 +125,7 @@ export function createHttpServer(
         fail(error);
         return;
       }
-      handle(ready, config, { webDir, onSettingsChange, serveMcp }, req, res).catch(fail);
+      handle(ready, config, database, { webDir, onSettingsChange, serveMcp }, req, res).catch(fail);
     });
   });
   return Object.assign(server, { closeMcp: () => mcp.close() });
@@ -143,12 +146,17 @@ export function assertAuthConfigured(config: Config): void {
 async function handle(
   ready: Promise<Ragdown>,
   config: Config,
+  database: Database,
   { webDir, onSettingsChange, serveMcp }: Required<HttpOptions> & { serveMcp: ServeMcp },
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
   const path = new URL(req.url ?? "/", "http://localhost").pathname;
 
+  if (path === "/healthz" && req.method === "GET") {
+    await handleHealth(database, res);
+    return;
+  }
   if (path === "/api/status" && req.method === "GET") {
     // Answers before the model has loaded, so a slow first start is not reported as a dead one.
     const rag = await Promise.race([ready, Promise.resolve(undefined)]);
@@ -195,6 +203,23 @@ async function handle(
     return;
   }
   await handleApi(await ready, config, path, req, res, onSettingsChange);
+}
+
+/**
+ * `GET /healthz`: 200 while the database answers, 503 while it does not. Public, so why it does
+ * not is only logged.
+ *
+ * @param database - The server's own database.
+ * @param res - The response.
+ */
+async function handleHealth(database: Database, res: ServerResponse): Promise<void> {
+  try {
+    await database.ping();
+    json(res, 200, { ok: true, version: VERSION });
+  } catch (error) {
+    console.error(`[db] health check failed: ${databaseReason(error)}`);
+    json(res, 503, { ok: false, version: VERSION });
+  }
 }
 
 const API_ROUTES = new Set([

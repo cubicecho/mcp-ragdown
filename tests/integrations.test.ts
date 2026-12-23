@@ -3,10 +3,10 @@
 import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Ragdown } from "../server/serving/engine.ts";
 import { createHttpServer } from "../server/serving/http.ts";
-import { tempSetup } from "./helpers.ts";
+import { type TestDatabase, tempSetup, testDatabase } from "./helpers.ts";
 
 const repo = join(import.meta.dirname, "..");
 const pluginDir = join(repo, "integrations/claude-code/ragdown");
@@ -18,12 +18,19 @@ type HookEntry = {
 };
 type Hooks = { hooks: Record<string, HookEntry[]> };
 
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+});
+afterAll(() => database.close());
+
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
+  await database.empty();
 });
 
 /** `serve` over one folder, `ops`, with MCP on and a document about restoring backups. */
@@ -35,7 +42,7 @@ async function serve(env: Record<string, string> = {}) {
   const rag = await Ragdown.start(t.config);
   closers.push(() => rag.close());
   await rag.sync(false);
-  const server = createHttpServer(Promise.resolve(rag), t.config);
+  const server = createHttpServer(Promise.resolve(rag), t.config, database);
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   closers.push(() => new Promise((done) => server.close(() => done())));
   closers.push(() => server.closeMcp());

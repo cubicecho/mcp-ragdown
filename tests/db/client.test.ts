@@ -1,0 +1,147 @@
+import { existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
+import { type AddressInfo, createServer } from "node:net";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { afterEach, describe, expect, it } from "vitest";
+import { loadConfig } from "../../server/core/config.ts";
+import { createPing } from "../../server/db/client.ts";
+import { DATA_DIR_LOCK_FILE } from "../../server/db/data-dir-lock.ts";
+import { PGLITE_DIR } from "../../server/db/pglite.ts";
+import { openPostgres } from "../../server/db/postgres.ts";
+import { serverSettings } from "../../server/db/schema.ts";
+import { startDatabase } from "../../server/db/start-database.ts";
+import { temporaryPostgres, tempSetup, testDatabase } from "../helpers.ts";
+
+const POSTGRES_URL = process.env.DATABASE_URL;
+
+const closers: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) {
+    await close();
+  }
+});
+
+const unexpectedLoss = (error: Error) => {
+  throw error;
+};
+
+describe("startDatabase", () => {
+  it("keeps a PGlite database in the data dir when DATABASE_URL is unset", async () => {
+    const t = await tempSetup({}, "folders");
+    closers.push(t.cleanup);
+
+    const database = await startDatabase(t.config, unexpectedLoss);
+    await database.client.insert(serverSettings).values({ textLimit: 5 });
+    await database.close();
+
+    expect(existsSync(join(t.config.dataDir, PGLITE_DIR, "PG_VERSION"))).toBe(true);
+    expect(await readdir(t.config.dataDir)).not.toContain(DATA_DIR_LOCK_FILE);
+    const reopened = await startDatabase(t.config, unexpectedLoss);
+    closers.push(reopened.close);
+    expect(await reopened.client.select().from(serverSettings)).toMatchObject([{ textLimit: 5 }]);
+  });
+
+  it.runIf(POSTGRES_URL)("uses the Postgres DATABASE_URL names", async () => {
+    const own = await temporaryPostgres(POSTGRES_URL ?? "");
+    closers.push(own.close);
+    const t = await tempSetup({ DATABASE_URL: own.url }, "folders");
+    closers.push(t.cleanup);
+
+    // Two servers starting at once: one migrates, and the other finds it done.
+    const both = await Promise.all([
+      startDatabase(t.config, unexpectedLoss),
+      startDatabase(t.config, unexpectedLoss),
+    ]);
+    closers.push(() => Promise.all(both.map((database) => database.close())));
+
+    await both[0].client.insert(serverSettings).values({ textLimit: 5 });
+    expect(await both[1].client.select().from(serverSettings)).toMatchObject([{ textLimit: 5 }]);
+    expect(existsSync(t.config.dataDir)).toBe(false);
+  });
+});
+
+describe("the migrated database", () => {
+  it("refuses a second row of settings", async () => {
+    const database = await testDatabase();
+    closers.push(database.close);
+    await database.client.insert(serverSettings).values({});
+
+    await expect(database.client.insert(serverSettings).values({})).rejects.toThrow();
+    await expect(
+      database.client.insert(serverSettings).values({ singleton: false }),
+    ).rejects.toThrow();
+  });
+
+  it("makes ids and times of its own", async () => {
+    const database = await testDatabase();
+    closers.push(database.close);
+
+    const [row] = await database.client.insert(serverSettings).values({}).returning();
+
+    expect(row?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    expect(row?.createdAt).toBeInstanceOf(Date);
+  });
+});
+
+describe("DATABASE_URL", () => {
+  it.each(["mysql://u:hunter2@db/x", "hunter2", "file:///data/pg"])(
+    "refuses %s without repeating it",
+    (url) => {
+      const load = () => loadConfig({ RAGDOWN_DOCS_DIR: ".", DATABASE_URL: url }, "folders");
+
+      expect(load).toThrow(/^(?!.*hunter2).*postgres:\/\//);
+    },
+  );
+
+  it("is not read for stdio", () => {
+    const config = loadConfig({ RAGDOWN_DOCS_DIR: ".", DATABASE_URL: "mysql://db/x" }, "single");
+
+    expect(config.databaseUrl).toBeNull();
+  });
+});
+
+describe("openPostgres", () => {
+  it("gives up on a server that is not there, without the password", async () => {
+    // Bound and closed again, so nothing listens on the port.
+    const probe = createServer();
+    await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
+    const { port } = probe.address() as AddressInfo;
+    await new Promise((done) => probe.close(done));
+
+    const open = openPostgres(`postgres://u:hunter2@127.0.0.1:${port}/x`, { waitMs: 300 });
+
+    await expect(open).rejects.toThrow(/^(?!.*hunter2).*did not answer.*ECONNREFUSED/);
+  });
+
+  it.runIf(POSTGRES_URL)("does not wait on a refused login", async () => {
+    const url = new URL(POSTGRES_URL ?? "");
+    url.pathname = "/no_such_database";
+
+    await expect(openPostgres(url.href)).rejects.toThrow(/refused DATABASE_URL.*no_such_database/);
+  });
+});
+
+describe("ping", () => {
+  it("answers while the database is open and fails once it is closed", async () => {
+    const database = await testDatabase();
+    await database.client.execute(sql`select 1`);
+
+    await expect(database.ping()).resolves.toBeUndefined();
+    await database.close();
+    await expect(database.ping()).rejects.toThrow();
+  });
+
+  it("fails after its time limit, with one query out however many ask", async () => {
+    let queries = 0;
+    const ping = createPing(() => {
+      queries += 1;
+      return new Promise(() => undefined);
+    }, 20);
+
+    const results = await Promise.allSettled([ping(), ping(), ping()]);
+
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected", "rejected"]);
+    expect(queries).toBe(1);
+  });
+});

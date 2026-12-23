@@ -10,7 +10,7 @@ import {
 } from "@cubicecho/mcp-discovery";
 import { type CallToolResult, MODERN_PROTOCOL_VERSION } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../../server/core/config.ts";
 import {
@@ -24,13 +24,20 @@ import {
   createHttpServer,
   type HttpOptions,
 } from "../../server/serving/http.ts";
-import { eventually, tempSetup } from "../helpers.ts";
+import { eventually, type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
+
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+});
+afterAll(() => database.close());
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
+  await database.empty();
 });
 
 /** A server in folders mode over one folder, `ops`, with MCP on. */
@@ -46,7 +53,7 @@ async function serve(env: Record<string, string>, options: HttpOptions = {}) {
   await mkdir(join(webDir, "assets"), { recursive: true });
   await writeFile(join(webDir, "index.html"), "<!doctype html><title>ragdown</title>");
   await writeFile(join(webDir, "assets", "app-1.js"), "console.log(1)");
-  const server = createHttpServer(Promise.resolve(rag), t.config, { webDir, ...options });
+  const server = createHttpServer(Promise.resolve(rag), t.config, database, { webDir, ...options });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   closers.push(() => new Promise((done) => server.close(() => done())));
   closers.push(() => server.closeMcp());
@@ -110,6 +117,21 @@ describe("HTTP server", () => {
     expect((await fetch(`${t.url}/api/status`)).headers.get("keep-alive")).toBe("timeout=75");
     const longer = await serve({ SECURE_LOCAL_NET: "true", HTTP_KEEP_ALIVE_TIMEOUT_MS: "120000" });
     expect((await fetch(`${longer.url}/api/status`)).headers.get("keep-alive")).toBe("timeout=120");
+  });
+
+  it("answers /healthz without a token: 200 while the database does, and 503 when it does not", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+
+    const healthy = await fetch(`${t.url}/healthz`);
+    expect(healthy.status).toBe(200);
+    expect(await healthy.json()).toEqual({ ok: true, version: pkg.version });
+
+    const ping = vi.spyOn(database, "ping").mockRejectedValue(new Error("db.internal is down"));
+    closers.push(async () => ping.mockRestore());
+    const down = await fetch(`${t.url}/healthz`);
+    expect(down.status).toBe(503);
+    // Anyone may ask, so the reason stays in the log.
+    expect(await down.json()).toEqual({ ok: false, version: pkg.version });
   });
 
   it("serves status openly and guards /mcp with the token", async () => {
@@ -1082,7 +1104,7 @@ describe("key-less server/discover", () => {
     const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
     closers.push(t.cleanup);
     await t.write("ops/.ragdown.json", JSON.stringify({ mcp: true }));
-    const server = createHttpServer(new Promise(() => undefined), t.config);
+    const server = createHttpServer(new Promise(() => undefined), t.config, database);
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     closers.push(() => new Promise((done) => server.close(() => done())));
     closers.push(() => server.closeMcp());

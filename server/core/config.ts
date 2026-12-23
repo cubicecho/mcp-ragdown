@@ -19,8 +19,13 @@ export interface Config {
   /** Absolute path of the Markdown folder; the files there are the source of truth. */
   docsDir: string;
   mode: Mode;
-  /** Where the LanceDB index and its meta file live. Derived data: deleting it only costs a rebuild. */
+  /**
+   * Where the LanceDB index and its meta file live, which are derived data. Under `serve` with no
+   * `DATABASE_URL` it also holds the database (`pg/`), which is not.
+   */
   dataDir: string;
+  /** `DATABASE_URL`: the Postgres that holds the server's own state; null is PGlite. `serve` only. */
+  databaseUrl: string | null;
   /** Model cache shared by every docs folder, so a second folder does not download the model again. */
   modelsDir: string;
   /** Unix socket the primary process listens on; see `primary.ts`. */
@@ -167,6 +172,7 @@ export function loadConfig(env: Env = process.env, mode: Mode = "single"): Confi
     docsDir,
     mode,
     dataDir,
+    databaseUrl: mode === "folders" ? parseDatabaseUrl(env.DATABASE_URL) : null,
     modelsDir: resolve(expandHome(env.RAGDOWN_MODELS ?? join(cacheRoot, "models"))),
     socketPath,
     embedder,
@@ -231,6 +237,26 @@ export function parsePublicUrl(raw: string): string | undefined {
     return undefined;
   }
   return url.href.replace(/\/+$/, "");
+}
+
+/**
+ * `DATABASE_URL`, checked.
+ *
+ * @param raw - The variable's value.
+ * @returns The URL, or null when the variable is unset or empty.
+ * @throws If it is not a Postgres URL. The message leaves the value out: it may hold a password.
+ */
+function parseDatabaseUrl(raw: string | undefined): string | null {
+  const url = raw?.trim() ?? "";
+  if (url === "") {
+    return null;
+  }
+  if (!/^postgres(ql)?:\/\//i.test(url)) {
+    throw new Error(
+      "DATABASE_URL must be a Postgres URL, such as postgres://user:password@host:5432/ragdown. Unset it to keep the database in RAGDOWN_DATA_DIR",
+    );
+  }
+  return url;
 }
 
 function expandHome(path: string): string {
