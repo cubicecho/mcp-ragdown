@@ -126,6 +126,7 @@ describe("HTTP server", () => {
     expect(down.status).toBe(503);
     // Anyone may ask, so the reason stays in the log.
     expect(await down.json()).toEqual({ ok: false, version: pkg.version });
+    expect((await fetch(`${t.url}/healthz`, { method: "HEAD" })).status).toBe(503);
   });
 
   it("serves status openly and guards /mcp with the token", async () => {
@@ -1047,6 +1048,7 @@ describe("routing edges", () => {
   const HTML_TYPE = "text/html; charset=utf-8";
 
   it.each([
+    { method: "HEAD", path: "/healthz", status: 200, type: JSON_TYPE },
     { method: "HEAD", path: "/api/status", status: 404, type: JSON_TYPE },
     { method: "OPTIONS", path: "/api/status", status: 404, type: JSON_TYPE },
     { method: "POST", path: "/api/status", status: 404, type: JSON_TYPE },
