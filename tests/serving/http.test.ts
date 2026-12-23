@@ -19,13 +19,11 @@ import {
   readServerSettings,
   SERVER_SETTINGS_FILE,
 } from "../../server/core/server-settings.ts";
+import type { AppDeps } from "../../server/serving/app.ts";
+import { assertAuthConfigured } from "../../server/serving/bearer-auth.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
-import {
-  assertAuthConfigured,
-  createHttpServer,
-  type HttpOptions,
-} from "../../server/serving/http.ts";
 import { eventually, tempSetup } from "../helpers.ts";
+import { serveApp } from "../serve-app.ts";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -35,7 +33,7 @@ afterEach(async () => {
 });
 
 /** A server in folders mode over one folder, `ops`, with MCP on. */
-async function serve(env: Record<string, string>, options: HttpOptions = {}) {
+async function serve(env: Record<string, string>, options: Partial<AppDeps> = {}) {
   const t = await tempSetup(env, "folders");
   closers.push(t.cleanup);
   await t.write("ops/backups.md", "# Backups\n\n## Restore\n\nRun pg_restore twice on postgres.");
@@ -47,12 +45,9 @@ async function serve(env: Record<string, string>, options: HttpOptions = {}) {
   await mkdir(join(webDir, "assets"), { recursive: true });
   await writeFile(join(webDir, "index.html"), "<!doctype html><title>ragdown</title>");
   await writeFile(join(webDir, "assets", "app-1.js"), "console.log(1)");
-  const server = createHttpServer(Promise.resolve(rag), t.config, { webDir, ...options });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  closers.push(() => new Promise((done) => server.close(() => done())));
-  closers.push(() => server.closeMcp());
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { ...t, rag, url };
+  const app = await serveApp({ ready: Promise.resolve(rag), config: t.config, webDir, ...options });
+  closers.push(app.close);
+  return { ...t, rag, url: app.url };
 }
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -1204,12 +1199,9 @@ describe("key-less server/discover", () => {
     const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
     closers.push(t.cleanup);
     await t.write("ops/.ragdown.json", JSON.stringify({ mcp: true }));
-    const server = createHttpServer(new Promise(() => undefined), t.config);
-    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-    closers.push(() => new Promise((done) => server.close(() => done())));
-    closers.push(() => server.closeMcp());
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const answer = await post(`${url}/mcp/ops`, DISCOVER);
+    const app = await serveApp({ ready: new Promise(() => undefined), config: t.config });
+    closers.push(app.close);
+    const answer = await post(`${app.url}/mcp/ops`, DISCOVER);
     expect(answer.status).toBe(200);
     expect(await resultOf(answer)).toMatchObject({
       _meta: { [SERVER_INFO]: { name: "ragdown-ops" } },

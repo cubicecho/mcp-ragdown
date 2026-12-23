@@ -96,12 +96,18 @@ async function stdio(config: Config): Promise<void> {
 async function serve(config: Config): Promise<void> {
   const [
     { Ragdown },
-    { assertAuthConfigured, createHttpServer },
+    { createApp },
+    { assertAuthConfigured },
+    { createHttpServer },
+    { createMcpDoor },
     { applySettings, readServerSettings },
     { createAdvertiser },
   ] = await Promise.all([
     import("./serving/engine.ts"),
+    import("./serving/app.ts"),
+    import("./serving/bearer-auth.ts"),
     import("./serving/http.ts"),
+    import("./serving/mcp-door.ts"),
     import("./core/server-settings.ts"),
     import("@cubicecho/mcp-discovery/mdns"),
   ]);
@@ -120,9 +126,9 @@ async function serve(config: Config): Promise<void> {
     options: () => ({ name: `MCP Ragdown on ${hostname()}`, port: config.http.port }),
     log: (message) => console.error(`[ragdown] ${message}`),
   });
-  const server = createHttpServer(ready, config, {
-    onSettingsChange: () => void advertiser.sync(),
-  });
+  const mcp = createMcpDoor();
+  const app = createApp({ ready, config, mcp, onSettingsChange: () => void advertiser.sync() });
+  const server = createHttpServer(app, config);
   // Listening before the model loads: /api/status answers `ready: false` rather than refusing.
   await new Promise<void>((done) => server.listen(config.http.port, done));
   console.error(
@@ -135,7 +141,7 @@ async function serve(config: Config): Promise<void> {
     // First, so the goodbye goes out while the server can still answer.
     await advertiser.close();
     server.close();
-    await server.closeMcp();
+    await mcp.close();
     await (await ready.catch(() => undefined))?.close();
     process.exit(0);
   };
