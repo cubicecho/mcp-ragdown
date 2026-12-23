@@ -1,6 +1,6 @@
 // `serve` and `stdio` as the processes they are: what they do to a data dir, and to each other.
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -164,6 +164,39 @@ describe("serve", () => {
     expect(await readdir(t.config.dataDir)).toContain("pg.lock");
     const third = await serve(t.env);
     expect((await third.status()).settings.text_limit).toBe(500);
+  });
+
+  it("stops at once while it waits for Postgres", { timeout: 60_000 }, async () => {
+    const t = await olderInstall();
+    const server = run("serve", {
+      ...t.env,
+      DATABASE_URL: `postgres://u:p@127.0.0.1:${await freePort()}/x`,
+    });
+    await eventually(
+      async () => server.out.stderr.includes("waiting for Postgres"),
+      START_TIMEOUT_MS,
+    );
+
+    const askedAtMs = Date.now();
+    // An exit code: null would be the signal itself having ended it.
+    expect(await server.stop()).toBe(0);
+    expect(Date.now() - askedAtMs).toBeLessThan(3000);
+  });
+
+  it("stops at once while it waits on another server's lockfile, and leaves the file", {
+    timeout: 60_000,
+  }, async () => {
+    const t = await olderInstall();
+    const lockfile = join(t.config.dataDir, "pg.lock");
+    const held = JSON.stringify({ pid: 1, host: "another-host", token: "theirs" });
+    await writeFile(lockfile, held);
+    const server = run("serve", { ...t.env, PORT: String(await freePort()) });
+    // Long enough to be watching the file, and well under the 15 s it watches for.
+    await new Promise((done) => setTimeout(done, 4000));
+
+    expect(await server.stop()).toBe(0);
+    expect(await readFile(lockfile, "utf8")).toBe(held);
+    expect(await readdir(t.config.dataDir)).not.toContain("pg");
   });
 
   it("gives the data dir up when it cannot listen", { timeout: 60_000 }, async () => {

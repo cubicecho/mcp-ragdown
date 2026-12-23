@@ -49,6 +49,7 @@ export interface DataDirLock {
  * @param dataDir - The data dir, which must exist.
  * @param onLost - Called if another process takes the lock over, as it may after this one hung.
  * @param [overrides] - Timings to change.
+ * @param [signal] - Gives up waiting for the holder of the file.
  * @returns The lock.
  * @throws If a running process holds it, naming the process.
  */
@@ -56,6 +57,7 @@ export async function lockDataDir(
   dataDir: string,
   onLost: (error: Error) => void,
   overrides: Partial<LockTimings> = {},
+  signal?: AbortSignal,
 ): Promise<DataDirLock> {
   const timings: LockTimings = {
     beatMs: defaults.dataDirLockBeatMs,
@@ -66,22 +68,44 @@ export async function lockDataDir(
   const path = join(dataDir, DATA_DIR_LOCK_FILE);
   const holder: Holder = { pid: process.pid, host: hostname(), token: randomUUID() };
   const text = `${JSON.stringify(holder)}\n`;
-  while (!(await createFile(path, text))) {
-    const seen = await look(path);
-    if (!seen) {
-      // Released since: try to create it again.
+  for (;;) {
+    const isTaken = !(await createFile(path, text));
+    if (isTaken) {
+      await clearAbandoned(dataDir, timings, signal);
       continue;
     }
-    const isInUse = !(await isAbandoned(path, seen, timings));
-    if (isInUse) {
-      const current = await look(path);
-      throw new Error(inUseMessage(dataDir, current?.text ?? seen.text));
-    }
-    if (await removeAbandoned(path, seen, timings)) {
-      console.error(`[db] took over ${path}: the process that held it is gone`);
-    }
+    return keepLock(path, text, timings.beatMs, onLost);
   }
-  return keepLock(path, text, timings.beatMs, onLost);
+}
+
+/**
+ * Makes way for a new lockfile, if the holder of the present one is gone.
+ *
+ * @param dataDir - The data dir.
+ * @param timings - How long to watch the file, and how often to look.
+ * @param [signal] - Gives up waiting.
+ * @throws If a running process holds it, naming the process.
+ */
+async function clearAbandoned(
+  dataDir: string,
+  timings: LockTimings,
+  signal?: AbortSignal,
+): Promise<void> {
+  const path = join(dataDir, DATA_DIR_LOCK_FILE);
+  const seen = await look(path);
+  if (!seen) {
+    // Released since.
+    return;
+  }
+  const isInUse = !(await isAbandoned(path, seen, timings, signal));
+  if (isInUse) {
+    const current = await look(path);
+    throw new Error(inUseMessage(dataDir, current?.text ?? seen.text));
+  }
+  const isRemoved = await removeAbandoned(path, seen, timings, signal);
+  if (isRemoved) {
+    console.error(`[db] took over ${path}: the process that held it is gone`);
+  }
 }
 
 /**
@@ -139,9 +163,15 @@ function keepLock(
  * @param path - The lockfile.
  * @param seen - The file as it was found.
  * @param timings - How long to watch it, and how often to look.
+ * @param [signal] - Gives up waiting.
  * @returns False as soon as the holder shows it is running.
  */
-async function isAbandoned(path: string, seen: Sighting, timings: LockTimings): Promise<boolean> {
+async function isAbandoned(
+  path: string,
+  seen: Sighting,
+  timings: LockTimings,
+  signal?: AbortSignal,
+): Promise<boolean> {
   const holder = parseHolder(seen.text);
   const isOtherProcessHere = holder?.host === hostname() && holder.pid !== process.pid;
   if (isOtherProcessHere) {
@@ -156,7 +186,7 @@ async function isAbandoned(path: string, seen: Sighting, timings: LockTimings): 
   }
   const deadlineMs = Date.now() + timings.staleMs;
   while (Date.now() < deadlineMs) {
-    await delay(timings.pollMs);
+    await delay(timings.pollMs, undefined, { signal });
     const now = await look(path);
     const isGone = !now;
     if (isGone) {
@@ -177,21 +207,24 @@ async function isAbandoned(path: string, seen: Sighting, timings: LockTimings): 
  * @param path - The lockfile.
  * @param abandoned - The file as it was when it was found to be abandoned.
  * @param timings - How long another's removal may take, and how long to wait before trying again.
+ * @param [signal] - Gives up waiting.
  * @returns Whether it was this process that deleted it.
  */
 async function removeAbandoned(
   path: string,
   abandoned: Sighting,
   timings: LockTimings,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const guard = `${path}.takeover`;
-  if (!(await createFile(guard, ""))) {
+  const isGuardTaken = !(await createFile(guard, ""));
+  if (isGuardTaken) {
     const other = await look(guard);
     const isLeftBehind = other !== undefined && Date.now() - other.mtimeMs > timings.staleMs;
     if (isLeftBehind) {
       await rm(guard, { force: true });
     }
-    await delay(timings.pollMs);
+    await delay(timings.pollMs, undefined, { signal });
     return false;
   }
   try {

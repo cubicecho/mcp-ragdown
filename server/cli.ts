@@ -95,6 +95,11 @@ async function stdio(config: Config): Promise<void> {
  * @param config - The environment's config, with the web UI's saved settings laid over it here.
  */
 async function serve(config: Config): Promise<void> {
+  const starting = new AbortController();
+  /** What a signal does: gives the start up, and once there is a server, shuts it down. */
+  let stop = (): void => starting.abort();
+  process.on("SIGTERM", () => stop());
+  process.on("SIGINT", () => stop());
   const [
     { Ragdown },
     { assertAuthConfigured, createHttpServer },
@@ -109,10 +114,19 @@ async function serve(config: Config): Promise<void> {
     import("@cubicecho/mcp-discovery/mdns"),
   ]);
   assertAuthConfigured(config);
-  const { database, saved } = await startDatabase(config, (error) => {
+  const onLost = (error: Error) => {
     console.error(`[db] ${errorMessage(error)}`);
     process.exit(1);
-  });
+  };
+  const { database, saved } = await startDatabase(config, onLost, starting.signal).catch(
+    (error: unknown) => {
+      if (starting.signal.aborted) {
+        console.error("[ragdown] stopped before it had started");
+        process.exit(0);
+      }
+      throw error;
+    },
+  );
   /** Ends a start that failed, giving the data dir up for the next one. */
   const abandon = async (error: unknown) => {
     console.error(`[ragdown] startup failed: ${errorMessage(error)}`);
@@ -134,17 +148,6 @@ async function serve(config: Config): Promise<void> {
     const server = createHttpServer(ready, config, database, {
       onSettingsChange: () => void advertiser.sync(),
     });
-    // Listening before the model loads: /api/status answers `ready: false` rather than refusing.
-    await new Promise<void>((done, fail) => {
-      server.once("error", fail);
-      server.listen(config.http.port, done);
-    });
-    console.error(
-      `[ragdown] http on :${config.http.port}/mcp/<folder>${config.rootMcp ? " and /mcp" : ""} (docs: ${config.docsDir}, auth: ${config.http.secureLocalNet ? "off" : "bearer"})`,
-    );
-    // After listen, so a watcher that hears the announcement can already read the catalog.
-    void advertiser.sync();
-
     let isStopping = false;
     const shutdown = async () => {
       if (isStopping) {
@@ -166,8 +169,21 @@ async function serve(config: Config): Promise<void> {
       });
       process.exit(0);
     };
-    process.on("SIGTERM", () => void shutdown());
-    process.on("SIGINT", () => void shutdown());
+    stop = () => void shutdown();
+
+    // Listening before the model loads: /api/status answers `ready: false` rather than refusing.
+    await new Promise<void>((done, fail) => {
+      server.once("error", fail);
+      server.listen(config.http.port, done);
+    });
+    console.error(
+      `[ragdown] http on :${config.http.port}/mcp/<folder>${config.rootMcp ? " and /mcp" : ""} (docs: ${config.docsDir}, auth: ${config.http.secureLocalNet ? "off" : "bearer"})`,
+    );
+    if (isStopping) {
+      return;
+    }
+    // After listen, so a watcher that hears the announcement can already read the catalog.
+    void advertiser.sync();
   } catch (error) {
     await abandon(error);
   }

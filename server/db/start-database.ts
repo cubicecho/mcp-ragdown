@@ -17,20 +17,25 @@ export interface StartedDatabase {
  *
  * @param config - Read for `databaseUrl`, `dataDir` and `docsDir`.
  * @param onLost - Called if another process takes the PGlite dir over: stop writing at once.
+ * @param [signal] - Gives the start up, at the next point where nothing is half done.
  * @returns The database, ready to use, and the saved settings.
  * @throws If the database cannot be used. Nothing is left open.
  */
 export async function startDatabase(
   config: Pick<Config, "databaseUrl" | "dataDir" | "docsDir">,
   onLost: (error: Error) => void,
+  signal?: AbortSignal,
 ): Promise<StartedDatabase> {
-  const database = await openDatabase(config, onLost);
+  const database = await openDatabase(config, onLost, signal);
   try {
+    signal?.throwIfAborted();
     await database.exclusively(async () => {
       await database.migrate();
       await importSettingsFile(database.client, config.docsDir);
-    });
-    return { database, saved: (await findSavedSettings(database.client)) ?? {} };
+    }, signal);
+    const saved = (await findSavedSettings(database.client)) ?? {};
+    signal?.throwIfAborted();
+    return { database, saved };
   } catch (error) {
     await database.close();
     throw new Error(`the database could not be prepared: ${databaseReason(error)}`, {

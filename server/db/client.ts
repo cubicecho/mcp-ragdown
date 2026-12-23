@@ -25,9 +25,10 @@ export interface Database {
    *
    * @typeParam T - What the work answers with.
    * @param work - The migrations, and whatever else must happen once.
+   * @param [signal] - Gives up waiting for the other server. Work that has begun is finished.
    * @returns What `work` returned.
    */
-  exclusively<T>(work: () => Promise<T>): Promise<T>;
+  exclusively<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T>;
   /** Applies the migrations it has not had yet. */
   migrate(): Promise<void>;
   /** Closes the connections, and gives up the data dir. */
@@ -39,20 +40,22 @@ export interface Database {
  *
  * @param config - Read for `databaseUrl` and `dataDir`.
  * @param onLost - Called if another process takes the PGlite dir over: stop writing at once.
+ * @param [signal] - Gives up waiting for the database.
  * @returns The database, not yet migrated.
  * @throws If the database cannot be used, with what to do about it.
  */
 export async function openDatabase(
   config: Pick<Config, "databaseUrl" | "dataDir">,
   onLost: (error: Error) => void,
+  signal?: AbortSignal,
 ): Promise<Database> {
   // Only the driver in use is loaded.
   if (config.databaseUrl === null) {
     const { openPglite } = await import("./pglite.ts");
-    return openPglite(config.dataDir, onLost);
+    return openPglite(config.dataDir, onLost, signal);
   }
   const { openPostgres } = await import("./postgres.ts");
-  return openPostgres(config.databaseUrl);
+  return openPostgres(config.databaseUrl, { signal });
 }
 
 /**

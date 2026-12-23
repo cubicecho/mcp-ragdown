@@ -15,15 +15,17 @@ export const PGLITE_DIR = "pg";
  *
  * @param dataDir - `RAGDOWN_DATA_DIR`.
  * @param onLost - Called if another process takes the folder over.
+ * @param [signal] - Gives up waiting for another process's lockfile.
  * @returns The database, not yet migrated.
  * @throws If another process has it open, or it cannot be read.
  */
 export async function openPglite(
   dataDir: string,
   onLost: (error: Error) => void,
+  signal?: AbortSignal,
 ): Promise<Database> {
   await mkdir(dataDir, { recursive: true });
-  const lock = await lockDataDir(dataDir, onLost);
+  const lock = await lockDataDir(dataDir, onLost, {}, signal);
   const path = join(dataDir, PGLITE_DIR);
   try {
     const database = await pgliteDatabase(path);

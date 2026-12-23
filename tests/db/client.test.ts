@@ -63,6 +63,49 @@ describe("startDatabase", () => {
   });
 });
 
+describe("a start that is given up", () => {
+  it("closes the database and frees the data dir", async () => {
+    const t = await tempSetup({}, "folders");
+    closers.push(t.cleanup);
+
+    const start = startDatabase(t.config, unexpectedLoss, AbortSignal.abort());
+
+    await expect(start).rejects.toThrow(/aborted/);
+    expect(await readdir(t.config.dataDir)).not.toContain(DATA_DIR_LOCK_FILE);
+  });
+
+  it.runIf(POSTGRES_URL)("does not wait for another server's migrations", async () => {
+    const own = await temporaryPostgres(POSTGRES_URL ?? "");
+    closers.push(own.close);
+    const second = await openPostgres(own.url);
+    closers.push(second.close);
+    let finishMigrating = () => {};
+    let migrating: Promise<void> | undefined;
+    await new Promise<void>((held) => {
+      migrating = own.exclusively(() => {
+        held();
+        return new Promise<void>((done) => {
+          finishMigrating = done;
+        });
+      });
+    });
+    const giveUp = new AbortController();
+    let hasRun = false;
+
+    const waiting = second.exclusively(async () => {
+      hasRun = true;
+    }, giveUp.signal);
+    setTimeout(() => giveUp.abort(), 200);
+
+    await expect(waiting).rejects.toThrow(/cancel/);
+    finishMigrating();
+    await migrating;
+    expect(hasRun).toBe(false);
+    // The lock was not left behind for the next start.
+    await expect(second.exclusively(async () => "free")).resolves.toBe("free");
+  });
+});
+
 describe("the migrated database", () => {
   it("refuses a second row of settings", async () => {
     const database = await testDatabase();
