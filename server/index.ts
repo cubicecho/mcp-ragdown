@@ -10,12 +10,14 @@ import { createHttpServer } from "./serving/http.ts";
 import { createMcpDoor } from "./serving/mcp-door.ts";
 
 /**
- * Boots `serve`: the HTTP server, and the LAN announcement while the setting asks for one. Stops
- * on SIGTERM and SIGINT.
+ * Boots `serve`: the HTTP server, and the LAN announcement while the setting asks for one.
  *
  * @param config - The environment's config, with the web UI's saved settings laid over it here.
  * @returns Once the server listens, which is before the model has loaded.
  * @throws If neither a token nor `SECURE_LOCAL_NET` is configured.
+ *
+ * @remarks
+ * The process stops on SIGTERM and SIGINT.
  */
 export async function serve(config: Config): Promise<void> {
   assertAuthConfigured(config);

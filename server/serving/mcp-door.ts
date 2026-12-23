@@ -29,18 +29,24 @@ export interface McpDoor {
    */
   serve(req: IncomingMessage, res: ServerResponse, factory: McpServerFactory): Promise<void>;
   /**
-   * Ends in-flight MCP exchanges. Must run before the engine the tools use is closed.
+   * Ends in-flight MCP exchanges.
    *
    * @returns When they have ended.
+   *
+   * @remarks
+   * Must run before the engine the tools use is closed.
    */
   close(): Promise<void>;
 }
 
 /**
- * Builds the MCP door. Which endpoint a request is for is decided before it gets here (a missing
- * folder or a human-only one is a 404), and given to `serve` with the request.
+ * Builds the MCP door.
  *
  * @returns The door, for `createApp` to serve through and for shutdown to close.
+ *
+ * @remarks
+ * Which endpoint a request is for is decided before it gets here (a missing folder or a human-only
+ * one is a 404), and given to `serve` with the request.
  */
 export function createMcpDoor(): McpDoor {
   const endpoints = new WeakMap<object, McpServerFactory>();
@@ -73,15 +79,17 @@ const NO_ROOT = "Pick a folder: /mcp/<folder>";
 
 /**
  * Streamable HTTP MCP for one folder, or a subfolder of one, whose tools treat it as the root.
- * Stateless: mcp-host builds a server per request (2026-07-28 clients) and serves 2025-era clients
- * without sessions, since every piece of state lives in the shared `Ragdown`. Bare `/mcp` spans
- * every folder with MCP on when `root_mcp` is set, and is otherwise a 404 that says to pick a
- * folder.
  *
  * @param ready - The engine, once it has started.
  * @param config - The running config.
  * @param door - The MCP door.
  * @returns The handler of every method at `/mcp` and under it, its token check included.
+ *
+ * @remarks
+ * Stateless: mcp-host builds a server per request (2026-07-28 clients) and serves 2025-era clients
+ * without sessions, since every piece of state lives in the shared `Ragdown`. Bare `/mcp` spans
+ * every folder with MCP on when `root_mcp` is set, and is otherwise a 404 that says to pick a
+ * folder.
  */
 export function mcpEndpoints(
   ready: Promise<Ragdown>,
