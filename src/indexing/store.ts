@@ -12,6 +12,8 @@ import type { Embedder } from "./embedder.ts";
 import { holdsName, namesSomething } from "./identifiers.ts";
 
 const TABLE = "chunks";
+/** Milliseconds in a day, for a document's age. */
+const DAY_MS = 86_400_000;
 /** The meta file's permission bits: readable and writable by its owner only. */
 const META_FILE_MODE = 0o600;
 /**
@@ -19,7 +21,7 @@ const META_FILE_MODE = 0o600;
  * rebuilt rather than queried with columns it does not have. Separate from `CHUNKER_VERSION`: the
  * chunks may be unchanged and still be stored differently.
  */
-const INDEX_VERSION = 5;
+const INDEX_VERSION = 6;
 
 /** What the index remembers about a file, to decide on the next sync whether it changed. */
 export interface FileState {
@@ -46,6 +48,8 @@ export interface DocumentInfo {
   createdBy: string;
   /** The frontmatter's `session`: the conversation it was written in. Empty when not recorded. */
   session: string;
+  /** Every top-level frontmatter key and its values, lowercased (`readDocumentMeta`). */
+  fields: Record<string, string[]>;
 }
 
 /** How `Store.search` shapes its result, past what it searches for. */
@@ -66,10 +70,42 @@ export interface SearchOptions {
    * the whole index being one folder (`stdio`).
    */
   folders?: boolean;
+  /** Ranks recently changed documents up (`recencyShare`), in a query that names nothing. */
+  recency?: Recency;
+}
+
+/** How much a recently changed document ranks up, and the time its age is counted to. */
+export interface Recency {
+  /** Rank-1 RRF shares for a document changed at `nowMs`, halved every `defaults.recencyHalfLifeDays`. */
+  boost: number;
+  /** Now, in epoch milliseconds. */
+  nowMs: number;
 }
 
 /** Who a document says wrote it: an `agent` when its frontmatter has `created_by`, else the `user`. */
 export type WrittenBy = "agent" | "user";
+
+/** What a search is narrowed to. A document must pass every filter set; none set is no filter. */
+export interface SearchFilters {
+  /**
+   * Only files under any of these paths, relative to the docs root; an empty list is nowhere to
+   * search, so it finds nothing.
+   */
+  pathPrefixes?: string[];
+  /** Only documents with this tag or one nested under it (`project` takes in `project/alpha`). */
+  tag?: string;
+  /** Only documents an agent wrote, or only the ones the user did. */
+  writtenBy?: WrittenBy;
+  /** Only documents whose file changed at or after this time, in epoch milliseconds. */
+  since?: number;
+  /** Only documents whose file changed before this time, in epoch milliseconds. */
+  before?: number;
+  /**
+   * Only documents whose frontmatter gives each key this value, or a list holding it; keys and
+   * values compare case-insensitively. Keys are as `FIELD_KEY` allows. Empty is no filter.
+   */
+  frontmatter?: Record<string, string>;
+}
 
 /** A document read, chunked and embedded, ready to replace what the index holds for its path. */
 export interface FileUpdate {
@@ -90,6 +126,8 @@ export interface FileUpdate {
   /** Frontmatter `created_by` and `session` (`readDocumentMeta`); empty when omitted. */
   createdBy?: string;
   session?: string;
+  /** Every top-level frontmatter key and its values (`readDocumentMeta`); none when omitted. */
+  fields?: Record<string, string[]>;
 }
 
 /** One chunk a search returned. */
@@ -180,6 +218,11 @@ interface Row {
   /** The file's `created_by` and `session` frontmatter; the same on every row of a file. */
   created_by: string;
   session: string;
+  /**
+   * The document's frontmatter as lowercased `key=value` lines, one per value of a list, with a
+   * newline at each end (`\nstatus=draft\n`), so a field filter is a substring test. Empty for none.
+   */
+  fields: string;
   line_start: number;
   line_end: number;
   /** Written as a number array; read back as an Arrow vector. */
@@ -309,6 +352,7 @@ export class Store {
       | "description"
       | "created_by"
       | "session"
+      | "fields"
     >[] = await this.table
       .query()
       .select([
@@ -322,6 +366,7 @@ export class Store {
         "description",
         "created_by",
         "session",
+        "fields",
       ])
       .toArray();
     const docs = new Map<string, DocumentInfo>();
@@ -342,6 +387,7 @@ export class Store {
           description: row.description,
           createdBy: row.created_by,
           session: row.session,
+          fields: splitFields(row.fields),
         });
       }
     }
@@ -383,6 +429,7 @@ export class Store {
         description: u.description ?? "",
         created_by: u.createdBy ?? "",
         session: u.session ?? "",
+        fields: joinFields(u.fields ?? {}),
         line_start: chunk.lineStart,
         line_end: chunk.lineEnd,
         vector: Array.from(u.vectors[i] ?? []),
@@ -494,7 +541,8 @@ export class Store {
    * names something (`identifiers.ts`) is fused by score and weighted to BM25 instead: by rank, a
    * chunk both sides half-agree on beats the one chunk that holds the name. Under rank fusion, a
    * chunk of a document the query calls by one of its aliases gets one more rank-1 share: the
-   * embedder has never seen an alias, and BM25 sees it on the document's first chunk only. A
+   * embedder has never seen an alias, and BM25 sees it on the document's first chunk only; with
+   * `options.recency`, every chunk gets a share that shrinks with its document's age. A
    * document another document's frontmatter supersedes is left out, though `readDocument` still
    * opens it.
    *
@@ -502,22 +550,16 @@ export class Store {
    * closest sections in right after it, under the same filters, each with its own similarity: a
    * note that says "see [[Restore procedure]]" brings the procedure with it.
    *
-   * @param pathPrefixes - limits both retrievers to files under any of these relative paths; an
-   *   empty list is nowhere to search, so it finds nothing.
-   * @param tag - limits both to documents with this tag or one nested under it (`project` takes in
-   *   `project/alpha`).
-   * @param writtenBy - limits both to documents an agent wrote, or to the ones the user did.
+   * @param filters - limit both retrievers, and the linked sections, to the documents they pass.
    */
   async search(
     query: string,
     limit: number,
-    pathPrefixes?: string[],
-    tag?: string,
-    writtenBy?: WrittenBy,
+    filters: SearchFilters = {},
     options: SearchOptions = {},
   ): Promise<Hit[]> {
-    const { perDocument = 0, followLinks = 0, folders = false } = options;
-    if (pathPrefixes?.length === 0) {
+    const { perDocument = 0, followLinks = 0, folders = false, recency } = options;
+    if (filters.pathPrefixes?.length === 0) {
       return [];
     }
     const [queryVector] = await this.embedder.embed([query], "query");
@@ -528,25 +570,7 @@ export class Store {
     // A replaced fact that still reads as confident prose is worse than no hit at all. Filtered
     // here rather than after fusion, so a replaced document cannot take up the pool a current one
     // would have filled.
-    const superseded = await this.supersededPaths();
-    const wantedTag = tag?.trim().replace(/^#+/, "").replace(/\/+$/, "").toLowerCase();
-    const clauses = [
-      ...(pathPrefixes
-        ? [
-            `(${pathPrefixes.map((prefix) => `starts_with(path, ${sqlString(prefix)})`).join(" OR ")})`,
-          ]
-        : []),
-      ...(wantedTag
-        ? [
-            `(strpos(tags, ${sqlString(` ${wantedTag} `)}) > 0 OR strpos(tags, ${sqlString(` ${wantedTag}/`)}) > 0)`,
-          ]
-        : []),
-      ...(writtenBy ? [`created_by ${writtenBy === "agent" ? "<>" : "="} ''`] : []),
-      ...(superseded.size > 0
-        ? [`path NOT IN (${[...superseded].map(sqlString).join(", ")})`]
-        : []),
-    ];
-    const where = clauses.length > 0 ? clauses.join(" AND ") : undefined;
+    const where = filterClause(filters, await this.supersededPaths());
 
     // The dense side asks for `_distance` and leaves the vector column behind: for a cosine search
     // the distance is 1 - similarity, so a vector per row would be copied out only to recompute a
@@ -621,6 +645,9 @@ export class Store {
       for (const entry of fused.values()) {
         if (callsByAlias(query, splitAliases(entry.row.aliases))) {
           entry.score += defaults.aliasBoost / (defaults.rrfK + 1);
+        }
+        if (recency) {
+          entry.score += recencyShare(entry.row.mtime_ms, recency);
         }
       }
     }
@@ -705,6 +732,91 @@ export class Store {
     }
     return out;
   }
+}
+
+/**
+ * The SQL `where` both retrievers share: `filters`, and no chunk of a `superseded` path. Undefined
+ * when nothing is left out.
+ */
+export function filterClause(filters: SearchFilters, superseded: Set<string>): string | undefined {
+  const tag = normalizeTag(filters.tag);
+  const clauses = [
+    ...(filters.pathPrefixes
+      ? [
+          `(${filters.pathPrefixes.map((prefix) => `starts_with(path, ${sqlString(prefix)})`).join(" OR ")})`,
+        ]
+      : []),
+    ...(tag
+      ? [
+          `(strpos(tags, ${sqlString(` ${tag} `)}) > 0 OR strpos(tags, ${sqlString(` ${tag}/`)}) > 0)`,
+        ]
+      : []),
+    ...(filters.writtenBy ? [`created_by ${filters.writtenBy === "agent" ? "<>" : "="} ''`] : []),
+    ...(filters.since !== undefined ? [`mtime_ms >= ${filters.since}`] : []),
+    ...(filters.before !== undefined ? [`mtime_ms < ${filters.before}`] : []),
+    ...wantedFields(filters.frontmatter).map(([key, value]) =>
+      ONE_LINE.test(value) ? `strpos(fields, ${sqlString(`\n${key}=${value}\n`)}) > 0` : "false",
+    ),
+    ...(superseded.size > 0 ? [`path NOT IN (${[...superseded].map(sqlString).join(", ")})`] : []),
+  ];
+  return clauses.length > 0 ? clauses.join(" AND ") : undefined;
+}
+
+/** Whether a listed document passes `filters`, as `filterClause` decides it for a search. */
+export function matchesFilters(doc: DocumentInfo, filters: SearchFilters): boolean {
+  const { pathPrefixes, writtenBy, since, before } = filters;
+  const tag = normalizeTag(filters.tag);
+  return (
+    (!pathPrefixes || pathPrefixes.some((prefix) => doc.path.startsWith(prefix))) &&
+    (!tag || doc.tags.some((t) => t === tag || t.startsWith(`${tag}/`))) &&
+    (!writtenBy || (writtenBy === "agent") === (doc.createdBy !== "")) &&
+    (since === undefined || doc.mtimeMs >= since) &&
+    (before === undefined || doc.mtimeMs < before) &&
+    wantedFields(filters.frontmatter).every(
+      ([key, value]) => Object.hasOwn(doc.fields, key) && !!doc.fields[key]?.includes(value),
+    )
+  );
+}
+
+/** A stored field value: one line, so a wanted value with a line break matches nothing. */
+const ONE_LINE = /^[^\r\n]*$/;
+
+/** A frontmatter filter's key and value pairs as the index stores fields: trimmed, lowercased. */
+function wantedFields(frontmatter: Record<string, string> = {}): [string, string][] {
+  return Object.entries(frontmatter).map(([key, value]) => [
+    key.trim().toLowerCase(),
+    value.trim().toLowerCase(),
+  ]);
+}
+
+/** Frontmatter fields as the `fields` column stores them. */
+function joinFields(fields: Record<string, string[]>): string {
+  const lines = Object.entries(fields).flatMap(([key, values]) =>
+    values.map((value) => `${key}=${value}`),
+  );
+  return lines.length > 0 ? `\n${lines.join("\n")}\n` : "";
+}
+
+/** The `fields` column as the fields it was written from. */
+function splitFields(column: string): Record<string, string[]> {
+  const fields: Record<string, string[]> = Object.create(null);
+  for (const line of column.split("\n").filter(Boolean)) {
+    const at = line.indexOf("=");
+    const key = line.slice(0, at);
+    fields[key] = [...(fields[key] ?? []), line.slice(at + 1)];
+  }
+  return fields;
+}
+
+/** A tag filter as the index stores tags: no leading `#`, no trailing `/`, lowercase. */
+export function normalizeTag(tag: string | undefined): string | undefined {
+  return tag?.trim().replace(/^#+/, "").replace(/\/+$/, "").toLowerCase();
+}
+
+/** The RRF score a section of a document changed at `mtimeMs` gains from `recency`. */
+export function recencyShare(mtimeMs: number, recency: Recency): number {
+  const ageDays = Math.max(0, recency.nowMs - mtimeMs) / DAY_MS;
+  return (recency.boost * 0.5 ** (ageDays / defaults.recencyHalfLifeDays)) / (defaults.rrfK + 1);
 }
 
 /** A chunk in the fused ranking. */
@@ -831,6 +943,7 @@ function schema(dim: number): Schema {
     new Field("description", new Utf8(), false),
     new Field("created_by", new Utf8(), false),
     new Field("session", new Utf8(), false),
+    new Field("fields", new Utf8(), false),
     new Field("line_start", new Int32(), false),
     new Field("line_end", new Int32(), false),
     new Field("vector", new FixedSizeList(dim, new Field("item", new Float32(), true)), false),

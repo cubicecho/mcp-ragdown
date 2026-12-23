@@ -146,6 +146,7 @@ describe("readDocumentMeta", () => {
     expect(readDocumentMeta(source)).toEqual({
       tags: ["heading-tag", "infra/db", "maintenance", "nested/child", "ops"],
       aliases: ["Elephant", "The DB"],
+      fields: { tags: ["ops", "#infra/db"], aliases: ["elephant", "the db"] },
     });
   });
 
@@ -154,6 +155,7 @@ describe("readDocumentMeta", () => {
     expect(readDocumentMeta(source)).toEqual({
       tags: ["one", "three", "two"],
       aliases: ["Big, Old Name"],
+      fields: { tags: ["one, two three"], aliases: ["big, old name"] },
     });
   });
 
@@ -170,6 +172,7 @@ describe("readDocumentMeta", () => {
       aliases: [],
       createdBy: "ragdown_remember",
       session: "min-agent:7",
+      fields: { created_by: ["ragdown_remember"], session: ["min-agent:7"] },
     });
     expect(readDocumentMeta("---\ncreated_by:\nsession: ''\n---\nx")).toEqual({
       tags: [],
@@ -182,6 +185,7 @@ describe("readDocumentMeta", () => {
       tags: [],
       aliases: [],
       description: "How backups are restored",
+      fields: { description: ["how backups are restored"] },
     });
     const block = [
       "---",
@@ -195,10 +199,44 @@ describe("readDocumentMeta", () => {
       tags: ["ops"],
       aliases: [],
       description: "How backups are restored.",
+      fields: { description: ["how backups are restored."], tags: ["ops"] },
     });
     expect(readDocumentMeta("---\ndescription: |\ntags: ops\n---\nx")).toEqual({
       tags: ["ops"],
       aliases: [],
+      fields: { tags: ["ops"] },
+    });
+  });
+
+  it("reads every top-level frontmatter key, lowercased, for filtering", () => {
+    const source = [
+      "---",
+      "Status: Draft",
+      'project: [Alpha, "Beta"]',
+      "owners:",
+      "  - Ann",
+      "  - 'bob'",
+      "summary: >",
+      "  One",
+      "  two",
+      "nested:",
+      "  inner: 1",
+      "empty:",
+      "two words: no",
+      "url: https://example.com/a",
+      "constructor: Builder",
+      "__proto__: hidden",
+      "---",
+      "status: not frontmatter",
+    ].join("\n");
+    expect(readDocumentMeta(source).fields).toEqual({
+      status: ["draft"],
+      project: ["alpha", "beta"],
+      owners: ["ann", "bob"],
+      summary: ["one two"],
+      url: ["https://example.com/a"],
+      constructor: ["builder"],
+      ["__proto__"]: ["hidden"],
     });
   });
 

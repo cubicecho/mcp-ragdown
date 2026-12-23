@@ -49,6 +49,7 @@ resumes by re-running the same command.
 | `fusion.ts` | embedder | How dense and BM25 are combined and how BM25 tokenizes: the shipped RRF against score fusions (min-max RSF, DBSF), routing identifier-looking queries to BM25, and FTS tokenizer variants, over the questions and over identifier probes. Ranks are what `ragdown_recall` returns; a second column runs each fused top 8 through the hook's own gates. |
 | `diversity.ts` | embedder | Whether results should spread over more documents: `RAGDOWN_MAX_PER_DOCUMENT` at 1, 2 and 3 against maximal marginal relevance at λ 0.9, 0.7 and 0.5, over the questions with one right section and the count questions that span documents, with the hook's own gates run on each top 8. |
 | `links.ts` | embedder | Whether the wikilink graph helps ranking (#51): the corpus with wikilinks written (service to upstream and team, incident to the procedure it was recovered with) and two question types only a link answers, against boosting hits linked to other hits and expanding hits into their linked documents' best sections, with the hook's own gates run on each top 8. A last row runs `store.search` with `followLinks: 1`. |
+| `recency.ts` | embedder | Whether recently changed documents should rank up (#54): the corpus with an older copy of every other document under `archive/` (its numbers changed, no `supersedes`), against `RAGDOWN_RECENCY_BOOST` strengths and half-lives. How often the current gold section comes before the stale one in the top 5, and what each costs recall\@1 and \@5 on the corpus alone with random ages. `BENCH_SEED` draws a held-out corpus. |
 | `fields.ts` | embedder | Whether a document's own names should count for more than its body: each document given a made-up codename as an alias, the questions asked by title and by alias, against aliases on every chunk, a third BM25 list over title, heading and aliases, and the shipped boost for the chunks of a document the query calls by an alias. Misses are split into wrong document and wrong section, and a hook column tries two rules for an aliased document. |
 | `context-latency.ts` | embedder | How long a hook waits for `ragdown_context`: the median and p95 of the whole HTTP request against real `serve` processes with the bearer token on, with the query log off and on. Runs `hash` (the server's own overhead) and `granite-small` (what a user of the default model sees); a local embedder's name as an argument runs that one instead. |
 
@@ -360,6 +361,27 @@ gate gave it 20–33% on both link questions for about a point on the others; th
 real corpus to decide (the query log records the gate). So `RAGDOWN_FOLLOW_LINKS` ships off by
 default, for `ragdown_recall`, and the hook is unchanged.
 
+`recency.ts` found that a small recency boost breaks the tie between a note and its stale copy, and
+that anything bigger than a tie-breaker costs first place. granite-small, top 5, three corpora
+(default, `BENCH_SEED` 7654321 and 1111); `current` is how often the current gold section came
+before the stale copy's, `r@1` and `r@5` the right section's recall on the corpus alone:
+
+```
+strength  half-life   current   r@1         r@5
+0         -           38–43     90.0–91.4   100
+0.05      30          68–72     91.0–91.4   100
+0.05      180         75–79     90.5–91.4   100       shipped value, off by default
+0.1       30          80–84     89.5–91.0   99.5–100
+0.1       180         85–90     87.1–91.4   99.5–100
+0.25      180         87–91     72.4–77.6   99–100
+```
+
+The stale copy wins 56–60% unboosted because the two differ only in their numbers, so the fused
+ranking is close to a coin toss; the 10–13% the boost never moves are questions routed to score
+fusion, which is not boosted. 0.1 at 180 days passed on the default corpus and cost a held-out one
+2.9 points of first place, so the value that ships is 0.05, picked with all three in view. The
+corpus is easy on this: a real stale note has other words in it as well as other numbers. So
+`RAGDOWN_RECENCY_BOOST` ships off.
 `context-latency.ts` is the baseline for changes to the server: 6.11.3 (`90aa4bd`), on plain
 `node:http`, before the move to Express, a database and API keys. Measured with an Intel Core
 i5-10500T (12 threads, 14 GB), Linux 7.0, Node 26.15.0, the temp dir on ext4; client and server share

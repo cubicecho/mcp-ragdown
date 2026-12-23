@@ -103,6 +103,16 @@ export const defaults = Object.freeze({
   followLinks: 0,
   /** How many sections of each document a followed link brings in. */
   linkedSections: 2,
+  /**
+   * `RAGDOWN_RECENCY_BOOST`: off. Rank-1 RRF shares a just-changed document's sections gain, halved
+   * every `recencyHalfLifeDays`. On three synthetic corpora with an older copy of half the documents
+   * and no `supersedes`, 0.05 put the current section ahead of the stale one for 75–79% of
+   * questions against 38–43%, with recall@1 and @5 unchanged; 0.1 cost one corpus 3 points of
+   * recall@1, and 0.25 cost 8–18 (`scripts/bench/recency.ts`).
+   */
+  recencyBoost: 0,
+  /** How many days of age halve `RAGDOWN_RECENCY_BOOST`. 30 gained no more than 180 at any strength. */
+  recencyHalfLifeDays: 180,
   /** `RAGDOWN_QUERY_LOG`: off, since what it records are the user's prompts. */
   queryLog: false,
   /** `RAGDOWN_LAN_ADVERTISE`: off, since announcing the server to the network is the user's call. */
