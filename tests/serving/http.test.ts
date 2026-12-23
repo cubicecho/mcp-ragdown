@@ -10,26 +10,30 @@ import {
 } from "@cubicecho/mcp-discovery";
 import { type CallToolResult, MODERN_PROTOCOL_VERSION } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../../server/core/config.ts";
 import { defaults } from "../../server/core/defaults.ts";
-import {
-  applySettings,
-  readServerSettings,
-  SERVER_SETTINGS_FILE,
-} from "../../server/core/server-settings.ts";
+import { applySettings } from "../../server/core/server-settings.ts";
+import { findSavedSettings } from "../../server/db/settings-store.ts";
 import type { AppDeps } from "../../server/serving/app.ts";
 import { assertAuthConfigured } from "../../server/serving/bearer-auth.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
-import { eventually, tempSetup } from "../helpers.ts";
+import { eventually, type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
 import { serveApp } from "../serve-app.ts";
+
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+});
+afterAll(() => database.close());
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
+  await database.empty();
 });
 
 /** A server in folders mode over one folder, `ops`, with MCP on. */
@@ -45,7 +49,8 @@ async function serve(env: Record<string, string>, options: Partial<AppDeps> = {}
   await mkdir(join(webDir, "assets"), { recursive: true });
   await writeFile(join(webDir, "index.html"), "<!doctype html><title>ragdown</title>");
   await writeFile(join(webDir, "assets", "app-1.js"), "console.log(1)");
-  const app = await serveApp({ ready: Promise.resolve(rag), config: t.config, webDir, ...options });
+  const ready = Promise.resolve(rag);
+  const app = await serveApp({ ready, config: t.config, database, webDir, ...options });
   closers.push(app.close);
   return { ...t, rag, url: app.url };
 }
@@ -106,6 +111,21 @@ describe("HTTP server", () => {
     expect((await fetch(`${t.url}/api/status`)).headers.get("keep-alive")).toBe("timeout=75");
     const longer = await serve({ SECURE_LOCAL_NET: "true", HTTP_KEEP_ALIVE_TIMEOUT_MS: "120000" });
     expect((await fetch(`${longer.url}/api/status`)).headers.get("keep-alive")).toBe("timeout=120");
+  });
+
+  it("answers /healthz without a token: 200 while the database does, and 503 when it does not", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+
+    const healthy = await fetch(`${t.url}/healthz`);
+    expect(healthy.status).toBe(200);
+    expect(await healthy.json()).toEqual({ ok: true, version: pkg.version });
+
+    const ping = vi.spyOn(database, "ping").mockRejectedValue(new Error("db.internal is down"));
+    closers.push(async () => ping.mockRestore());
+    const down = await fetch(`${t.url}/healthz`);
+    expect(down.status).toBe(503);
+    // Anyone may ask, so the reason stays in the log.
+    expect(await down.json()).toEqual({ ok: false, version: pkg.version });
   });
 
   it("serves status openly and guards /mcp with the token", async () => {
@@ -581,7 +601,6 @@ describe("HTTP server", () => {
 
   it("saves server settings, applies them at once, and gives one back to its variable", async () => {
     const t = await serve({ RAGDOWN_TOKEN: "s3cret", RAGDOWN_WATCH: "true" });
-    const file = join(t.docsDir, SERVER_SETTINGS_FILE);
     const patch = (body: unknown, token = "s3cret") =>
       fetch(`${t.url}/api/settings`, {
         method: "PATCH",
@@ -605,7 +624,7 @@ describe("HTTP server", () => {
       expect((await patch(bad)).status).toBe(400);
     }
     expect((await fetch(`${t.url}/api/settings`, { headers: auth("s3cret") })).status).toBe(405);
-    await expect(readFile(file, "utf8")).rejects.toThrow();
+    expect(await findSavedSettings(database.client)).toBeUndefined();
 
     const saved = await patch({
       watch: false,
@@ -633,7 +652,7 @@ describe("HTTP server", () => {
         hook: { top_k: 4, min_score: 0.2 },
       },
     });
-    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+    expect(await findSavedSettings(database.client)).toEqual({
       watch: false,
       text_limit: 500,
       max_per_document: 2,
@@ -651,23 +670,41 @@ describe("HTTP server", () => {
       hook: { top_k: 4, min_score: 0.5, max_chars: 100 },
       saved: { text_limit: 500, hook: { min_score: 0.5, max_chars: 100 } },
     });
-    // A start reads the file back over the same environment.
+    // A start reads the row back over the same environment.
     const restarted = loadConfig(
       { RAGDOWN_DOCS_DIR: t.docsDir, RAGDOWN_EMBEDDER: "hash", RAGDOWN_HOOK_MIN_SCORE: "0.2" },
       "folders",
     );
-    applySettings(restarted, await readServerSettings(t.docsDir));
+    applySettings(restarted, (await findSavedSettings(database.client)) ?? {});
     expect(restarted).toMatchObject({ textLimit: 500, hook: { minScore: 0.5, maxChars: 100 } });
 
-    // Nothing left to save: the file goes rather than staying behind as `{}`.
+    // Nothing left to save: the row stays, so a settings file from before is not imported again.
     await patch({ text_limit: null, hook: { min_score: null, max_chars: null } });
-    await expect(readFile(file, "utf8")).rejects.toThrow();
+    expect(await findSavedSettings(database.client)).toEqual({});
     expect(await settings()).toMatchObject({ text_limit: 2000, saved: {} });
-    // The settings file is not a document and not a loose file.
+    // Saving puts nothing in the docs dir.
     const folders = (await (
       await fetch(`${t.url}/api/folders`, { headers: auth("s3cret") })
     ).json()) as { loose_files: string[] };
     expect(folders.loose_files).toEqual([]);
+  });
+
+  it("changes nothing when the database does not take the settings", async () => {
+    const t = await serve({ SECURE_LOCAL_NET: "true" });
+    const insert = vi.spyOn(database.client, "insert").mockImplementation(() => {
+      throw new Error("db.internal is down");
+    });
+    closers.push(async () => insert.mockRestore());
+
+    const refused = await fetch(`${t.url}/api/settings`, {
+      method: "PATCH",
+      body: JSON.stringify({ text_limit: 500 }),
+    });
+
+    expect(refused.status).toBe(500);
+    expect(await refused.text()).not.toContain("db.internal");
+    expect(t.config.textLimit).toBe(2000);
+    expect(t.config.saved).toEqual({});
   });
 
   it("changes the embedder in place and rebuilds the index with it", async () => {
@@ -955,19 +992,10 @@ describe("HTTP server", () => {
 });
 
 describe("GET /healthz", () => {
-  it("answers without the token", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret" });
-
-    const answer = await fetch(`${t.url}/healthz`);
-
-    expect(answer.status).toBe(200);
-    expect(await answer.json()).toEqual({ ok: true, version: pkg.version });
-  });
-
   it("answers while the model is still loading", async () => {
     const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
     closers.push(t.cleanup);
-    const app = await serveApp({ ready: new Promise(() => undefined), config: t.config });
+    const app = await serveApp({ ready: new Promise(() => undefined), config: t.config, database });
     closers.push(app.close);
 
     const answer = await fetch(`${app.url}/healthz`);
@@ -1225,7 +1253,7 @@ describe("key-less server/discover", () => {
     const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
     closers.push(t.cleanup);
     await t.write("ops/.ragdown.json", JSON.stringify({ mcp: true }));
-    const app = await serveApp({ ready: new Promise(() => undefined), config: t.config });
+    const app = await serveApp({ ready: new Promise(() => undefined), config: t.config, database });
     closers.push(app.close);
     const answer = await post(`${app.url}/mcp/ops`, DISCOVER);
     expect(answer.status).toBe(200);
@@ -1329,9 +1357,7 @@ describe("discovery documents", () => {
     });
     expect(t.config.lanAdvertise).toBe(true);
     expect(changes).toBe(1);
-    expect(JSON.parse(await readFile(join(t.docsDir, SERVER_SETTINGS_FILE), "utf8"))).toEqual({
-      lan_advertise: true,
-    });
+    expect(await findSavedSettings(database.client)).toEqual({ lan_advertise: true });
 
     await patch({ lan_advertise: null });
     expect(t.config.lanAdvertise).toBe(false);

@@ -136,6 +136,30 @@ export const defaults = Object.freeze({
   /** The floor for an embedder nobody measured: the default model's, which is a guess. */
   unmeasuredMinScore: 0.8,
 
+  /** How often the holder of the PGlite dir touches its lockfile. */
+  dataDirLockBeatMs: 3000,
+  /**
+   * How long a lockfile must go untouched before its holder counts as gone: five missed beats. A
+   * container killed and started again waits this long, since its new process has the old pid.
+   */
+  dataDirLockStaleMs: 15_000,
+  /** How often a process waiting on another's lockfile looks at it. */
+  dataDirLockPollMs: 500,
+
+  /** How long a start waits for Postgres, which may be starting too. */
+  databaseWaitMs: 60_000,
+  /** The wait after the first failed attempt; each later one doubles it, up to the next number. */
+  databaseRetryMs: 250,
+  databaseRetryMaxMs: 5000,
+  /** How long one connection to Postgres may take to open. */
+  databaseConnectSeconds: 10,
+  /** How long one query may take, a wait for another server's migrations included. */
+  databaseQuerySeconds: 60,
+  /** How long a shutdown lets queries finish. Docker kills the container after 10 s. */
+  databaseCloseSeconds: 5,
+  /** How long `/healthz` waits for the database. Under the image's own 5 s health check limit. */
+  databasePingTimeoutMs: 2000,
+
   /** `PORT`. */
   port: 3000,
   /**

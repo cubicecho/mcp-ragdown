@@ -9,6 +9,7 @@ import express, {
 import type { Config } from "../core/config.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { type Database, databaseReason } from "../db/client.ts";
 import { handleDocuments } from "./api-documents.ts";
 import { handleFolders } from "./api-folders.ts";
 import { handleQueryLog } from "./api-query-log.ts";
@@ -27,6 +28,8 @@ export interface AppDeps {
   ready: Promise<Ragdown>;
   /** The running config; a settings change updates it in place. */
   config: Config;
+  /** The server's own database. */
+  database: Database;
   /**
    * The MCP door. Pass one to close it on shutdown.
    *
@@ -78,6 +81,7 @@ const DOCUMENT_PATHS = [
 export function createApp({
   ready,
   config,
+  database,
   mcp = createMcpDoor(),
   webDir = WEB_DIR,
   onSettingsChange = () => undefined,
@@ -92,8 +96,7 @@ export function createApp({
   app.use(discoveryMiddleware(() => discoveryEndpoints(config)));
   app.use(resolveDotSegments);
 
-  // Says that the process answers, and nothing about the engine, so it never waits for the model.
-  app.get("/healthz", (_req, res) => json(res, 200, { ok: true, version: VERSION }));
+  app.get("/healthz", healthCheck(database));
 
   // Express answers a HEAD with the GET route unless one is mounted before it.
   app.head("/api/status", notFound);
@@ -119,7 +122,7 @@ export function createApp({
   app.all(["/api/folders", FOLDER_PATHS, "/api/loose"], api(handleFolders));
   app.all(
     "/api/settings",
-    api((request) => handleSettings(request, onSettingsChange)),
+    api((request) => handleSettings(request, database, onSettingsChange)),
   );
   app.all("/api/query-log", api(handleQueryLog));
   app.all(DOCUMENT_PATHS, api(handleDocuments));
@@ -138,6 +141,28 @@ const resolveDotSegments: RequestHandler = (req, _res, next) => {
   req.url = `${pathname}${search}`;
   next();
 };
+
+/**
+ * `GET /healthz`: 200 while the database answers, 503 while it does not.
+ *
+ * @param database - The server's own database.
+ * @returns The handler.
+ *
+ * @remarks
+ * The route is public, so why the database does not answer is only logged. It says nothing about
+ * the engine, so it never waits for the model.
+ */
+function healthCheck(database: Database): RequestHandler {
+  return async (_req, res) => {
+    try {
+      await database.ping();
+      json(res, 200, { ok: true, version: VERSION });
+    } catch (error) {
+      console.error(`[db] health check failed: ${databaseReason(error)}`);
+      json(res, 503, { ok: false, version: VERSION });
+    }
+  };
+}
 
 /** Answers what no route does. */
 const notFound: RequestHandler = (_req, res) => {

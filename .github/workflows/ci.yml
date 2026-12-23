@@ -45,11 +45,56 @@ jobs:
         if: always() && github.event_name == 'pull_request'
         uses: davelosert/vitest-coverage-report-action@v2
 
+  # What the tests on PGlite cannot say: that the migrations apply to a real
+  # Postgres, that they match the schema, and that the database code runs on it.
+  postgres:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        # The oldest major version the server accepts.
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Migrations apply
+        run: npm run db:migrate
+
+      # drizzle-kit writes nothing when the two agree.
+      - name: Migrations match the schema
+        run: |
+          npm run db:generate
+          if [ -n "$(git status --porcelain drizzle)" ]; then
+            git status --porcelain drizzle
+            echo '::error::server/db/schema.ts changed without a migration: run npm run db:generate and commit drizzle/'
+            exit 1
+          fi
+
+      - name: Database tests
+        run: npx vitest run tests/db tests/serving/http.test.ts
+
   # The image is only pushed from main, so without this a broken Dockerfile
   # would first be noticed by a release. Builds, does not push. Once per
   # architecture the release publishes, each on a runner of that architecture:
   # the image holds native binaries, so one booting says nothing of the other.
-  docker:
+  boot:
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +103,7 @@ jobs:
             runner: ubuntu-latest
           - arch: arm64
             runner: ubuntu-24.04-arm
-    name: docker (${{ matrix.arch }})
+    name: boot (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -74,7 +119,7 @@ jobs:
 
       # Boots on a one-file folder and waits for `ready: true`, which checks that
       # the baked-in model loads offline, that LanceDB's native binary runs, and
-      # that the unprivileged `node` user can write the index to /data.
+      # that the unprivileged `node` user can write the index and the database to /data.
       - name: The container boots, indexes and answers
         run: |
           mkdir -p ci-docs/work   # serve indexes folders, not files loose in the docs dir
@@ -88,6 +133,7 @@ jobs:
             if curl -fsS localhost:3000/api/status | grep -q '"chunks":1'; then
               echo 'server indexed and answered'
               curl -fsS localhost:3000/api/status
+              curl -fsS localhost:3000/healthz
               exit 0
             fi
             sleep 1

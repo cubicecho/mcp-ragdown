@@ -2,9 +2,9 @@
 // endpoint lists and the README's hook JSON, and the OpenCode plugin driven against a real `serve`.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Ragdown } from "../server/serving/engine.ts";
-import { tempSetup } from "./helpers.ts";
+import { type TestDatabase, tempSetup, testDatabase } from "./helpers.ts";
 import { serveApp } from "./serve-app.ts";
 
 const repo = join(import.meta.dirname, "..");
@@ -17,12 +17,19 @@ type HookEntry = {
 };
 type Hooks = { hooks: Record<string, HookEntry[]> };
 
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+});
+afterAll(() => database.close());
+
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
+  await database.empty();
 });
 
 /** `serve` over one folder, `ops`, with MCP on and a document about restoring backups. */
@@ -34,7 +41,7 @@ async function serve(env: Record<string, string> = {}) {
   const rag = await Ragdown.start(t.config);
   closers.push(() => rag.close());
   await rag.sync(false);
-  const app = await serveApp({ ready: Promise.resolve(rag), config: t.config });
+  const app = await serveApp({ ready: Promise.resolve(rag), config: t.config, database });
   closers.push(app.close);
   return `${app.url}/mcp/ops`;
 }

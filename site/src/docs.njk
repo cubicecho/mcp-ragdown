@@ -198,7 +198,7 @@ created_by: ragdown_remember
             <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
             <tbody>
               <tr><td><code>RAGDOWN_DOCS_DIR</code></td><td>—</td><td>For <code>serve</code>, the directory holding the folders; for <code>stdio</code>, the one folder. Walked recursively. Indexes <code>.md</code>, <code>.markdown</code> and <code>.mdx</code>; skips dot-folders and <code>node_modules</code>, and does not follow symlinks.</td></tr>
-              <tr><td><code>RAGDOWN_DATA_DIR</code></td><td><code>~/.cache/ragdown/&lt;hash&gt;</code></td><td>The index. Deleting it only costs a rebuild. <code>serve</code> and <code>stdio</code> on the same directory keep separate ones.</td></tr>
+              <tr><td><code>RAGDOWN_DATA_DIR</code></td><td><code>~/.cache/ragdown/&lt;hash&gt;</code></td><td>The index, and under <code>serve</code> the database (<code>pg/</code>) that holds the settings saved in the web UI. Keep it on a volume and back it up. <code>serve</code> and <code>stdio</code> on the same docs directory keep separate ones.</td></tr>
               <tr><td><code>RAGDOWN_MODELS</code></td><td><code>~/.cache/ragdown/models</code></td><td>Model cache, shared by every folder.</td></tr>
               <tr><td><code>RAGDOWN_EMBEDDER</code></td><td><code>granite-small</code></td><td><code>granite-small</code>, <code>bge-small</code>, <code>embeddinggemma</code>, <code>openai:&lt;model&gt;</code>, or <code>hash</code> (tests only). See <a href="#embedders">below</a>.</td></tr>
               <tr><td><code>RAGDOWN_EMBEDDING_URL</code> / <code>_API_KEY</code></td><td>OpenAI</td><td>For <code>openai:&lt;model&gt;</code>: any OpenAI-compatible <code>/embeddings</code> endpoint, such as Ollama or llama.cpp.</td></tr>
@@ -212,6 +212,7 @@ created_by: ragdown_remember
               <tr><td><code>RAGDOWN_HOOK_MIN_SCORE</code></td><td><code>0.8</code></td><td><code>ragdown_context</code>: lowest cosine similarity returned. Calibrated for the default embedder.</td></tr>
               <tr><td><code>RAGDOWN_HOOK_MIN_RATIO</code></td><td><code>0.95</code></td><td><code>ragdown_context</code>: lowest share of the best hit's similarity a hit may have; <code>0</code> disables it.</td></tr>
               <tr><td><code>RAGDOWN_HOOK_MAX_CHARS</code></td><td><code>6000</code></td><td><code>ragdown_context</code>: most characters per prompt.</td></tr>
+              <tr><td><code>DATABASE_URL</code></td><td>—</td><td><code>serve</code> only. A <code>postgres://</code> URL, Postgres 18 or later, to keep the saved settings in instead of the data directory. Each server needs a database of its own. A second <code>serve</code> on one data directory needs this set on both.</td></tr>
               <tr><td><code>PORT</code></td><td><code>3000</code></td><td><code>serve</code> only. The HTTP port.</td></tr>
               <tr><td><code>RAGDOWN_TOKEN</code></td><td>—</td><td><code>serve</code> only. The bearer token <code>/mcp</code>, <code>/mcp/&lt;folder&gt;</code> and the web UI's <code>/api</code> routes require. A 2026-07-28 <code>server/discover</code> at <code>/mcp</code> or <code>/mcp/&lt;folder&gt;</code> is answered without it.</td></tr>
               <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>serve</code> only. Skip the token on a trusted network. <code>serve</code> refuses to start with neither.</td></tr>
@@ -227,8 +228,8 @@ created_by: ragdown_remember
           <table>
             <thead><tr><th>Route</th><th>Auth</th><th>Purpose</th></tr></thead>
             <tbody>
-              <tr><td><code>GET /healthz</code></td><td>none</td><td>Liveness: <code>{ ok, version }</code> as soon as the process listens, whether or not the model has loaded.</td></tr>
-              <tr><td><code>GET /api/status</code></td><td>none</td><td>Index stats; <code>ready: false</code> while the model loads. <code>settings</code> holds the non-secret tuning values for the Settings page.</td></tr>
+              <tr><td><code>GET /healthz</code></td><td>none</td><td><code>{ ok, version }</code>: 200 while the database answers, 503 while it does not.</td></tr>
+              <tr><td><code>GET /api/status</code></td><td>none</td><td>Liveness and index stats; <code>ready: false</code> while the model loads. <code>settings</code> holds the non-secret tuning values for the Settings page.</td></tr>
               <tr><td><code>/mcp/&lt;folder&gt;[/&lt;sub...&gt;]</code></td><td>bearer</td><td>Streamable HTTP MCP, stateless, for a folder with MCP on. 404 otherwise. A 2026-07-28 <code>server/discover</code> at <code>/mcp/&lt;folder&gt;</code> needs no token. See <a href="#folders">Folders</a>.</td></tr>
               <tr><td><code>/mcp</code></td><td>bearer</td><td>The same over every folder with MCP on, while <code>RAGDOWN_ROOT_MCP</code> is on, and a 404 that says to pick a folder otherwise. A <code>server/discover</code> needs no token while it is served.</td></tr>
               <tr><td><code>GET /.well-known/ai-catalog.json</code></td><td>none</td><td>The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card.</td></tr>
@@ -328,7 +329,7 @@ created_by: ragdown_remember
 
         <h2 id="security">Security notes</h2>
         <ul class="notes">
-          <li><strong>One bearer token guards everything</strong> except <code>/healthz</code>, <code>/api/status</code>, the static UI
+          <li><strong>One bearer token guards everything</strong> except <code>/api/status</code>, <code>/healthz</code>, the static UI
             files, the discovery documents and a 2026-07-28 <code>server/discover</code> at an MCP endpoint, which
             answers with the server's name, capabilities and instructions, never a document. Generate it with
             <code>openssl rand -hex 32</code>.</li>

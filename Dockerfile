@@ -54,6 +54,8 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /models /models
 COPY package.json ./
 COPY server ./server
+# The migrations, which the server applies when it starts.
+COPY drizzle ./drizzle
 # The old entry path, for a container started with its own command.
 COPY src ./src
 COPY --from=web /app/web/dist ./web/dist
@@ -62,8 +64,9 @@ ENV NODE_ENV=production
 # Mount the Markdown folder here. Read-write if agents should be able to save documents
 # with ragdown_remember; add :ro and RAGDOWN_READ_ONLY=true otherwise.
 ENV RAGDOWN_DOCS_DIR=/docs
-# The LanceDB index. Derived data, but a volume saves re-embedding every file on
-# each restart, which for a large folder is minutes.
+# The database (pg/), which holds the settings saved in the web UI unless DATABASE_URL names
+# a Postgres, and the LanceDB index, which is derived but takes minutes to rebuild for a
+# large folder. Keep it on a volume.
 ENV RAGDOWN_DATA_DIR=/data
 ENV RAGDOWN_MODELS=/models
 ENV PORT=3000
@@ -77,8 +80,8 @@ USER node
 
 EXPOSE 3000
 
-# /healthz answers as soon as the process listens, whether or not the model has
-# loaded, so a slow start is not a failed one.
+# /healthz is 503 while the database does not answer. It does not wait for the model, so a
+# slow start is not a failed one.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e 'fetch("http://localhost:" + (process.env.PORT || 3000) + "/healthz").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
 
