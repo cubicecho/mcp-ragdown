@@ -205,18 +205,19 @@ describe("saveServerSettings", () => {
   });
 
   it.each([
-    { textLimit: -1 },
-    { maxPerDocument: 1.5 },
-    { followLinks: -1 },
-    { hook: { topK: 1.5 } },
-    { hook: { minRatio: 2 } },
-    { hook: null },
-    { embedder: "" },
-    { embedder: "no-such-model" },
-    { publicUrl: "ragdown.lan" },
-    { publicUrl: "ftp://ragdown.lan" },
-    { publicUrl: "http://ragdown.lan/?x=1" },
-  ])("refuses $0, and changes nothing", async (changes) => {
+    { changes: { textLimit: -1 }, field: "textLimit" },
+    { changes: { maxPerDocument: 1.5 }, field: "maxPerDocument" },
+    { changes: { followLinks: -1 }, field: "followLinks" },
+    { changes: { hook: { topK: 1.5 } }, field: "topK" },
+    { changes: { hook: { minRatio: 2 } }, field: "minRatio" },
+    { changes: { hook: { maxChars: -1 } }, field: "maxChars" },
+    { changes: { hook: null }, field: "hook" },
+    { changes: { embedder: "" }, field: "embedder" },
+    { changes: { embedder: "no-such-model" }, field: "embedder" },
+    { changes: { publicUrl: "ragdown.lan" }, field: "publicUrl" },
+    { changes: { publicUrl: "ftp://ragdown.lan" }, field: "publicUrl" },
+    { changes: { publicUrl: "http://ragdown.lan/?x=1" }, field: "publicUrl" },
+  ])("refuses $changes by the name $field, and changes nothing", async ({ changes, field }) => {
     let applied = 0;
     const t = await serve(
       {},
@@ -228,6 +229,7 @@ describe("saveServerSettings", () => {
     );
     const answer = await t.save({ rootMcp: true, ...changes });
     expect(codeOf(answer)).toBe(ErrorCode.BadUserInput);
+    expect(answer.errors?.[0]?.message).toMatch(new RegExp(`^${field} must be `));
     expect(await findSavedSettings(database.client)).toBeUndefined();
     expect(t.config).toMatchObject({ embedder: "hash", rootMcp: false, saved: {} });
     expect(applied).toBe(0);

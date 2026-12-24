@@ -451,6 +451,8 @@ describe("HTTP server", () => {
     expect(cleared.body).toMatchObject({ folder: { hook: { min_score: 0.5 } } });
     const emptied = await call("PATCH", "/api/folders/people", { hook: { min_score: null } });
     expect(emptied.body).toMatchObject({ folder: { title: "People", mcp: true, hook: {} } });
+    const refused = await call("PATCH", "/api/folders/people", { hook: { top_k: 1.5 } });
+    expect(refused.body).toMatchObject({ error: expect.stringMatching(/^top_k must be /) });
     for (const hook of [{ top_k: 1.5 }, { min_ratio: 2 }, { max_chars: "many" }, 4]) {
       expect((await call("PATCH", "/api/folders/people", { hook })).status).toBe(400);
     }

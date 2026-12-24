@@ -11,6 +11,7 @@ import { loggedHit } from "../usage/query-log.ts";
 import type { Context } from "./context.ts";
 import { withRefusals } from "./errors.ts";
 import { fieldOf } from "./field-of.ts";
+import { settingField } from "./setting-fields.ts";
 
 const DOCUMENTS_SDL = parse(`
   "An indexed document, without its text."
@@ -342,7 +343,7 @@ async function documentContext({ ready, config }: Context, args: ContextArgs) {
   };
   for (const key of HOOK_KEYS) {
     const value = settings[key];
-    const error = value === undefined ? undefined : hookValueError(key, value);
+    const error = value === undefined ? undefined : hookValueError(key, value, settingField);
     if (error) {
       throw new Refusal(400, error);
     }

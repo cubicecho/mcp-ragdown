@@ -5,6 +5,8 @@ import {
   mergeHookChanges,
   parseHookChanges,
   resolveHook,
+  type SettingName,
+  storedKey,
 } from "../hook/hook-settings.ts";
 import { type Config, parsePublicUrl } from "./config.ts";
 import { errorMessage } from "./errors.ts";
@@ -30,6 +32,9 @@ export interface ServerSettings {
   public_url?: string;
   hook?: HookOverrides;
 }
+
+/** The stored key of any setting, those of `hook` included. */
+export type SettingKey = keyof ServerSettings | keyof HookOverrides;
 
 /** A change to the saved settings: a `null` takes the value away, so the variable applies again. */
 export interface SettingsChanges {
@@ -100,13 +105,19 @@ export function countSettings({ hook = {}, ...others }: ServerSettings): number 
 /**
  * Check a request body value by value.
  *
+ * @param body - The change, under the settings' stored keys.
+ * @param [nameOf] - What a refusal calls a setting.
+ * @returns The change.
  * @throws with `status: 400` naming the first value that cannot be what its key holds.
  */
-export function parseChanges(body: Record<string, unknown> | undefined): SettingsChanges {
+export function parseChanges(
+  body: Record<string, unknown> | undefined,
+  nameOf: SettingName<SettingKey> = storedKey,
+): SettingsChanges {
   const out: SettingsChanges = {};
   if (body?.embedder !== undefined && body.embedder !== null) {
     if (typeof body.embedder !== "string" || !body.embedder.trim()) {
-      throw invalid("embedder must be the name of an embedder");
+      throw invalid(`${nameOf("embedder")} must be the name of an embedder`);
     }
     out.embedder = body.embedder.trim();
   } else if (body?.embedder === null) {
@@ -114,37 +125,37 @@ export function parseChanges(body: Record<string, unknown> | undefined): Setting
   }
   if (body?.watch !== undefined) {
     if (body.watch !== null && typeof body.watch !== "boolean") {
-      throw invalid("watch must be true or false");
+      throw invalid(`${nameOf("watch")} must be true or false`);
     }
     out.watch = body.watch;
   }
   if (body?.root_mcp !== undefined) {
     if (body.root_mcp !== null && typeof body.root_mcp !== "boolean") {
-      throw invalid("root_mcp must be true or false");
+      throw invalid(`${nameOf("root_mcp")} must be true or false`);
     }
     out.root_mcp = body.root_mcp;
   }
   if (body?.text_limit !== undefined) {
     if (body.text_limit !== null && !isCount(body.text_limit)) {
-      throw invalid("text_limit must be a non-negative integer");
+      throw invalid(`${nameOf("text_limit")} must be a non-negative integer`);
     }
     out.text_limit = body.text_limit;
   }
   if (body?.max_per_document !== undefined) {
     if (body.max_per_document !== null && !isCount(body.max_per_document)) {
-      throw invalid("max_per_document must be a non-negative integer");
+      throw invalid(`${nameOf("max_per_document")} must be a non-negative integer`);
     }
     out.max_per_document = body.max_per_document;
   }
   if (body?.follow_links !== undefined) {
     if (body.follow_links !== null && !isCount(body.follow_links)) {
-      throw invalid("follow_links must be a non-negative integer");
+      throw invalid(`${nameOf("follow_links")} must be a non-negative integer`);
     }
     out.follow_links = body.follow_links;
   }
   if (body?.query_log !== undefined) {
     if (body.query_log !== null && typeof body.query_log !== "boolean") {
-      throw invalid("query_log must be true or false");
+      throw invalid(`${nameOf("query_log")} must be true or false`);
     }
     out.query_log = body.query_log;
   }
@@ -152,7 +163,7 @@ export function parseChanges(body: Record<string, unknown> | undefined): Setting
   if (lanAdvertise !== undefined) {
     const isBooleanOrNull = lanAdvertise === null || typeof lanAdvertise === "boolean";
     if (isBooleanOrNull === false) {
-      throw invalid("lan_advertise must be true or false");
+      throw invalid(`${nameOf("lan_advertise")} must be true or false`);
     }
     out.lan_advertise = lanAdvertise;
   }
@@ -163,13 +174,13 @@ export function parseChanges(body: Record<string, unknown> | undefined): Setting
     } else {
       const url = typeof body.public_url === "string" ? parsePublicUrl(body.public_url) : undefined;
       if (url === undefined) {
-        throw invalid("public_url must be an http or https URL");
+        throw invalid(`${nameOf("public_url")} must be an http or https URL`);
       }
       out.public_url = url;
     }
   }
   if (body?.hook !== undefined) {
-    out.hook = parseHookChanges(body.hook);
+    out.hook = parseHookChanges(body.hook, nameOf);
   }
   return out;
 }

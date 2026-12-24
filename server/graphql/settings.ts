@@ -6,6 +6,7 @@ import { assertWritable } from "../serving/http-io.ts";
 import type { Context } from "./context.ts";
 import { withRefusals } from "./errors.ts";
 import { fieldOf } from "./field-of.ts";
+import { settingField } from "./setting-fields.ts";
 
 const SETTINGS_SDL = parse(`
   "What ragdown_context injects before a prompt, when neither the call nor the folder says."
@@ -175,7 +176,7 @@ export function applySettingsExtension(schema: GraphQLSchema): GraphQLSchema {
       const { changes } = args as { changes: SettingsInput };
       const { ready, config, changeSettings } = context as Context;
       assertWritable(config);
-      const parsed = parseChanges(savedKeys(changes));
+      const parsed = parseChanges(savedKeys(changes), settingField);
       await changeSettings(await ready, parsed);
       return effectiveSettings(config);
     },

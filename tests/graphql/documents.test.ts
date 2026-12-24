@@ -255,8 +255,12 @@ describe("documentContext", () => {
     const ask = (variables: Record<string, unknown>) =>
       t.ask(CONTEXT, { folder: "ops", prompt: "what should we cook for dinner", ...variables });
     expect((await ask({ minScore: 1 })).data).toEqual({ documentContext: null });
-    expect(codeOf(await ask({ minRatio: 2 }))).toBe(ErrorCode.BadUserInput);
-    expect(codeOf(await ask({ maxChars: -1 }))).toBe(ErrorCode.BadUserInput);
+    const badRatio = await ask({ minRatio: 2 });
+    expect(codeOf(badRatio)).toBe(ErrorCode.BadUserInput);
+    expect(badRatio.errors?.[0]?.message).toMatch(/^minRatio must be /);
+    const badLength = await ask({ maxChars: -1 });
+    expect(codeOf(badLength)).toBe(ErrorCode.BadUserInput);
+    expect(badLength.errors?.[0]?.message).toMatch(/^maxChars must be /);
     expect(codeOf(await ask({ folder: "nope" }))).toBe(ErrorCode.NotFound);
   });
 });
