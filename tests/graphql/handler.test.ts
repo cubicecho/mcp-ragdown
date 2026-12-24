@@ -114,7 +114,7 @@ describe("permissions", () => {
 
     const names = data.__schema.types.map((type: { name: string }) => type.name);
     expect(names).toContain("ServerSetting");
-    expect(names.filter((name: string) => /QueryLog|DataImport/.test(name))).toEqual([]);
+    expect(names.filter((name: string) => /QueryLog|CompletedImport/.test(name))).toEqual([]);
   });
 
   it("lets only a caller with the token read the schema", async () => {
