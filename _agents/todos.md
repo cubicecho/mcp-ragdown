@@ -57,6 +57,15 @@ renamed. Ask: assert through `store.search` instead, or keep it with a comment s
 `supersedes:` front-matter path pointing at the moved document, or written in it, is left
 as it was, so the document it hid reappears in search. Intended?
 
+### B2 — `supersedes` can hide a document in another folder
+
+**File:** `server/documents/chunk.ts` (`readSupersedes`). A `supersedes:` path is only kept from
+leaving the docs dir, and `Store.supersededPaths` applies to every search. So `../a/old.md`, written in
+a document of folder `b`, hides `old.md` from every search of folder `a`, even when `b` is human-only.
+Links and moves never cross folders, and `ragdown_remember` refuses such a path. Reproduced; decided:
+it must not be possible. The fix must also cover the values existing indexes already hold (filter at
+search, or bump `INDEX_VERSION`), and leave `stdio` alone, where the docs dir is the one folder.
+
 ## API changes (need a decision)
 
 ### A3 — "note" remains where changing it changes an interface or is out of scope
