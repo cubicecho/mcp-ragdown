@@ -47,12 +47,14 @@ export class Ragdown {
 
   /**
    * Load the embedder, claim the primary role if it is free, open the index and — as primary —
-   * start the first sync and the watcher. Resolves before that first sync finishes.
+   * start the first sync and the watcher.
    *
    * @param config - The running config; a settings change updates it in place.
-   * @param [queryLog] - Where searches are recorded: a file in the data dir when left out. The
-   *   caller closes one it passes.
+   * @param [queryLog] - Where searches are recorded: a file in the data dir when left out.
    * @returns The engine.
+   *
+   * @remarks
+   * Resolves before that first sync finishes. The caller closes a log it passes.
    */
   static async start(
     config: Config,

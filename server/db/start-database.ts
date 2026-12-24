@@ -64,9 +64,12 @@ export async function startDatabase(
 }
 
 /**
- * Removes the query log's records past its limit. Never throws: a failure is logged.
+ * Removes the query log's records past its limit.
  *
  * @param client - The database, migrated.
+ *
+ * @remarks
+ * Never throws: a failure is logged.
  */
 async function pruneQueryLog(client: DatabaseClient): Promise<void> {
   try {
