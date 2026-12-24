@@ -214,7 +214,7 @@ created_by: ragdown_remember
               <tr><td><code>RAGDOWN_HOOK_MAX_CHARS</code></td><td><code>6000</code></td><td><code>ragdown_context</code>: most characters per prompt.</td></tr>
               <tr><td><code>DATABASE_URL</code></td><td>—</td><td><code>serve</code> only. A <code>postgres://</code> URL, Postgres 18 or later, to keep the saved settings in instead of the data directory. Each server needs a database of its own. A second <code>serve</code> on one data directory needs this set on both.</td></tr>
               <tr><td><code>PORT</code></td><td><code>3000</code></td><td><code>serve</code> only. The HTTP port.</td></tr>
-              <tr><td><code>RAGDOWN_TOKEN</code></td><td>—</td><td><code>serve</code> only. The bearer token <code>/mcp</code>, <code>/mcp/&lt;folder&gt;</code> and the web UI's <code>/api</code> routes require. A 2026-07-28 <code>server/discover</code> at <code>/mcp</code> or <code>/mcp/&lt;folder&gt;</code> is answered without it.</td></tr>
+              <tr><td><code>RAGDOWN_TOKEN</code></td><td>—</td><td><code>serve</code> only. The bearer token <code>/mcp</code>, <code>/mcp/&lt;folder&gt;</code> and the web UI's <code>/api</code> routes and <code>/graphql</code> require. A 2026-07-28 <code>server/discover</code> at <code>/mcp</code> or <code>/mcp/&lt;folder&gt;</code> is answered without it.</td></tr>
               <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>serve</code> only. Skip the token on a trusted network. <code>serve</code> refuses to start with neither.</td></tr>
             </tbody>
           </table>
