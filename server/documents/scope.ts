@@ -372,9 +372,9 @@ export class Scope {
    *   must still be exactly that, so an edit never silently replaces what an agent or another tab
    *   wrote meanwhile, and it keeps that version's CRLF line endings if it had them.
    * @throws with `status: 400` for a path the indexer would not index (see `resolvePath`), and
-   *   `409` for an existing file without `overwrite` (with `code: "exists"`), a folder where the file would go, or a file
-   *   that is no longer `baseHash` (with `code: "changed"`); `400` too for a `baseHash` that is
-   *   not a hash at all (see `checkBaseHash`).
+   *   `409` for an existing file without `overwrite` (with `code: "exists"`), a folder where the
+   *   file would go, or a file that is no longer `baseHash` (with `code: "changed"`); `400` too for
+   *   a `baseHash` that is not a hash at all (see `checkBaseHash`).
    */
   async writeDocument(path: string, text: string, overwrite = false, baseHash?: string) {
     if (baseHash !== undefined) {

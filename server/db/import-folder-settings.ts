@@ -25,8 +25,8 @@ const IMPORT_NAME = "folder-settings-files";
  *
  * @remarks
  * It runs once, and the files are renamed afterwards. Settings already saved for a folder win over
- * its file. A docs dir that shows no folder may be a
- * volume that is not mounted, so the import then waits for the next start.
+ * its file. A docs dir that shows no folder may be a volume that is not mounted, so the import then
+ * waits for the next start.
  */
 export async function importFolderSettings(client: DatabaseClient, docsDir: string): Promise<void> {
   if (await hasImported(client, IMPORT_NAME)) {

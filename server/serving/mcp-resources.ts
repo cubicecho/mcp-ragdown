@@ -82,8 +82,8 @@ export async function documentLink(
 /**
  * Serve the documents as resources, by `DOCUMENT_URI_TEMPLATE`. Nothing is listed: the spec lets
  * a tool's links stay out of `resources/list`, and a folder of documents is no list to hand a
- * client whole. A read answers what the `document` query would — an indexed document inside the folder — and
- * on a folder's endpoint only a document of that endpoint's own scope.
+ * client whole. A read answers what the `document` query would — an indexed document inside the
+ * folder — and on a folder's endpoint only a document of that endpoint's own scope.
  *
  * @param target - the `Root`, or the scope the endpoint serves, as `createMcpServer` takes it.
  */
