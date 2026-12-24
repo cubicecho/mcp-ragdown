@@ -1,46 +1,5 @@
 import { getToken, requireAuth } from "@/lib/auth";
 
-/**
- * A top-level directory of the docs directory, from `GET /api/folders`. `name` is the directory
- * and the URL segment; `title` is the name until one is saved.
- */
-export interface Folder {
-  name: string;
-  title: string;
-  /** Off, the folder is human-only: indexed and searchable here, but nothing of it reaches MCP. */
-  mcp: boolean;
-  /** Its own `ragdown_context` defaults: only the ones it sets, over the server's. */
-  hook: HookOverrides;
-  /** `/mcp/<encoded name>`, the folder's MCP endpoint while `mcp` is on. */
-  mcp_path: string;
-  files: number;
-  chunks: number;
-  /** The tool an agent made the folder with; absent on one a person made. */
-  created_by?: string;
-}
-
-/** `ragdown_context`'s defaults as a folder may set them for itself. */
-export interface HookOverrides {
-  top_k?: number;
-  min_score?: number;
-  min_ratio?: number;
-  max_chars?: number;
-}
-
-/** A change to a folder's settings. A `null` hook value takes the folder's own one away. */
-export interface FolderPatch {
-  title?: string;
-  mcp?: boolean;
-  hook?: { [K in keyof HookOverrides]?: number | null };
-  name?: string;
-}
-
-export interface Folders {
-  folders: Folder[];
-  /** Markdown directly in the docs directory, outside every folder, which is not indexed. */
-  loose_files: string[];
-}
-
 /** A non-2xx answer, carrying the server's `{ error }` message. */
 export class ApiError extends Error {
   readonly status: number;
@@ -52,40 +11,21 @@ export class ApiError extends Error {
   }
 }
 
-/** A search no hit answered well: its best similarity was under the floor, or nothing came back. */
-export interface UsageGap {
-  query: string;
-  endpoint: "ragdown_recall" | "ragdown_context" | "/api/search";
-  scope: string;
-  best: number | null;
-  count: number;
-  last: string;
-}
-
-/** `GET /api/query-log`: what the query log says about search, and whether it is on. */
-export interface QueryLogSummary {
-  enabled: boolean;
-  summary: {
-    since: string | null;
-    searches: number;
-    gaps: UsageGap[];
-    hook: { calls: number; injected: number; chunks_per_call: number; skipped: number };
-    reads: { total: number; after_search: number };
-    documents: { path: string; reads: number; returned: number }[];
-  };
-}
-
-/** A request with the token, and a JSON body when `body` is given. 401 asks for the token again. */
-async function send(path: string, init: { method?: string; body?: unknown } = {}) {
+/**
+ * Reads a path with the token.
+ *
+ * @param path - The path, with its query.
+ * @returns The response, which is a success.
+ * @throws {@link ApiError} If the server refuses. A 401 opens the token form too.
+ */
+async function read(path: string): Promise<Response> {
   const token = getToken();
-  const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
-  if (init.body !== undefined) headers["content-type"] = "application/json";
   const response = await fetch(path, {
-    method: init.method ?? "GET",
-    headers,
-    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    headers: token ? { authorization: `Bearer ${token}` } : {},
   });
-  if (response.status === 401) requireAuth();
+  if (response.status === 401) {
+    requireAuth();
+  }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: unknown };
     throw new ApiError(
@@ -96,52 +36,12 @@ async function send(path: string, init: { method?: string; body?: unknown } = {}
   return response;
 }
 
-async function request<T>(path: string, init: { method?: string; body?: unknown } = {}) {
-  return (await (await send(path, init)).json()) as T;
-}
-
-/** `?a=1&b=2`, from the entries that have a value. */
-function query(params: Record<string, string | number | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") search.set(key, String(value));
-  }
-  const text = search.toString();
-  return text ? `?${text}` : "";
-}
-
-export const listFolders = () => request<Folders>("/api/folders");
-
-/** Create a folder: the directory and its settings. 409 if it exists, 400 for a bad name. */
-export const createFolder = async (folder: { name: string; title?: string; mcp?: boolean }) =>
-  (await request<{ folder: Folder }>("/api/folders", { method: "POST", body: folder })).folder;
-
-/** Change a folder's settings. `patch.name` renames the directory, which re-indexes it. */
-export const updateFolder = async ({ name, patch }: { name: string; patch: FolderPatch }) =>
-  (
-    await request<{ folder: Folder }>(`/api/folders/${encodeURIComponent(name)}`, {
-      method: "PATCH",
-      body: patch,
-    })
-  ).folder;
-
-/** Delete a folder and everything in it. The server refuses unless `confirm` repeats the name. */
-export const deleteFolder = (name: string) =>
-  request<{ name: string }>(`/api/folders/${encodeURIComponent(name)}${query({ confirm: name })}`, {
-    method: "DELETE",
-  });
-
-export const getQueryLog = () => request<QueryLogSummary>("/api/query-log");
-
-/** Delete every record in the query log; it keeps logging if it is on. */
-export const clearQueryLog = () => request<QueryLogSummary>("/api/query-log", { method: "DELETE" });
-
-/** Delete one of `loose_files`: a Markdown file directly in the docs directory, in no folder. */
-export const deleteLooseFile = (name: string) =>
-  request<{ name: string }>(`/api/loose${query({ name })}`, { method: "DELETE" });
-
 /**
- * Any file inside a folder, as a blob. Fetched rather than linked because it needs the bearer
- * header, which an `<img src>` cannot send.
+ * Any file inside a folder. Fetched rather than linked because it needs the bearer header, which an
+ * `<img src>` cannot send.
+ *
+ * @param path - Its path, folder first.
+ * @returns The file, as a blob.
  */
-export const getFile = async (path: string) => (await send(`/api/file${query({ path })}`)).blob();
+export const getFile = async (path: string) =>
+  (await read(`/api/file?path=${encodeURIComponent(path)}`)).blob();

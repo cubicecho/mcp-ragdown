@@ -1,3 +1,4 @@
+import { HOOK_KEYS } from "@/lib/folders";
 import type { ServerSettingsChanges, Settings } from "@/lib/server-api";
 
 /** The settings a form shows as a switch, or a choice: each always has a value. */
@@ -5,9 +6,6 @@ const CHOICE_KEYS = ["embedder", "watch", "rootMcp", "queryLog", "lanAdvertise"]
 
 /** The settings a form shows as a number, which is left empty when none is saved. */
 const NUMBER_KEYS = ["textLimit", "maxPerDocument", "followLinks"] as const;
-
-/** The same, of the hook's defaults. */
-const HOOK_KEYS = ["topK", "minScore", "minRatio", "maxChars"] as const;
 
 /**
  * The server settings as their form holds them. A number left empty is `null`, and the address left

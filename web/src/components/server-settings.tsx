@@ -155,7 +155,7 @@ export function EditServerSettings({
                   min={0}
                   step={1}
                   placeholder={String(env.hook.topK)}
-                  validators={{ onChange: ({ value }) => hookValueError("top_k", value) }}
+                  validators={{ onChange: ({ value }) => hookValueError("topK", value) }}
                 />
                 <NumberField
                   form={form}
@@ -164,7 +164,7 @@ export function EditServerSettings({
                   min={0}
                   step={500}
                   placeholder={String(env.hook.maxChars)}
-                  validators={{ onChange: ({ value }) => hookValueError("max_chars", value) }}
+                  validators={{ onChange: ({ value }) => hookValueError("maxChars", value) }}
                 />
                 <form.Subscribe selector={(state) => state.values.embedder}>
                   {(embedder) => {
@@ -194,7 +194,7 @@ export function EditServerSettings({
                   max={1}
                   step={0.05}
                   placeholder={String(env.hook.minRatio)}
-                  validators={{ onChange: ({ value }) => hookValueError("min_ratio", value) }}
+                  validators={{ onChange: ({ value }) => hookValueError("minRatio", value) }}
                 />
                 <NumberField
                   form={form}

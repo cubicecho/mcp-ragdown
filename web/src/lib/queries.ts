@@ -1,15 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import {
-  clearQueryLog,
-  createFolder,
-  deleteFolder,
-  deleteLooseFile,
-  getFile,
-  getQueryLog,
-  listFolders,
-  updateFolder,
-} from "@/lib/api";
+import { getFile } from "@/lib/api";
 import {
   deleteDoc,
   getBacklinks,
@@ -20,7 +11,15 @@ import {
   searchDocs,
   writeDoc,
 } from "@/lib/documents-api";
+import {
+  createFolder,
+  deleteFolder,
+  deleteLooseFile,
+  listFolders,
+  updateFolder,
+} from "@/lib/folders-api";
 import { getSettings, getStatus, saveSettings } from "@/lib/server-api";
+import { clearQueryLog, getUsage } from "@/lib/usage-api";
 
 /**
  * Polled, because the index follows the folder on its own: a file saved in an editor shows up
@@ -199,7 +198,7 @@ export const useDeleteLooseFile = () => {
 
 /** The query log summed up; polled slowly, since it only grows while agents search. */
 export const useQueryLog = () =>
-  useQuery({ queryKey: ["query-log"], queryFn: getQueryLog, refetchInterval: 30_000 });
+  useQuery({ queryKey: ["query-log"], queryFn: getUsage, refetchInterval: 30_000 });
 
 export const useClearQueryLog = () => {
   const queryClient = useQueryClient();

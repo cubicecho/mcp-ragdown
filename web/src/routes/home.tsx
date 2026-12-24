@@ -41,7 +41,7 @@ export function HomePage() {
   const pick = list.find((folder) => folder.name === last) ?? list[0];
   if (pick) return <Navigate to="/f/$folder" params={{ folder: pick.name }} replace />;
 
-  const loose = folders.data.loose_files.length;
+  const loose = folders.data.looseFiles.length;
   return (
     <EmptyState
       className="h-full min-h-60"
