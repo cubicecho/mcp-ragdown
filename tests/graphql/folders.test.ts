@@ -284,12 +284,15 @@ describe("deleteFolder", () => {
     expect(codeOf(await t.ask(DELETE, { name: "ops", confirm: "ops" }))).toBe(ErrorCode.NotFound);
   });
 
-  it("refuses unless the name is repeated", async () => {
+  it.each(["", "Ops", "ops ", "human"])("refuses %j as the repeated name", async (confirm) => {
     const t = await serve();
-    for (const confirm of ["", "Ops", "ops ", "human"]) {
-      const answer = await t.ask(DELETE, { name: "ops", confirm });
-      expect(codeOf(answer), confirm).toBe(ErrorCode.BadUserInput);
-    }
+    const answer = await t.ask(DELETE, { name: "ops", confirm });
+    expect(codeOf(answer)).toBe(ErrorCode.BadUserInput);
+    expect(await readFile(join(t.docsDir, "ops/backups.md"), "utf8")).toContain("pg_restore");
+  });
+
+  it("refuses when the name is not repeated at all", async () => {
+    const t = await serve();
     const unconfirmed = await t.ask('mutation { deleteFolder(name: "ops") }');
     expect(codeOf(unconfirmed)).toBe("GRAPHQL_VALIDATION_FAILED");
     expect(await readFile(join(t.docsDir, "ops/backups.md"), "utf8")).toContain("pg_restore");
@@ -297,13 +300,20 @@ describe("deleteFolder", () => {
 });
 
 describe("deleteLooseFile", () => {
+  it.each(["ops/backups.md", "ops", "../loose.md", "keep.txt", "missing.md", ""])(
+    "refuses %j, which looseFiles does not list",
+    async (name) => {
+      const t = await serve();
+      await t.write("keep.txt", "not markdown");
+      expect(codeOf(await t.ask(DELETE_LOOSE, { name }))).toBe(ErrorCode.NotFound);
+      expect((await readdir(t.docsDir)).sort()).toEqual(["human", "keep.txt", "loose.md", "ops"]);
+      expect(await readdir(join(t.docsDir, "ops"))).toEqual(["backups.md"]);
+    },
+  );
+
   it("deletes a file looseFiles lists, and nothing else", async () => {
     const t = await serve();
     await t.write("keep.txt", "not markdown");
-    for (const name of ["ops/backups.md", "ops", "../loose.md", "keep.txt", "missing.md", ""]) {
-      const answer = await t.ask(DELETE_LOOSE, { name });
-      expect(codeOf(answer), name).toBe(ErrorCode.NotFound);
-    }
     expect((await t.ask(DELETE_LOOSE, { name: "loose.md" })).data).toEqual({
       deleteLooseFile: "loose.md",
     });
@@ -313,16 +323,18 @@ describe("deleteLooseFile", () => {
 });
 
 describe("a read-only server", () => {
-  it("refuses to make, rename or delete a folder, or to delete a loose file", async () => {
+  it.each([
+    { change: "make a folder", query: CREATE, variables: { name: "new" } },
+    {
+      change: "rename a folder",
+      query: UPDATE,
+      variables: { name: "ops", changes: { name: "operations", mcp: false } },
+    },
+    { change: "delete a folder", query: DELETE, variables: { name: "ops", confirm: "ops" } },
+    { change: "delete a loose file", query: DELETE_LOOSE, variables: { name: "loose.md" } },
+  ])("refuses to $change", async ({ query, variables }) => {
     const t = await serve({ RAGDOWN_READ_ONLY: "true" });
-    for (const [query, variables] of [
-      [CREATE, { name: "new" }],
-      [UPDATE, { name: "ops", changes: { name: "operations", mcp: false } }],
-      [DELETE, { name: "ops", confirm: "ops" }],
-      [DELETE_LOOSE, { name: "loose.md" }],
-    ] as const) {
-      expect(codeOf(await t.ask(query, variables)), query).toBe(ErrorCode.Forbidden);
-    }
+    expect(codeOf(await t.ask(query, variables))).toBe(ErrorCode.Forbidden);
     expect((await readdir(t.docsDir)).sort()).toEqual(["human", "loose.md", "ops"]);
     // The refused rename did not turn MCP off either.
     expect(await t.folders.find("ops")).toMatchObject({ title: "Operations", mcp: true });
