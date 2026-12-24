@@ -162,7 +162,7 @@ export function EditServerSettings({
                   name="maxChars"
                   label="Characters per prompt"
                   min={0}
-                  step={500}
+                  step={1}
                   placeholder={String(env.hook.maxChars)}
                   validators={{ onChange: ({ value }) => hookValueError("max_chars", value) }}
                 />
@@ -202,7 +202,7 @@ export function EditServerSettings({
                   label="Characters per hit"
                   description="Longer sections are clipped in search results."
                   min={0}
-                  step={500}
+                  step={1}
                   placeholder={String(env.textLimit)}
                   validators={{ onChange: ({ value }) => countError(value) }}
                 />

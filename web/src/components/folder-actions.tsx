@@ -229,7 +229,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
                   name="max_chars"
                   label="Characters per prompt"
                   min={0}
-                  step={500}
+                  step={1}
                   placeholder={placeholder(defaults?.maxChars)}
                   validators={{ onChange: ({ value }) => hookValueError("max_chars", value) }}
                 />
