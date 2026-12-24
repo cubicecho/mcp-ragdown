@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -63,6 +64,9 @@ export async function eventually(check: () => Promise<boolean>, timeoutMs = 5000
  * Finds a port nothing listens on at the moment.
  *
  * @returns The port number.
+ *
+ * @remarks
+ * Another process can take the port before the caller's does. `untilListening` tells the two apart.
  */
 export async function freePort(): Promise<number> {
   const probe = createServer().listen(0, "127.0.0.1");
@@ -71,6 +75,39 @@ export async function freePort(): Promise<number> {
   probe.close();
   await once(probe, "close");
   return port;
+}
+
+/**
+ * Waits until a `serve` process says that it listens itself, whatever else answers on its port.
+ *
+ * @param child - The process, just started, with its stderr piped.
+ * @param log - What it has written to stderr so far.
+ * @param port - The `PORT` it was given.
+ * @param timeoutMs - How long it may take.
+ * @throws If another process has the port, if `serve` ends, or if it takes too long.
+ */
+export async function untilListening(
+  child: ChildProcess,
+  log: () => string,
+  port: number,
+  timeoutMs: number,
+): Promise<void> {
+  let hasClosed = false;
+  // Not "exit", which can come before the last of stderr.
+  child.once("close", () => {
+    hasClosed = true;
+  });
+  const isListening = () => log().includes(`[ragdown] http on :${port}/`);
+  await eventually(async () => isListening() || hasClosed, timeoutMs).catch(() => {
+    throw new Error(`serve did not listen on port ${port} in ${timeoutMs} ms: ${log()}`);
+  });
+  if (isListening()) {
+    return;
+  }
+  if (log().includes("EADDRINUSE")) {
+    throw new Error(`serve lost port ${port} to another process: ${log()}`);
+  }
+  throw new Error(`serve ended before it listened: ${log()}`);
 }
 
 /** A test file's database: one for the whole file, emptied between its tests. */

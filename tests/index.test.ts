@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually, freePort, tempSetup } from "./helpers.ts";
+import { freePort, tempSetup, untilListening } from "./helpers.ts";
 
 const SERVER_DIR = join(import.meta.dirname, "../server");
 
@@ -48,10 +48,8 @@ describe("serve", () => {
   ])("starts from $entry, answers, and exits cleanly on SIGTERM", async ({ args }) => {
     const port = await freePort();
     const server = await start(args, { PORT: String(port), RAGDOWN_TOKEN: "secret" });
-    await eventually(async () => {
-      const answer = await fetch(`http://127.0.0.1:${port}/healthz`).catch(() => undefined);
-      return answer?.status === 200;
-    }, 15_000);
+    await untilListening(server.child, server.log, port, 15_000);
+    expect((await fetch(`http://127.0.0.1:${port}/healthz`)).status).toBe(200);
 
     server.child.kill("SIGTERM");
 

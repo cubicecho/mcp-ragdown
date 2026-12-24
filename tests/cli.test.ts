@@ -2,11 +2,12 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { askGraphQL } from "./ask-graphql.ts";
-import { eventually, freePort, tempSetup } from "./helpers.ts";
+import { eventually, freePort, tempSetup, untilListening } from "./helpers.ts";
 
 const CLI = join(import.meta.dirname, "../server/cli.ts");
 const START_TIMEOUT_MS = 30_000;
@@ -77,8 +78,8 @@ async function olderInstall() {
 }
 
 /** `serve`, once it answers as ready. */
-async function serve(env: Record<string, string>) {
-  const port = await freePort();
+async function serve(env: Record<string, string>, givenPort?: number) {
+  const port = givenPort ?? (await freePort());
   const server = run("serve", { ...env, PORT: String(port) });
   const url = `http://127.0.0.1:${port}`;
   const status = async () =>
@@ -90,6 +91,7 @@ async function serve(env: Record<string, string>) {
         "{ effectiveServerSettings { textLimit saved { textLimit rootMcp hook { topK } } } }",
       )
     ).data.effectiveServerSettings;
+  await untilListening(server.child, () => server.out.stderr, port, START_TIMEOUT_MS);
   await eventually(async () => {
     if (server.child.exitCode !== null) {
       throw new Error(`serve ended: ${server.out.stderr}`);
@@ -260,6 +262,22 @@ describe("serve", () => {
     expect(await server.exited).toBe(1);
     expect(server.out.stderr).toContain("EADDRINUSE");
     expect(await readdir(t.config.dataDir)).not.toContain("pg.lock");
+  });
+});
+
+describe("the serve helper", () => {
+  it("fails naming the port when another server, itself ready, has it", {
+    timeout: 60_000,
+  }, async () => {
+    const t = await olderInstall();
+    const other = createHttpServer((_request, response) => {
+      response.end(JSON.stringify({ data: { status: { ready: true } } }));
+    });
+    await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+    closers.push(() => new Promise((done) => other.close(done)));
+    const { port } = other.address() as AddressInfo;
+
+    await expect(serve(t.env, port)).rejects.toThrow(`lost port ${port}`);
   });
 });
 
