@@ -71,7 +71,7 @@ volumes:
   ragdown-data:</code></pre>
       <pre class="code"><code>export RAGDOWN_TOKEN=$(openssl rand -hex 32)   <span class="cmt"># keep it; clients need it too</span>
 docker compose up -d
-curl localhost:3300/api/status                  <span class="cmt"># "ready": true, and the file and chunk counts</span></code></pre>
+curl localhost:3300/healthz                     <span class="cmt"># "ok": true</span></code></pre>
       <p>Without Docker, the same server is
         <code>RAGDOWN_DOCS_DIR=~/notes RAGDOWN_TOKEN=… node server/cli.ts serve</code> after <code>npm run build</code>
         (which builds the web UI).</p>

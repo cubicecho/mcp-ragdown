@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { createPing, type Database, databaseReason, MIGRATIONS_DIR } from "./client.ts";
 import { lockDataDir } from "./data-dir-lock.ts";
+import { relations } from "./relations.ts";
 
 /** The PGlite database's folder in the data dir. */
 export const PGLITE_DIR = "pg";
@@ -55,7 +56,7 @@ export async function openPglite(
  */
 export async function pgliteDatabase(path?: string): Promise<Database> {
   const pglite = await PGlite.create(path);
-  const client = drizzle({ client: pglite });
+  const client = drizzle({ client: pglite, relations });
   return {
     client,
     ping: createPing(() => pglite.query("select 1")),

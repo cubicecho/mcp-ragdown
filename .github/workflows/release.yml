@@ -91,7 +91,7 @@ jobs:
             echo "version=$RELEASED_VERSION" >> "$GITHUB_OUTPUT"
             # The release commit, not the one CI tested: it is that commit plus
             # the version semantic-release wrote into package.json, which the
-            # image copies and /api/status reports.
+            # image copies and /healthz reports.
             echo "ref=v$RELEASED_VERSION" >> "$GITHUB_OUTPUT"
           fi
 

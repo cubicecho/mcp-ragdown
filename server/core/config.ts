@@ -52,7 +52,7 @@ export interface Config {
   recencyBoost: number;
   /** Whether searches, hook calls and reads are recorded in the data dir (`server/usage/`). */
   queryLog: boolean;
-  /** Whether `serve` announces itself on the LAN over mDNS (`_mcp._tcp`). `serve` only. */
+  /** Whether `serve` announces its MCP endpoints on the LAN over mDNS (`_mcp._tcp`). `serve` only. */
   lanAdvertise: boolean;
   /**
    * `RAGDOWN_PUBLIC_URL`: where a person's browser reaches the web UI, which need not be the
@@ -62,7 +62,7 @@ export interface Config {
   publicUrl: string | null;
   http: {
     port: number;
-    /** Bearer token for `/mcp` and the web UI's `/api` routes; null when unset. */
+    /** Bearer token for `/mcp` and the web UI's `/api` and `/graphql`; null when unset. */
     token: string | null;
     /** `SECURE_LOCAL_NET=true`: no auth at all, for a trusted network. */
     secureLocalNet: boolean;

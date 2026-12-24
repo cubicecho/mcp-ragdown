@@ -12,12 +12,13 @@
   },
   "scripts": {
     "dev": "node --env-file-if-exists=.env --watch server/cli.ts stdio",
-    "dev:web": "vite --config web/vite.config.ts",
+    "dev:web": "npm run codegen && vite --config web/vite.config.ts",
     "start": "node --env-file-if-exists=.env server/cli.ts stdio",
-    "build": "vite build --config web/vite.config.ts",
+    "build": "npm run codegen && vite build --config web/vite.config.ts",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "codegen": "node server/graphql/write-schema.ts && graphql-codegen --config codegen.ts",
+    "typecheck": "npm run codegen && tsc --noEmit && tsc --noEmit -p web",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
@@ -25,17 +26,22 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "@cubicecho/mcp-discovery": "^0.5.0",
-    "@cubicecho/mcp-host": "^1.2.0",
+    "@cubicecho/mcp-discovery": "^0.10.1",
+    "@cubicecho/mcp-host": "^1.4.0",
+    "@cubicecho/server-kit": "^0.33.0",
     "@electric-sql/pglite": "0.5.17",
     "@huggingface/transformers": "^4.2.0",
     "@lancedb/lancedb": "^0.38.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
+    "@vantreeseba/drizzle-graphql": "^19.3.0",
+    "@vantreeseba/graphql-casl": "^1.12.1",
     "apache-arrow": "^18.1.0",
     "bonjour-service": "^1.4.4",
     "drizzle-orm": "1.0.0-rc.5",
     "express": "^5.3.0",
+    "graphql": "^16.15.0",
+    "graphql-yoga": "^6.2.1",
     "postgres": "^4.3.0",
     "undici": "^8.11.2",
     "zod": "^4.6.7"
@@ -50,6 +56,8 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
     "@fontsource-variable/geist": "^5.3.0",
+    "@graphql-codegen/cli": "^8.0.0",
+    "@graphql-codegen/client-preset": "^7.0.1",
     "@lezer/highlight": "^1.2.5",
     "@modelcontextprotocol/client": "^2.4.0",
     "@radix-ui/react-slot": "^1.5.0",
@@ -62,7 +70,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "~19.2.0",
     "@vitejs/plugin-react": "^5.2.0",
-    "@vitest/coverage-v8": "^3.2.7",
+    "@vitest/coverage-v8": "^5.1.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -80,6 +88,6 @@
     "tw-animate-css": "^1.4.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.6",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   }
 }

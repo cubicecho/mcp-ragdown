@@ -1,25 +1,17 @@
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
-import { createServer, type IncomingHttpHeaders, request } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type IncomingHttpHeaders, request } from "node:http";
 import { join } from "node:path";
-import {
-  cardConnection,
-  parseAiCatalog,
-  parseServerCard,
-  SERVER_CARD_PATH,
-} from "@cubicecho/mcp-discovery";
+import { discoverServer } from "@cubicecho/mcp-discovery";
 import { type CallToolResult, MODERN_PROTOCOL_VERSION } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
-import { loadConfig } from "../../server/core/config.ts";
 import { defaults } from "../../server/core/defaults.ts";
-import { applySettings } from "../../server/core/server-settings.ts";
-import { findSavedSettings } from "../../server/db/settings-store.ts";
 import type { AppDeps } from "../../server/serving/app.ts";
 import { assertAuthConfigured } from "../../server/serving/bearer-auth.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
-import { eventually, type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
+import { askGraphQL } from "../ask-graphql.ts";
+import { type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
 import { serveApp } from "../serve-app.ts";
 
 let database: TestDatabase;
@@ -57,6 +49,15 @@ async function serve(env: Record<string, string>, options: Partial<AppDeps> = {}
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
+/** Saves server settings, as the web UI does. */
+async function saveSettings(url: string, changes: Record<string, unknown>, token?: string) {
+  const save = `mutation ($changes: ServerSettingsChanges!) {
+    saveServerSettings(changes: $changes) { embedder }
+  }`;
+  const answer = await askGraphQL(url, save, { variables: { changes }, token });
+  expect(answer.errors).toBeUndefined();
+}
+
 /** How a test reaches the server: on one protocol era. */
 type Via = (typeof BOTH_ERAS)[number][1];
 
@@ -77,28 +78,6 @@ async function mcpClient(via: Via, url: string, headers?: Record<string, string>
   return client;
 }
 
-/**
- * A GET with the `Host` header a client on another address would send, which `fetch` cannot set.
- *
- * @param url - What to fetch.
- * @param host - The `Host` header.
- * @returns The status and the parsed JSON body.
- */
-function getAs(url: string, host: string): Promise<{ status: number; body: unknown }> {
-  return new Promise((done, fail) => {
-    const req = request(url, { headers: { host } }, (res) => {
-      let text = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk: string) => {
-        text += chunk;
-      });
-      res.on("end", () => done({ status: res.statusCode ?? 0, body: JSON.parse(text) }));
-    });
-    req.on("error", fail);
-    req.end();
-  });
-}
-
 describe("HTTP server", () => {
   it("refuses to start with no token and no SECURE_LOCAL_NET", async () => {
     const t = await tempSetup();
@@ -108,9 +87,9 @@ describe("HTTP server", () => {
 
   it("tells clients it keeps an idle connection for 75 s, or for as long as it is told to", async () => {
     const t = await serve({ SECURE_LOCAL_NET: "true" });
-    expect((await fetch(`${t.url}/api/status`)).headers.get("keep-alive")).toBe("timeout=75");
+    expect((await fetch(`${t.url}/healthz`)).headers.get("keep-alive")).toBe("timeout=75");
     const longer = await serve({ SECURE_LOCAL_NET: "true", HTTP_KEEP_ALIVE_TIMEOUT_MS: "120000" });
-    expect((await fetch(`${longer.url}/api/status`)).headers.get("keep-alive")).toBe("timeout=120");
+    expect((await fetch(`${longer.url}/healthz`)).headers.get("keep-alive")).toBe("timeout=120");
   });
 
   it("answers /healthz without a token: 200 while the database does, and 503 when it does not", async () => {
@@ -129,26 +108,8 @@ describe("HTTP server", () => {
     expect((await fetch(`${t.url}/healthz`, { method: "HEAD" })).status).toBe(503);
   });
 
-  it("serves status openly and guards /mcp with the token", async () => {
+  it("guards /mcp with the token", async () => {
     const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    const status = (await (await fetch(`${t.url}/api/status`)).json()) as {
-      auth_required: boolean;
-    };
-    expect(status).toMatchObject({ name: "ragdown", ready: true, files: 1, chunks: 1 });
-    // The released version, not a constant left behind in the source.
-    expect(status).toMatchObject({ version: pkg.version });
-    expect(status).toMatchObject({
-      settings: {
-        watch: false,
-        text_limit: 2000,
-        max_per_document: 0,
-        // The hash embedder has no measured scale, so there is no unrelated score to warn against.
-        hook: { top_k: 4, min_score: 0.2, min_ratio: 0, max_chars: 6000, unrelated_score: null },
-      },
-    });
-    // Open to anyone who can reach the port, so nothing secret may ride along.
-    expect(JSON.stringify(status)).not.toContain("secret");
-
     const post = (path: string, token?: string) =>
       fetch(`${t.url}${path}`, {
         method: "POST",
@@ -327,23 +288,12 @@ describe("HTTP server", () => {
     await t.write("loose.md", "# Loose");
     const removeLoose = await fetch(`${t.url}/api/loose?name=loose.md`, { method: "DELETE" });
     expect(removeLoose.status).toBe(403);
-    const settings = await fetch(`${t.url}/api/settings`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ watch: false }),
-    });
-    expect(settings.status).toBe(403);
     expect(await readFile(join(t.docsDir, "loose.md"), "utf8")).toBe("# Loose");
     expect(await readFile(join(t.docsDir, "ops/backups.md"), "utf8")).toContain("pg_restore");
   });
 
   it("serves the web UI, falling back to index.html for app routes", async () => {
     const t = await serve({ SECURE_LOCAL_NET: "true" });
-    const status = (await (await fetch(`${t.url}/api/status`)).json()) as {
-      auth_required: boolean;
-    };
-    expect(status.auth_required).toBe(false);
-
     const asset = await fetch(`${t.url}/assets/app-1.js`);
     expect(asset.headers.get("content-type")).toContain("text/javascript");
     expect(asset.headers.get("cache-control")).toContain("immutable");
@@ -427,19 +377,7 @@ describe("HTTP server", () => {
       const t = await serve({ SECURE_LOCAL_NET: "true" });
       await t.write("private/kafka.md", "# Kafka\n\nRetention on postgres is seven days.");
       await t.rag.sync(false);
-      const patch = (body: unknown) =>
-        fetch(`${t.url}/api/settings`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        });
-      expect((await patch({ root_mcp: "yes" })).status).toBe(400);
-      const saved = (await (await patch({ root_mcp: true })).json()) as { settings: unknown };
-      expect(saved.settings).toMatchObject({
-        root_mcp: true,
-        saved: { root_mcp: true },
-        env: { root_mcp: false },
-      });
+      await saveSettings(t.url, { rootMcp: true });
 
       const client = await mcpClient(via, `${t.url}/mcp`);
       expect(client.getServerVersion()?.name).toBe("ragdown");
@@ -462,7 +400,7 @@ describe("HTTP server", () => {
       expect((await post("/mcp/private")).status).toBe(404);
 
       // Given back to its variable, which leaves it off.
-      await patch({ root_mcp: null });
+      await saveSettings(t.url, { rootMcp: null });
       const off = await post("/mcp");
       expect(off.status).toBe(404);
       expect(await off.json()).toEqual({ error: "Pick a folder: /mcp/<folder>" });
@@ -598,178 +536,6 @@ describe("HTTP server", () => {
       (folder) => folder.name,
     );
     expect(names).toEqual(["ops", "Work notes"]);
-  });
-
-  it("saves server settings, applies them at once, and gives one back to its variable", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "s3cret", RAGDOWN_WATCH: "true" });
-    const patch = (body: unknown, token = "s3cret") =>
-      fetch(`${t.url}/api/settings`, {
-        method: "PATCH",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const settings = async () =>
-      ((await (await fetch(`${t.url}/api/status`)).json()) as { settings: Record<string, unknown> })
-        .settings;
-
-    expect((await patch({ watch: false }, "wrong")).status).toBe(401);
-    for (const bad of [
-      { watch: "no" },
-      { text_limit: -1 },
-      { max_per_document: 1.5 },
-      { hook: { top_k: 1.5 } },
-      { hook: { min_ratio: 2 } },
-      { hook: [] },
-      { embedder: "" },
-    ]) {
-      expect((await patch(bad)).status).toBe(400);
-    }
-    expect((await fetch(`${t.url}/api/settings`, { headers: auth("s3cret") })).status).toBe(405);
-    expect(await findSavedSettings(database.client)).toBeUndefined();
-
-    const saved = await patch({
-      watch: false,
-      text_limit: 500,
-      max_per_document: 2,
-      hook: { top_k: 2, min_score: 0.5 },
-    });
-    expect(saved.status).toBe(200);
-    expect(((await saved.json()) as { settings: unknown }).settings).toMatchObject({
-      watch: false,
-      text_limit: 500,
-      max_per_document: 2,
-      hook: { top_k: 2, min_score: 0.5, min_ratio: 0, max_chars: 6000 },
-      saved: {
-        watch: false,
-        text_limit: 500,
-        max_per_document: 2,
-        hook: { top_k: 2, min_score: 0.5 },
-      },
-      // What the variables said is still there to go back to.
-      env: {
-        watch: true,
-        text_limit: 2000,
-        max_per_document: 0,
-        hook: { top_k: 4, min_score: 0.2 },
-      },
-    });
-    expect(await findSavedSettings(database.client)).toEqual({
-      watch: false,
-      text_limit: 500,
-      max_per_document: 2,
-      hook: { top_k: 2, min_score: 0.5 },
-    });
-    // In effect without a restart: the running config is what the tools read.
-    expect(t.config.hook.topK).toBe(2);
-    expect(t.config.textLimit).toBe(500);
-    expect(t.config.maxPerDocument).toBe(2);
-
-    // A later change keeps what it does not name, and a null gives the value back.
-    await patch({ hook: { top_k: null, max_chars: 100 }, watch: null, max_per_document: null });
-    expect(await settings()).toMatchObject({
-      watch: true,
-      hook: { top_k: 4, min_score: 0.5, max_chars: 100 },
-      saved: { text_limit: 500, hook: { min_score: 0.5, max_chars: 100 } },
-    });
-    // A start reads the row back over the same environment.
-    const restarted = loadConfig(
-      { RAGDOWN_DOCS_DIR: t.docsDir, RAGDOWN_EMBEDDER: "hash", RAGDOWN_HOOK_MIN_SCORE: "0.2" },
-      "folders",
-    );
-    applySettings(restarted, (await findSavedSettings(database.client)) ?? {});
-    expect(restarted).toMatchObject({ textLimit: 500, hook: { minScore: 0.5, maxChars: 100 } });
-
-    // Nothing left to save: the row stays, so a settings file from before is not imported again.
-    await patch({ text_limit: null, hook: { min_score: null, max_chars: null } });
-    expect(await findSavedSettings(database.client)).toEqual({});
-    expect(await settings()).toMatchObject({ text_limit: 2000, saved: {} });
-    // Saving puts nothing in the docs dir.
-    const folders = (await (
-      await fetch(`${t.url}/api/folders`, { headers: auth("s3cret") })
-    ).json()) as { loose_files: string[] };
-    expect(folders.loose_files).toEqual([]);
-  });
-
-  it("changes nothing when the database does not take the settings", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true" });
-    const insert = vi.spyOn(database.client, "insert").mockImplementation(() => {
-      throw new Error("db.internal is down");
-    });
-    closers.push(async () => insert.mockRestore());
-
-    const refused = await fetch(`${t.url}/api/settings`, {
-      method: "PATCH",
-      body: JSON.stringify({ text_limit: 500 }),
-    });
-
-    expect(refused.status).toBe(500);
-    expect(await refused.text()).not.toContain("db.internal");
-    expect(t.config.textLimit).toBe(2000);
-    expect(t.config.saved).toEqual({});
-  });
-
-  it("changes the embedder in place and rebuilds the index with it", async () => {
-    // An embedding endpoint with vectors of its own size, so the old index cannot be reused.
-    const endpoint = createServer((req, res) => {
-      let body = "";
-      req.on("data", (chunk) => {
-        body += chunk;
-      });
-      req.on("end", () => {
-        const { input } = JSON.parse(body) as { input: string[] };
-        res.setHeader("content-type", "application/json");
-        res.end(
-          JSON.stringify({
-            data: input.map((text, index) => ({
-              index,
-              embedding: [
-                text.includes("pg_restore") || text.includes("restore") ? 1 : 0.2,
-                0.5,
-                1,
-              ],
-            })),
-          }),
-        );
-      });
-    });
-    await new Promise<void>((done) => endpoint.listen(0, "127.0.0.1", done));
-    closers.push(() => new Promise((done) => endpoint.close(() => done())));
-    const embeddingUrl = `http://127.0.0.1:${(endpoint.address() as AddressInfo).port}/v1`;
-    const t = await serve({ RAGDOWN_TOKEN: "s3cret", RAGDOWN_EMBEDDING_URL: embeddingUrl });
-    const patch = (body: unknown) =>
-      fetch(`${t.url}/api/settings`, {
-        method: "PATCH",
-        headers: { ...auth("s3cret"), "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const status = async () =>
-      (await (await fetch(`${t.url}/api/status`)).json()) as {
-        embedder: string;
-        chunks: number;
-        settings: { embedder: string; saved: unknown };
-      };
-
-    // A name nothing can load changes nothing, on disk or in the running server.
-    const unknown = await patch({ embedder: "no-such-model" });
-    expect(unknown.status).toBe(400);
-    expect(await status()).toMatchObject({ embedder: "hash-384", settings: { saved: {} } });
-
-    expect((await patch({ embedder: "openai:fake" })).status).toBe(200);
-    expect(await status()).toMatchObject({
-      embedder: "openai:fake@3",
-      settings: { embedder: "openai:fake", saved: { embedder: "openai:fake" } },
-    });
-    // The rebuild runs behind the answer; the document is found again once it is done.
-    await eventually(async () => (await status()).chunks === 1);
-    const search = await fetch(`${t.url}/api/search?folder=ops&q=restore`, {
-      headers: auth("s3cret"),
-    });
-    expect(JSON.stringify(await search.json())).toContain("ops/backups.md");
-
-    // Back to what the environment says, with the index rebuilt once more.
-    expect((await patch({ embedder: null })).status).toBe(200);
-    expect(await status()).toMatchObject({ embedder: "hash-384", settings: { saved: {} } });
-    await eventually(async () => (await status()).chunks === 1);
   });
 
   it("deletes a loose file, and nothing else, through /api/loose", async () => {
@@ -958,12 +724,7 @@ describe("HTTP server", () => {
       await useTools("log:off");
       expect(await usage()).toMatchObject({ enabled: false, summary: { searches: 0 } });
 
-      const patch = await fetch(`${t.url}/api/settings`, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({ query_log: true }),
-      });
-      expect(patch.status).toBe(200);
+      await saveSettings(t.url, { queryLog: true }, "secret");
       await useTools("log:on");
       const on = await usage();
       expect(on).toMatchObject({
@@ -1003,8 +764,6 @@ describe("GET /healthz", () => {
 
     expect(answer.status).toBe(200);
     expect(await answer.json()).toEqual({ ok: true, version: pkg.version });
-    const status = await (await fetch(`${app.url}/api/status`)).json();
-    expect(status).toMatchObject({ ready: false });
   });
 });
 
@@ -1049,10 +808,8 @@ describe("routing edges", () => {
 
   it.each([
     { method: "HEAD", path: "/healthz", status: 200, type: JSON_TYPE },
-    { method: "HEAD", path: "/api/status", status: 404, type: JSON_TYPE },
-    { method: "OPTIONS", path: "/api/status", status: 404, type: JSON_TYPE },
-    { method: "POST", path: "/api/status", status: 404, type: JSON_TYPE },
-    { method: "GET", path: "/api/status/", status: 404, type: JSON_TYPE },
+    { method: "GET", path: "/api/status", status: 404, type: JSON_TYPE },
+    { method: "PATCH", path: "/api/settings", status: 404, type: JSON_TYPE },
     { method: "GET", path: "/api/docs/", status: 404, type: JSON_TYPE },
     { method: "GET", path: "/api/%", status: 404, type: JSON_TYPE },
     { method: "OPTIONS", path: "/api/docs", status: 401, type: JSON_TYPE },
@@ -1066,7 +823,7 @@ describe("routing edges", () => {
     { method: "GET", path: "/mcp/%", status: 401, type: JSON_TYPE },
     { method: "GET", path: "/a/../mcp/ops", status: 401, type: JSON_TYPE },
     { method: "GET", path: "/a/%2E%2E/api/docs", status: 401, type: JSON_TYPE },
-    { method: "GET", path: "/API/STATUS", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/API/DOCS", status: 200, type: HTML_TYPE },
     { method: "GET", path: "/MCP/ops", status: 200, type: HTML_TYPE },
     { method: "GET", path: "/mcpx", status: 200, type: HTML_TYPE },
     { method: "GET", path: "/api", status: 200, type: HTML_TYPE },
@@ -1107,7 +864,7 @@ describe("routing edges", () => {
     const names = async (path: string) =>
       Object.keys((await send(t.url, "GET", path)).headers).sort();
     const always = ["connection", "content-type", "date", "keep-alive", "transfer-encoding"];
-    expect(await names("/api/status")).toEqual(always);
+    expect(await names("/healthz")).toEqual(always);
     expect(await names("/api/docs")).toEqual(always);
     expect(await names("/")).toEqual(["cache-control", ...always]);
   });
@@ -1265,138 +1022,51 @@ describe("key-less server/discover", () => {
   });
 });
 
-describe("discovery documents", () => {
-  /** The server's AI Catalog, read without a token, as the card URLs' paths. */
-  const catalogPaths = async (url: string) => {
-    const response = await fetch(`${url}/.well-known/ai-catalog.json`);
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toContain("application/ai-catalog+json");
-    const catalog = parseAiCatalog(await response.json(), "test");
-    return catalog.entries.map((entry) => new URL(entry.url ?? "").pathname);
-  };
+describe("network discovery", () => {
+  it("serves no AI Catalog and no Server Card", async () => {
+    const t = await serve({ SECURE_LOCAL_NET: "true", RAGDOWN_ROOT_MCP: "true" });
+    // Every unknown path outside the API is the web UI's.
+    const catalog = await fetch(`${t.url}/.well-known/ai-catalog.json`);
+    expect(await catalog.text()).toContain("<title>ragdown</title>");
+    for (const path of ["/mcp/server-card", "/mcp/ops/server-card"]) {
+      expect((await fetch(`${t.url}${path}`)).status, path).toBe(404);
+    }
+  });
 
-  it("serves the catalog without a token, while the MCP endpoints still ask for one", async () => {
+  it("tells a client what an endpoint is without a token", async () => {
     const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    expect(await catalogPaths(t.url)).toEqual([`/mcp/ops${SERVER_CARD_PATH}`]);
-    const post = await fetch(`${t.url}/mcp/ops`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
-    expect(post.status).toBe(401);
-    // Nothing secret rides along on a public document.
-    const card = await fetch(`${t.url}/mcp/ops${SERVER_CARD_PATH}`);
-    expect(await card.text()).not.toContain("secret");
+    const found = await discoverServer(`${t.url}/mcp/ops`);
+    expect(found.serverInfo).toMatchObject({ name: "ragdown-ops", version: pkg.version });
+    expect(JSON.stringify(found)).not.toContain("secret");
   });
 
-  it("lists every folder with MCP on, and the root only while it is served", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    await t.write("people/a.md", "# A");
-    await t.write("My Notes/.ragdown.json", JSON.stringify({ mcp: true }));
-    expect(await catalogPaths(t.url)).toEqual([
-      `/mcp/My%20Notes${SERVER_CARD_PATH}`,
-      `/mcp/ops${SERVER_CARD_PATH}`,
-    ]);
-    // A human-only folder has no card, and its path falls through to the guarded MCP route.
-    expect((await fetch(`${t.url}/mcp/people${SERVER_CARD_PATH}`)).status).toBe(401);
-
-    await fetch(`${t.url}/api/settings`, {
-      method: "PATCH",
-      headers: { ...auth("secret"), "content-type": "application/json" },
-      body: JSON.stringify({ root_mcp: true }),
-    });
-    expect((await catalogPaths(t.url))[0]).toBe(`/mcp${SERVER_CARD_PATH}`);
-  });
-
-  it("names the URL the client came in on, and says a token is needed", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    const { status, body } = await getAs(`${t.url}/mcp/ops${SERVER_CARD_PATH}`, "nas.local:4102");
-    expect(status).toBe(200);
-    const card = parseServerCard(body, "test");
-    expect(card).toMatchObject({ title: "Operations", version: pkg.version });
-    expect(card.name).toMatch(/^io\.github\.cubicecho\.ragdown\.[a-z0-9-]+\/f-ops$/);
-    expect(cardConnection(card)).toEqual({
-      url: "http://nas.local:4102/mcp/ops",
-      requiredHeaders: ["Authorization"],
-    });
-  });
-
-  it("asks for no token when SECURE_LOCAL_NET is on", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true" });
-    const card = parseServerCard(
-      await (await fetch(`${t.url}/mcp/ops${SERVER_CARD_PATH}`)).json(),
-      "test",
-    );
-    expect(cardConnection(card)?.requiredHeaders).toEqual([]);
-  });
-
-  it("saves lan_advertise like any setting, and tells the server it changed", async () => {
+  it("says when a folder is made, changed, renamed or deleted, by a person or an agent", async () => {
     let changes = 0;
     const t = await serve(
-      { RAGDOWN_TOKEN: "secret" },
+      { SECURE_LOCAL_NET: "true", RAGDOWN_ROOT_MCP: "true" },
       {
-        onSettingsChange: () => {
+        onEndpointsChange: () => {
           changes += 1;
         },
       },
     );
-    const patch = (body: unknown) =>
-      fetch(`${t.url}/api/settings`, {
-        method: "PATCH",
-        headers: { ...auth("secret"), "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    expect((await patch({ lan_advertise: "yes" })).status).toBe(400);
-    expect(changes).toBe(0);
-    // Off unless asked for.
-    expect(t.config.lanAdvertise).toBe(false);
+    const send = (method: string, path: string, body?: unknown) =>
+      fetch(`${t.url}/api/folders${path}`, { method, body: JSON.stringify(body) });
 
-    const saved = await patch({ lan_advertise: true });
-    expect(((await saved.json()) as { settings: unknown }).settings).toMatchObject({
-      lan_advertise: true,
-      saved: { lan_advertise: true },
-      env: { lan_advertise: false },
-    });
-    expect(t.config.lanAdvertise).toBe(true);
+    await send("POST", "", { name: "notes" });
     expect(changes).toBe(1);
-    expect(await findSavedSettings(database.client)).toEqual({ lan_advertise: true });
-
-    await patch({ lan_advertise: null });
-    expect(t.config.lanAdvertise).toBe(false);
+    await send("PATCH", "/notes", { mcp: true });
     expect(changes).toBe(2);
-  });
+    await send("PATCH", "/notes", { name: "journal" });
+    expect(changes).toBe(3);
+    await fetch(`${t.url}/api/folders/journal?confirm=journal`, { method: "DELETE" });
+    expect(changes).toBe(4);
+    expect((await send("PATCH", "/gone", { mcp: true })).status).toBe(404);
+    expect(changes).toBe(4);
 
-  it("saves public_url over RAGDOWN_PUBLIC_URL, and an empty one gives the variable back", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret", RAGDOWN_PUBLIC_URL: "http://nas.local:8080" });
-    const patch = (body: unknown) =>
-      fetch(`${t.url}/api/settings`, {
-        method: "PATCH",
-        headers: { ...auth("secret"), "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    for (const bad of ["ragdown.lan", "ftp://ragdown.lan", "http://ragdown.lan/?x=1", 8080]) {
-      expect((await patch({ public_url: bad })).status, String(bad)).toBe(400);
-    }
-    expect(t.config.publicUrl).toBe("http://nas.local:8080");
-
-    const saved = await patch({ public_url: "https://docs.example.org/ragdown/" });
-    expect(((await saved.json()) as { settings: unknown }).settings).toMatchObject({
-      public_url: "https://docs.example.org/ragdown",
-      saved: { public_url: "https://docs.example.org/ragdown" },
-      env: { public_url: "http://nas.local:8080" },
-    });
-    expect(t.config.publicUrl).toBe("https://docs.example.org/ragdown");
-
-    await patch({ public_url: "" });
-    expect(t.config.publicUrl).toBe("http://nas.local:8080");
-    expect(t.config.saved).toEqual({});
-  });
-
-  it("starts with advertising on when RAGDOWN_LAN_ADVERTISE says so", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true", RAGDOWN_LAN_ADVERTISE: "true" });
-    const status = (await (await fetch(`${t.url}/api/status`)).json()) as {
-      settings: { lan_advertise: boolean };
-    };
-    expect(status.settings.lan_advertise).toBe(true);
+    const [, connect] = BOTH_ERAS[0];
+    const client = await mcpClient(connect, `${t.url}/mcp`);
+    await client.callTool({ name: "ragdown_create_folder", arguments: { name: "agents" } });
+    expect(changes).toBe(5);
   });
 });

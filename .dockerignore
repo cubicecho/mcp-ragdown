@@ -11,6 +11,7 @@ docs
 .git
 coverage
 web/dist
+web/src/__generated__
 site
 .env
 .env.local

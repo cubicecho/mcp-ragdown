@@ -31,6 +31,7 @@ import {
   useCreateFolder,
   useDeleteFolder,
   useFolders,
+  useSettings,
   useStatus,
   useUpdateFolder,
 } from "@/lib/queries";
@@ -139,9 +140,8 @@ const closing = (onClose: () => void) => (open: boolean) => {
  */
 export function EditFolder({ folder, onClose }: FolderDialogProps) {
   const update = useUpdateFolder();
-  const status = useStatus();
   const toast = useToast();
-  const defaults = status.data?.settings.hook;
+  const defaults = useSettings().data?.hook;
   const form = useAppForm({
     defaultValues: folderForm(folder),
     onSubmit: async ({ value }) => {
@@ -221,7 +221,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
                   label="Sections per prompt"
                   min={0}
                   step={1}
-                  placeholder={placeholder(defaults?.top_k)}
+                  placeholder={placeholder(defaults?.topK)}
                   validators={{ onChange: ({ value }) => hookValueError("top_k", value) }}
                 />
                 <NumberField
@@ -230,7 +230,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
                   label="Characters per prompt"
                   min={0}
                   step={500}
-                  placeholder={placeholder(defaults?.max_chars)}
+                  placeholder={placeholder(defaults?.maxChars)}
                   validators={{ onChange: ({ value }) => hookValueError("max_chars", value) }}
                 />
                 <NumberField
@@ -238,12 +238,12 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
                   name="min_score"
                   label="Minimum score"
                   description={
-                    typeof defaults?.unrelated_score === "number"
-                      ? `Cosine similarity, on the embedder's own scale. Keep it above ${defaults.unrelated_score}, which an unrelated prompt can score.`
+                    typeof defaults?.unrelatedScore === "number"
+                      ? `Cosine similarity, on the embedder's own scale. Keep it above ${defaults.unrelatedScore}, which an unrelated prompt can score.`
                       : "Cosine similarity, on the embedder's own scale."
                   }
                   step={0.05}
-                  placeholder={placeholder(defaults?.min_score)}
+                  placeholder={placeholder(defaults?.minScore)}
                 />
                 <NumberField
                   form={form}
@@ -253,7 +253,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
                   min={0}
                   max={1}
                   step={0.05}
-                  placeholder={placeholder(defaults?.min_ratio)}
+                  placeholder={placeholder(defaults?.minRatio)}
                   validators={{ onChange: ({ value }) => hookValueError("min_ratio", value) }}
                 />
               </div>
@@ -435,7 +435,7 @@ function ConnectAgent({
 }) {
   const status = useStatus();
   const origin = window.location.origin;
-  const token = status.data?.auth_required ? getToken() : null;
+  const token = status.data?.authRequired ? getToken() : null;
   const command = mcpAddCommand(endpoint, origin, token);
   const json = mcpJsonEntry(endpoint, origin, token);
 
@@ -450,7 +450,7 @@ function ConnectAgent({
         <div className="flex flex-col gap-4">
           <Snippet label="Claude Code" text={command} />
           <Snippet label="mcpServers entry" text={json} />
-          {status.data?.auth_required ? (
+          {status.data?.authRequired ? (
             <p className="text-muted-foreground text-xs">
               {token
                 ? "Both include the token stored on this device. Treat them like a password."

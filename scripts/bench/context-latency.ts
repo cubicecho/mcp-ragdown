@@ -12,7 +12,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { cpus, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectLatest } from "@cubicecho/mcp-host/testing";
-import { isRecord } from "../../server/core/json.ts";
+import { askGraphQL } from "../../tests/ask-graphql.ts";
 import { eventually, freePort } from "../../tests/helpers.ts";
 import { docs, questions, renderDoc } from "./gen.ts";
 import { interleaved } from "./scale.ts";
@@ -117,9 +117,13 @@ async function startServer(root: string, embedder: string, queryLog: boolean): P
         const cause = child.signalCode ?? `code ${child.exitCode}`;
         throw new Error(`serve ended before it was ready (${cause}); its log is above`);
       }
-      const response = await fetch(`${url}/api/status`).catch(() => undefined);
-      const status: unknown = await response?.json();
-      return isRecord(status) && status.files === docs.length && status.syncing === false;
+      const { data } = await askGraphQL(url, "{ status { index { files syncing } } }").catch(
+        () => ({
+          data: undefined,
+        }),
+      );
+      const index = data?.status.index;
+      return index?.files === docs.length && index?.syncing === false;
     }, START_TIMEOUT_MS);
 
     const client = await connectLatest(
