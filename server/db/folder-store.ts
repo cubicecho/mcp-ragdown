@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type { FolderChanges, SavedFolderSettings } from "../folders/folder-settings.ts";
 import type { HookChanges } from "../hook/hook-settings.ts";
 import type { DatabaseClient } from "./client.ts";
@@ -101,22 +101,34 @@ export async function deleteFolderSettings(
 }
 
 /**
- * Clears the settings of several folders, by row, so that one saved under the same name since
- * then is kept.
+ * Clears the settings of several folders.
  *
  * @param client - The database.
- * @param folders - The rows to clear.
+ * @param folders - The rows to clear, as they were read.
+ * @returns The names of the folders whose settings were cleared.
+ *
+ * @remarks
+ * A row goes only while it has both the id and the name it was read with. A renamed folder's row
+ * keeps its id, and a folder made again under the same name has a new one: both are kept.
  */
 export async function deleteSavedFolders(
   client: DatabaseClient,
   folders: SavedFolder[],
-): Promise<void> {
-  await client.delete(folderSettings).where(
-    inArray(
-      folderSettings.id,
-      folders.map((folder) => folder.id),
-    ),
-  );
+): Promise<string[]> {
+  if (folders.length === 0) {
+    return [];
+  }
+  const rows = await client
+    .delete(folderSettings)
+    .where(
+      or(
+        ...folders.map(({ id, name }) =>
+          and(eq(folderSettings.id, id), eq(folderSettings.name, name)),
+        ),
+      ),
+    )
+    .returning();
+  return rows.map((row) => row.name);
 }
 
 /**

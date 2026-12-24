@@ -209,8 +209,8 @@ export class Folders {
    * @returns The names of the folders on disk, and the settings that are left.
    *
    * @remarks
-   * The rows are read before the directories, and cleared by id, so a folder made meanwhile keeps
-   * its settings. A docs dir that shows no folder may be a volume that is not mounted: nothing is
+   * The rows are read before the directories, and one is cleared only while it is still the row that
+   * was read, so a folder made or renamed meanwhile keeps its settings. A docs dir that shows no folder may be a volume that is not mounted: nothing is
    * cleared then.
    */
   async #forgetMissing(): Promise<{ names: string[]; saved: SavedFolder[] }> {
@@ -218,10 +218,9 @@ export class Folders {
     const names = await listFolderNames(this.#docsDir);
     const onDisk = new Set(names);
     const missing = names.length === 0 ? [] : saved.filter(({ name }) => !onDisk.has(name));
-    if (missing.length > 0) {
-      await saving(() => deleteSavedFolders(this.#client, missing));
-      const gone = missing.map(({ name }) => name).join(", ");
-      console.error(`[db] cleared the settings of folders that are gone: ${gone}`);
+    const cleared = await saving(() => deleteSavedFolders(this.#client, missing));
+    if (cleared.length > 0) {
+      console.error(`[db] cleared the settings of folders that are gone: ${cleared.join(", ")}`);
     }
     return { names, saved: saved.filter(({ name }) => onDisk.has(name)) };
   }

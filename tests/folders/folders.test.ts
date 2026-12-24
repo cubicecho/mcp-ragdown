@@ -1,6 +1,8 @@
 import { chmod, mkdir, readdir, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { DatabaseClient } from "../../server/db/client.ts";
+import type { folderSettings } from "../../server/db/schema.ts";
 import { Folders } from "../../server/folders/folders.ts";
 import { type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
 
@@ -62,6 +64,20 @@ async function refuseCommits() {
   closers.push(() =>
     database.client.execute("alter table folder_settings drop constraint uq_test"),
   );
+}
+
+/** The test's database, with `meanwhile` run between a read of every row and its answer. */
+function clientWithChangeAfterRead(meanwhile: () => Promise<unknown>): DatabaseClient {
+  const select = () => ({
+    from: async (table: typeof folderSettings) => {
+      const rows = await database.client.select().from(table);
+      await meanwhile();
+      return rows;
+    },
+  });
+  return new Proxy(database.client, {
+    get: (client, key) => (key === "select" ? select : Reflect.get(client, key)),
+  });
 }
 
 describe("Folders", () => {
@@ -156,6 +172,16 @@ describe("Folders", () => {
     expect(await t.folders.list()).toEqual([
       { name: "runbooks", title: "runbooks", mcp: false, createdBy: "", hook: {} },
     ]);
+  });
+
+  it("keeps the settings of a folder renamed while the missing ones are looked for", async () => {
+    const t = await setup();
+    await t.folders.create("gone");
+    await rm(join(t.docsDir, "gone"), { recursive: true });
+    const client = clientWithChangeAfterRead(() => t.folders.update("ops", { rename: "runbooks" }));
+    await new Folders(t.docsDir, client).forgetMissing();
+    expect(await t.folders.find("runbooks")).toEqual({ name: "runbooks", ...SETTINGS });
+    expect(t.lines).toEqual(["[db] cleared the settings of folders that are gone: gone"]);
   });
 
   it("clears nothing while the docs dir is gone or shows no folders", async () => {
