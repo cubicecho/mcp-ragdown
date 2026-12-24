@@ -94,7 +94,7 @@ export function createPing(
  * @returns What `work` resolved to.
  * @throws If the time runs out first.
  */
-async function withTimeLimit<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+export async function withTimeLimit<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(

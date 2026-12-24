@@ -14,6 +14,7 @@ import {
   Store,
 } from "../indexing/store.ts";
 import { QueryLog } from "../usage/query-log.ts";
+import { QueryLogFile } from "../usage/query-log-file.ts";
 import { claimSocket, request } from "./primary.ts";
 
 /**
@@ -33,9 +34,9 @@ export class Ragdown {
   /** What search was asked and returned, when `config.queryLog` is on. */
   readonly queryLog: QueryLog;
 
-  private constructor(config: Config, embedder: Embedder, store: Store) {
+  private constructor(config: Config, embedder: Embedder, store: Store, queryLog: QueryLog) {
     this.config = config;
-    this.queryLog = new QueryLog(config);
+    this.queryLog = queryLog;
     this.embedder = embedder;
     this.store = store;
   }
@@ -47,8 +48,16 @@ export class Ragdown {
   /**
    * Load the embedder, claim the primary role if it is free, open the index and — as primary —
    * start the first sync and the watcher. Resolves before that first sync finishes.
+   *
+   * @param config - The running config; a settings change updates it in place.
+   * @param [queryLog] - Where searches are recorded: a file in the data dir when left out. The
+   *   caller closes one it passes.
+   * @returns The engine.
    */
-  static async start(config: Config): Promise<Ragdown> {
+  static async start(
+    config: Config,
+    queryLog: QueryLog = new QueryLog(config, new QueryLogFile(config.dataDir)),
+  ): Promise<Ragdown> {
     const embedder = await createEmbedder(config);
     const unrelated = scoreScale(config.embedder)?.unrelated;
     if (unrelated !== undefined && config.hook.minScore <= unrelated) {
@@ -68,7 +77,7 @@ export class Ragdown {
     const store = socket
       ? await Store.open(config.dataDir, embedder, true)
       : await openAsReader(config.dataDir, embedder);
-    const ragdown = new Ragdown(config, embedder, store);
+    const ragdown = new Ragdown(config, embedder, store, queryLog);
     pending = ragdown;
     if (store.rebuiltBecause) {
       console.error(`[ragdown] rebuilding the index: ${store.rebuiltBecause}`);

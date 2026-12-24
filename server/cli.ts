@@ -105,12 +105,16 @@ async function serve(config: Config): Promise<void> {
     { assertAuthConfigured, createHttpServer },
     { applySettings },
     { startDatabase },
+    { QueryLogTable },
+    { QueryLog },
     { createAdvertiser },
   ] = await Promise.all([
     import("./serving/engine.ts"),
     import("./serving/http.ts"),
     import("./core/server-settings.ts"),
     import("./db/start-database.ts"),
+    import("./db/query-log-table.ts"),
+    import("./usage/query-log.ts"),
     import("@cubicecho/mcp-discovery/mdns"),
   ]);
   assertAuthConfigured(config);
@@ -136,7 +140,8 @@ async function serve(config: Config): Promise<void> {
   try {
     // What the web UI saved wins over the environment it was started with.
     applySettings(config, saved);
-    const ready = Ragdown.start(config);
+    const queryLog = new QueryLog(config, new QueryLogTable(database.client));
+    const ready = Ragdown.start(config, queryLog);
     ready.catch(abandon);
     // Follows `config.lanAdvertise`, which a settings change updates in place; the HTTP server
     // listens on every interface, so an announcement always names an address the LAN can reach.
@@ -163,6 +168,7 @@ async function serve(config: Config): Promise<void> {
       } catch (error) {
         console.error(`[ragdown] shutdown: ${errorMessage(error)}`);
       }
+      await queryLog.close();
       // Last, so nothing is still writing when the next process may open the data dir.
       await database.close().catch((error: unknown) => {
         console.error(`[db] close: ${errorMessage(error)}`);

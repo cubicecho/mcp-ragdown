@@ -1,15 +1,7 @@
-import { appendFileSync, renameSync, statSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { posix } from "node:path";
 import type { Config } from "../core/config.ts";
-import { defaults } from "../core/defaults.ts";
-import { errorMessage, hasCode } from "../core/errors.ts";
-import { isRecord } from "../core/json.ts";
 import type { HookTrace } from "../hook/hook-context.ts";
 import type { Hit } from "../indexing/store.ts";
-
-/** In the data dir, beside the index; `.1` is the one rotated file. */
-export const QUERY_LOG_FILE = "query-log.jsonl";
 
 /** Where a search came from. */
 export type SearchEndpoint = "ragdown_recall" | "ragdown_context" | "/api/search";
@@ -61,92 +53,70 @@ export interface ReadRecord {
 
 export type QueryRecord = SearchRecord | ReadRecord;
 
+/** Where the query log's records are kept: the database under `serve`, a file under `stdio`. */
+export interface QueryLogStore {
+  /**
+   * Takes a record, without making the caller wait for it to be saved.
+   *
+   * @param record - The record.
+   *
+   * @remarks
+   * Never throws: a record that cannot be saved is lost, and the log says so once.
+   */
+  append(record: QueryRecord): void;
+  /** Every record, oldest first, the ones just appended included. */
+  records(): Promise<QueryRecord[]>;
+  /** Deletes every record. */
+  clear(): Promise<void>;
+  /** Saves what is still to be saved, for a limited time. */
+  close(): Promise<void>;
+}
+
 /**
  * The opt-in record of how search is used (`RAGDOWN_QUERY_LOG`, or the web UI's server settings):
- * every search and hook call with its hits, and every read, as JSON lines in the data dir. Never
- * sent anywhere. Off, it writes nothing. Each process appends on its own, so a reader and the
- * primary share one file; an append is one `write`, which keeps their lines whole.
+ * every search and hook call with its hits, and every read. Never sent anywhere. Off, it writes
+ * nothing.
  */
 export class QueryLog {
-  readonly path: string;
-  private readonly config: Config;
-  private failed = false;
+  private readonly config: Pick<Config, "queryLog">;
+  private readonly store: QueryLogStore;
 
-  constructor(config: Config) {
+  /**
+   * @param config - Read for `queryLog` at every record, since a settings change updates it in place.
+   * @param store - Where the records go.
+   */
+  constructor(config: Pick<Config, "queryLog">, store: QueryLogStore) {
     this.config = config;
-    this.path = join(config.dataDir, QUERY_LOG_FILE);
-  }
-
-  get enabled(): boolean {
-    return this.config.queryLog;
+    this.store = store;
   }
 
   /** Record a search, when the log is on. */
   search(record: Omit<SearchRecord, "kind" | "time">): void {
-    if (this.enabled) {
-      this.append({ kind: "search", time: new Date().toISOString(), ...record });
+    if (this.config.queryLog) {
+      this.store.append({ kind: "search", time: new Date().toISOString(), ...record });
     }
   }
 
   /** Record a read, when the log is on. */
   read(scope: string, path: string): void {
-    if (this.enabled) {
-      this.append({ kind: "read", time: new Date().toISOString(), scope, path });
+    if (this.config.queryLog) {
+      this.store.append({ kind: "read", time: new Date().toISOString(), scope, path });
     }
   }
 
-  /** Every record, oldest first, the rotated file's included; a line that does not parse is skipped. */
-  async records(): Promise<QueryRecord[]> {
-    const records: QueryRecord[] = [];
-    for (const file of [`${this.path}.1`, this.path]) {
-      let text: string;
-      try {
-        text = await readFile(file, "utf8");
-      } catch (error) {
-        if (hasCode(error, "ENOENT")) {
-          continue;
-        }
-        throw error;
-      }
-      for (const line of text.split("\n")) {
-        if (!line) {
-          continue;
-        }
-        try {
-          const record: unknown = JSON.parse(line);
-          if (isRecord(record) && (record.kind === "search" || record.kind === "read")) {
-            records.push(record as unknown as QueryRecord);
-          }
-        } catch {
-          // A line cut short by a crash mid-write.
-        }
-      }
-    }
-    return records;
+  /** Every record, oldest first. */
+  records(): Promise<QueryRecord[]> {
+    return this.store.records();
   }
 
-  /** Delete every record. */
-  async clear(): Promise<void> {
-    await rm(this.path, { force: true });
-    await rm(`${this.path}.1`, { force: true });
+  /** Delete every record, whether or not the log is on. */
+  clear(): Promise<void> {
+    return this.store.clear();
   }
 
-  private append(record: QueryRecord): void {
-    const line = `${JSON.stringify(record)}\n`;
-    try {
-      const size = statSync(this.path, { throwIfNoEntry: false })?.size ?? 0;
-      if (size > 0 && size + line.length > defaults.queryLogMaxBytes) {
-        renameSync(this.path, `${this.path}.1`);
-      }
-      appendFileSync(this.path, line);
-      this.failed = false;
-    } catch (error) {
-      // Said once, not on every search: a log that cannot be written must not fail the search.
-      if (!this.failed) {
-        console.error(`[ragdown] cannot write the query log ${this.path}: ${errorMessage(error)}`);
-      }
-      this.failed = true;
-    }
+  /** Save what is still to be saved. For a shutdown, once nothing searches any more. */
+  close(): Promise<void> {
+    return this.store.close();
   }
 }
 

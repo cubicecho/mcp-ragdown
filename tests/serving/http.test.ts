@@ -1,4 +1,4 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -14,6 +14,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../../server/core/config.ts";
 import { applySettings } from "../../server/core/server-settings.ts";
+import type { DatabaseClient } from "../../server/db/client.ts";
+import { insertRecords } from "../../server/db/query-log-rows.ts";
+import { QueryLogTable } from "../../server/db/query-log-table.ts";
+import { queryLog as queryLogTable } from "../../server/db/schema.ts";
 import { findSavedSettings } from "../../server/db/settings-store.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
 import {
@@ -21,7 +25,12 @@ import {
   createHttpServer,
   type HttpOptions,
 } from "../../server/serving/http.ts";
-import type { LoggedHit, QueryRecord } from "../../server/usage/query-log.ts";
+import {
+  type LoggedHit,
+  QueryLog,
+  type QueryLogStore,
+  type QueryRecord,
+} from "../../server/usage/query-log.ts";
 import { eventually, type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
 
 let database: TestDatabase;
@@ -39,12 +48,18 @@ afterEach(async () => {
 });
 
 /** A server in folders mode over one folder, `ops`, with MCP on. */
-async function serve(env: Record<string, string>, options: HttpOptions = {}) {
+async function serve(
+  env: Record<string, string>,
+  options: HttpOptions = {},
+  store: QueryLogStore = new QueryLogTable(database.client),
+) {
   const t = await tempSetup(env, "folders");
   closers.push(t.cleanup);
   await t.write("ops/backups.md", "# Backups\n\n## Restore\n\nRun pg_restore twice on postgres.");
   await t.write("ops/.ragdown.json", JSON.stringify({ title: "Operations", mcp: true }));
-  const rag = await Ragdown.start(t.config);
+  const queryLog = new QueryLog(t.config, store);
+  closers.push(() => queryLog.close());
+  const rag = await Ragdown.start(t.config, queryLog);
   closers.push(() => rag.close());
   await rag.sync(false);
   const webDir = join(t.root, "web");
@@ -1041,33 +1056,69 @@ describe("HTTP server", () => {
         enabled: true,
         summary: { searches: 3, hook: { calls: 1 }, reads: { total: 1, after_search: 1 } },
       });
-      const lines = (await readFile(join(t.config.dataDir, "query-log.jsonl"), "utf8"))
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line));
-      expect(lines.map((line) => line.endpoint ?? line.kind)).toEqual([
+      const rows = await database.client
+        .select()
+        .from(queryLogTable)
+        .orderBy(queryLogTable.at, queryLogTable.id);
+      expect(rows.map((row) => row.endpoint ?? row.kind)).toEqual([
         "ragdown_recall",
         "ragdown_context",
         "read",
         "/api/search",
       ]);
       // Paths are the docs dir's, whichever endpoint answered, so reads match searches across them.
-      expect(lines[0].hits[0]).toMatchObject({ path: "ops/backups.md" });
-      expect(lines[2]).toMatchObject({ scope: "ops", path: "ops/backups.md" });
-      expect(lines[3].hits[0]).toMatchObject({ path: "ops/backups.md" });
-      expect(lines[1].hook.injected[0]).toMatchObject({ path: "ops/backups.md" });
+      expect(rows[0]?.hits?.[0]).toMatchObject({ path: "ops/backups.md" });
+      expect(rows[2]).toMatchObject({ scope: "ops", path: "ops/backups.md" });
+      expect(rows[3]?.hits?.[0]).toMatchObject({ path: "ops/backups.md" });
+      expect(rows[1]?.hook?.injected[0]).toMatchObject({ path: "ops/backups.md" });
+      // The text of the document that every one of them returned.
+      expect(JSON.stringify(rows)).not.toContain("twice on postgres");
+      expect(await readdir(t.config.dataDir)).not.toContain("query-log.jsonl");
 
       expect(await usage("DELETE")).toMatchObject({ enabled: true, summary: { searches: 0 } });
       expect((await fetch(`${t.url}/api/query-log`, { method: "PUT", headers })).status).toBe(405);
     },
   );
 
+  it.each(
+    BOTH_ERAS.flatMap(([era, via]) => [
+      { era, via, fault: "fails", insert: () => Promise.reject(new Error("disk full")) },
+      { era, via, fault: "never answers", insert: () => new Promise<never>(() => undefined) },
+    ]),
+  )(
+    "answers searches and hook calls while a write to the log $fault, $era era",
+    async ({ via, insert }) => {
+      const client = { insert: () => ({ values: insert }) } as unknown as DatabaseClient;
+      const t = await serve(
+        { RAGDOWN_TOKEN: "secret", RAGDOWN_QUERY_LOG: "true" },
+        {},
+        new QueryLogTable(client, { flushMs: 0, pendingRows: 2, closeMs: 50 }),
+      );
+      const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      closers.push(async () => errors.mockRestore());
+      const mcp = await mcpClient(via, `${t.url}/mcp/ops`, auth("secret"));
+
+      for (let turn = 0; turn < 5; turn++) {
+        for (const call of [
+          { name: "ragdown_recall", arguments: { query: "pg_restore" } },
+          { name: "ragdown_context", arguments: { prompt: "how do I restore postgres?" } },
+        ]) {
+          const { content, isError } = (await mcp.callTool(call)) as CallToolResult;
+          expect(isError).toBeFalsy();
+          expect(JSON.stringify(content)).toContain("backups.md");
+        }
+      }
+
+      const complaints = errors.mock.calls.filter(([line]) =>
+        String(line).startsWith("[db] cannot write the query log"),
+      );
+      expect(complaints).toHaveLength(1);
+    },
+  );
+
   it("sums a log up, and clears it on a read-only server", async () => {
     const t = await serve({ RAGDOWN_TOKEN: "secret", RAGDOWN_READ_ONLY: "true" });
-    await writeFile(
-      join(t.config.dataDir, "query-log.jsonl"),
-      LOGGED_RECORDS.map((record) => `${JSON.stringify(record)}\n`).join(""),
-    );
+    await insertRecords(database.client, LOGGED_RECORDS);
     const usage = async (method: string) => {
       const response = await fetch(`${t.url}/api/query-log`, { method, headers: auth("secret") });
       return { status: response.status, body: await response.json() };

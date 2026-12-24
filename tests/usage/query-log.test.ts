@@ -7,6 +7,7 @@ import {
   type QueryRecord,
   type SearchRecord,
 } from "../../server/usage/query-log.ts";
+import { QueryLogFile, queryLogFiles } from "../../server/usage/query-log-file.ts";
 import { summarize } from "../../server/usage/usage-summary.ts";
 import { tempSetup } from "../helpers.ts";
 
@@ -21,7 +22,12 @@ async function log(env: Record<string, string> = {}) {
   const t = await tempSetup(env);
   cleanups.push(t.cleanup);
   await mkdir(t.config.dataDir, { recursive: true });
-  return new QueryLog(t.config);
+  const { current, rotated } = queryLogFiles(t.config.dataDir);
+  return {
+    queryLog: new QueryLog(t.config, new QueryLogFile(t.config.dataDir)),
+    current,
+    rotated,
+  };
 }
 
 const hit = (path: string, similarity: number): LoggedHit => ({
@@ -59,20 +65,20 @@ const hook = (injected: LoggedHit[], skipped?: "short") => ({
   injected,
 });
 
-describe("QueryLog", () => {
+describe("QueryLog in a file", () => {
   it("writes nothing while off", async () => {
-    const queryLog = await log();
+    const { queryLog, current } = await log();
     queryLog.search({ endpoint: "ragdown_recall", scope: "ops", query: "x", hits: [], ms: 1 });
     queryLog.read("ops", "ops/a.md");
     expect(await queryLog.records()).toEqual([]);
-    await expect(stat(queryLog.path)).rejects.toThrow();
+    await expect(stat(current)).rejects.toThrow();
   });
 
   it("appends searches and reads as JSON lines, skipping a torn one, and clears them", async () => {
-    const queryLog = await log({ RAGDOWN_QUERY_LOG: "true" });
+    const { queryLog, current } = await log({ RAGDOWN_QUERY_LOG: "true" });
     queryLog.search({ endpoint: "ragdown_recall", scope: "ops", query: "pg", hits: [], ms: 1 });
-    await writeFile(queryLog.path, `${await readFile(queryLog.path, "utf8")}{"kind":"sea`);
-    await writeFile(queryLog.path, `${await readFile(queryLog.path, "utf8")}\n`);
+    await writeFile(current, `${await readFile(current, "utf8")}{"kind":"sea`);
+    await writeFile(current, `${await readFile(current, "utf8")}\n`);
     queryLog.read("ops", "ops/a.md");
     const records = await queryLog.records();
     expect(records.map((record) => record.kind)).toEqual(["search", "read"]);
@@ -82,17 +88,17 @@ describe("QueryLog", () => {
   });
 
   it("rotates to one .1 file at its size limit and reads both, oldest first", async () => {
-    const queryLog = await log({ RAGDOWN_QUERY_LOG: "true" });
+    const { queryLog, current, rotated } = await log({ RAGDOWN_QUERY_LOG: "true" });
     const old = JSON.stringify({
       kind: "read",
       time: "2026-01-01T00:00:00Z",
       scope: "",
       path: "old.md",
     });
-    await writeFile(queryLog.path, `${old}\n`.padEnd(defaults.queryLogMaxBytes, " "));
+    await writeFile(current, `${old}\n`.padEnd(defaults.queryLogMaxBytes, " "));
     queryLog.read("ops", "ops/new.md");
-    expect((await stat(`${queryLog.path}.1`)).size).toBe(defaults.queryLogMaxBytes);
-    expect((await stat(queryLog.path)).size).toBeLessThan(200);
+    expect((await stat(rotated)).size).toBe(defaults.queryLogMaxBytes);
+    expect((await stat(current)).size).toBeLessThan(200);
     expect((await queryLog.records()).map((record) => (record as { path: string }).path)).toEqual([
       "old.md",
       "ops/new.md",

@@ -117,7 +117,20 @@ export const defaults = Object.freeze({
   queryLog: false,
   /** `RAGDOWN_LAN_ADVERTISE`: off, since announcing the server to the network is the user's call. */
   lanAdvertise: false,
-  /** The query log's size before it is rotated; one rotated file is kept beside it. */
+  /** How long a record waits in memory for others to be saved with: a crash loses at most these. */
+  queryLogFlushMs: 250,
+  /**
+   * Records per insert. PGlite runs in the server's own thread: 50 hold every request up for about
+   * 7 ms.
+   */
+  queryLogBatchRows: 50,
+  /** Records kept waiting for a database that does not answer; past this, new ones are dropped. */
+  queryLogPendingRows: 1000,
+  /** Records per query when the log is read. 10,000 at once hold every request up for 400 ms. */
+  queryLogPageRows: 250,
+  /** How long a shutdown waits for the last records. Docker kills the container after 10 s. */
+  queryLogCloseMs: 2000,
+  /** `stdio` only. The log file's size before it is rotated; one rotated file is kept beside it. */
   queryLogMaxBytes: 10 * 1024 * 1024,
   /** How soon after a search a read of one of its hits counts as that hit having been used. */
   queryLogFeedbackMs: 10 * 60 * 1000,

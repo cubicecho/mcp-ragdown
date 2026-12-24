@@ -4,12 +4,15 @@ import {
   boolean,
   check,
   doublePrecision,
+  index,
+  jsonb,
   pgTable,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { SearchRecord } from "../usage/query-log.ts";
 
 /**
  * The server settings saved from the web UI, in one row. A null column is a setting nobody saved,
@@ -43,5 +46,40 @@ export const serverSettings = pgTable(
   (table) => [
     uniqueIndex("uq_server_settings_singleton").on(table.singleton),
     check("ck_server_settings_singleton", sql`${table.singleton}`),
+  ],
+);
+
+/**
+ * The query log: a row for each search and each read. A row's kind says which columns it has. No
+ * column holds a document's text.
+ */
+export const queryLog = pgTable(
+  "query_log",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    kind: text("kind").$type<"search" | "read">().notNull(),
+    /** When it was asked, to the millisecond. */
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    /** The endpoint's directory relative to the docs dir; `*` for the root endpoint. */
+    scope: text("scope").notNull(),
+    endpoint: text("endpoint").$type<SearchRecord["endpoint"]>(),
+    query: text("query"),
+    /** Null for a search without filters. */
+    filters: jsonb("filters").$type<NonNullable<SearchRecord["filters"]>>(),
+    hits: jsonb("hits").$type<SearchRecord["hits"]>(),
+    /** How long the search took, in milliseconds. */
+    ms: doublePrecision("ms"),
+    /** What the hook's gates did; null for a search that was not a hook call. */
+    hook: jsonb("hook").$type<NonNullable<SearchRecord["hook"]>>(),
+    /** The document read, relative to the docs dir. */
+    path: text("path"),
+  },
+  (table) => [
+    index("idx_query_log_at_id").on(table.at, table.id),
+    check(
+      "ck_query_log_kind",
+      sql`(${table.kind} = 'search' and num_nulls(${table.endpoint}, ${table.query}, ${table.hits}, ${table.ms}) = 0 and ${table.path} is null)
+        or (${table.kind} = 'read' and ${table.path} is not null and num_nonnulls(${table.endpoint}, ${table.query}, ${table.filters}, ${table.hits}, ${table.ms}, ${table.hook}) = 0)`,
+    ),
   ],
 );
