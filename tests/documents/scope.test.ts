@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../../server/core/config.ts";
 import { applySettings } from "../../server/core/server-settings.ts";
 import { openScope, Scope } from "../../server/documents/scope.ts";
+import type { HookOverrides } from "../../server/hook/hook-settings.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
 import { tempSetup } from "../helpers.ts";
 
@@ -224,7 +225,8 @@ describe("Scope", () => {
       "work/backups.md",
       "# Backups\n\n## Restore\n\nRun pg_restore twice on postgres.",
     );
-    const rag = await Ragdown.start(t.config);
+    let own: HookOverrides = {};
+    const rag = await Ragdown.start(t.config, async () => own);
     closers.push(() => rag.close());
     await rag.sync(false);
     const work = new Scope(rag, "work");
@@ -232,12 +234,12 @@ describe("Scope", () => {
     expect(await work.context(prompt)).toBeDefined();
 
     // No similarity reaches 2, so the folder's own floor silences the hook; read per call.
-    await t.write("work/.ragdown.json", JSON.stringify({ hook: { min_score: 2 } }));
+    own = { min_score: 2 };
     expect(await work.context(prompt)).toBeUndefined();
     expect(await work.context(prompt, undefined, { minScore: 0 })).toBeDefined();
 
-    // An invalid override is skipped, and the environment's default applies again.
-    await t.write("work/.ragdown.json", JSON.stringify({ hook: { min_score: "high" } }));
+    // Taken away again, the environment's default applies.
+    own = {};
     expect(await work.context(prompt)).toBeDefined();
   });
 
@@ -342,7 +344,8 @@ describe("Scope", () => {
       "work/backups.md",
       "# Backups\n\n## Restore\n\nRun pg_restore twice on postgres.",
     );
-    const rag = await Ragdown.start(t.config);
+    let own: HookOverrides = {};
+    const rag = await Ragdown.start(t.config, async () => own);
     closers.push(() => rag.close());
     await rag.sync(false);
     const work = new Scope(rag, "work");
@@ -353,13 +356,13 @@ describe("Scope", () => {
     applySettings(t.config, { hook: { min_score: 2 } });
     expect(await work.context(prompt)).toBeUndefined();
 
-    await t.write("work/.ragdown.json", JSON.stringify({ hook: { min_score: 0 } }));
+    own = { min_score: 0 };
     expect(await work.context(prompt)).toBeDefined();
-    await t.write("work/.ragdown.json", JSON.stringify({ hook: { min_score: 3 } }));
+    own = { min_score: 3 };
     expect(await work.context(prompt, undefined, { minScore: 0 })).toBeDefined();
 
     // Taken away again, the environment's applies.
-    await t.write("work/.ragdown.json", "{}");
+    own = {};
     applySettings(t.config, {});
     expect(await work.context(prompt)).toBeDefined();
   });

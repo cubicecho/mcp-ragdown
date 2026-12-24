@@ -44,7 +44,7 @@ claude mcp add ragdown -e RAGDOWN_DOCS_DIR=$HOME/notes/work -- node $PWD/server/
         <code>~/.cache/ragdown/</code>. Claude now has <code>ragdown_recall</code> and <code>ragdown_read_doc</code>,
         and calls them itself when the documents might help. Ask it something your documents answer.</p>
       <p class="callout"><strong>Over stdio, you chose the folder.</strong> The whole of <code>RAGDOWN_DOCS_DIR</code>
-        is served, whatever its <code>.ragdown.json</code> says. Open as many Claude Code sessions on it as you like:
+        is served. Open as many Claude Code sessions on it as you like:
         the first process indexes and watches; the rest search the same index.</p>
     </div>
 
@@ -105,8 +105,7 @@ curl localhost:3300/healthz                     <span class="cmt"># "ok": true</
       <div class="step-head"><span class="step-num">4</span><h2>Turn MCP on and connect</h2></div>
       <p>Every folder starts <strong>human-only</strong>: indexed and searchable in the web UI, but no MCP endpoint,
         no recall hits and no hook context. Open <strong>Settings → Folders</strong>, edit a folder agents should read and turn on
-        <strong>Serve over MCP</strong>. The switch writes <code>"mcp": true</code> to the folder's
-        <code>.ragdown.json</code>, so you can also set it by hand.</p>
+        <strong>Serve over MCP</strong>. The change applies at once.</p>
       <figure class="shot">
         <div class="browser">
           <div class="browser-bar"><span></span><span></span><span></span><em>localhost:3300/settings</em></div>

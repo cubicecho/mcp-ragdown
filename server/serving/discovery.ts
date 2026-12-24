@@ -8,7 +8,7 @@ import {
 } from "@cubicecho/mcp-discovery/mdns";
 import type { Config } from "../core/config.ts";
 import { errorMessage } from "../core/errors.ts";
-import { listFolders } from "../folders/folder-settings.ts";
+import type { Folders } from "../folders/folders.ts";
 
 /** Bare `/mcp`, the endpoint over every folder with MCP on. */
 const ROOT_PATH = "/mcp";
@@ -21,6 +21,7 @@ const AUTH_HEADER = "Authorization";
  * with MCP on.
  *
  * @param config - The running config.
+ * @param folders - The folders.
  * @param [host] - The machine's hostname, which keeps two servers on one network apart.
  * @returns One announcement for each endpoint, under a name of its own.
  *
@@ -30,6 +31,7 @@ const AUTH_HEADER = "Authorization";
  */
 export async function announcedEndpoints(
   config: Config,
+  folders: Folders,
   host: string = hostname(),
 ): Promise<AdvertiseOptions[]> {
   const requiredHeaders = config.http.secureLocalNet ? [] : [AUTH_HEADER];
@@ -43,10 +45,10 @@ export async function announcedEndpoints(
   });
 
   const root = config.rootMcp ? [endpoint(serverName, ROOT_PATH)] : [];
-  const folders = await listFolders(config.docsDir);
+  const all = await folders.list();
   return [
     ...root,
-    ...folders
+    ...all
       .filter((folder) => folder.mcp)
       .map(({ name }) =>
         endpoint(`${serverName}: ${name}`, `${ROOT_PATH}/${encodeURIComponent(name)}`),
@@ -79,6 +81,7 @@ function uniqueNames(): (name: string) => string {
  * Announces the server's MCP endpoints on the local network, while `config.lanAdvertise` is on.
  *
  * @param config - The running config, read on every `sync`.
+ * @param folders - The folders, read on every `sync`.
  * @param [start] - Announces one endpoint, in place of mDNS.
  * @returns The advertiser, which announces nothing until its first `sync`.
  *
@@ -86,7 +89,11 @@ function uniqueNames(): (name: string) => string {
  * Each `sync` reads the folders again, after the one before it has finished. One after `close`
  * announces nothing.
  */
-export function createLanAnnouncer(config: Config, start?: AdvertiserDeps["start"]): Advertiser {
+export function createLanAnnouncer(
+  config: Config,
+  folders: Folders,
+  start?: AdvertiserDeps["start"],
+): Advertiser {
   let endpoints: AdvertiseOptions[] = [];
   let isClosed = false;
   const advertiser = createAdvertiser({
@@ -97,7 +104,7 @@ export function createLanAnnouncer(config: Config, start?: AdvertiserDeps["start
   });
 
   const announce = async () => {
-    endpoints = config.lanAdvertise ? await announcedEndpoints(config) : [];
+    endpoints = config.lanAdvertise ? await announcedEndpoints(config, folders) : [];
     await advertiser.sync();
   };
   let last: Promise<void> = Promise.resolve();

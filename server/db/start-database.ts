@@ -11,6 +11,7 @@ import {
   MIGRATIONS_DIR,
   openDatabase,
 } from "./client.ts";
+import { importFolderSettings } from "./import-folder-settings.ts";
 import { importQueryLog } from "./import-query-log.ts";
 import { importSettingsFile } from "./import-settings-file.ts";
 import { pruneRecords } from "./query-log-rows.ts";
@@ -49,6 +50,7 @@ export async function startDatabase(
       await refuseNewerDatabase(database.client);
       await database.migrate();
       await importSettingsFile(database.client, config.docsDir);
+      await importFolderSettings(database.client, config.docsDir);
       await importQueryLog(database.client, config.dataDir);
       await pruneQueryLog(database.client);
     }, signal);

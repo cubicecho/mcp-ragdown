@@ -419,3 +419,16 @@ granite-small    on          23.15, 23.65  30.95, 30.93      22.59, 22.28  31.84
 With the log in the database, turning it on moves a median by 0.12 ms at most. `granite-small`'s p95
 is up to 2.7 ms higher than 7.1.0's, but with the log off as much as with it on, so the log's writes
 are not the cause.
+
+Folder settings moved from a file to the database: a call now makes two one-row queries on PGlite, one
+for the endpoint and one for the folder's hook defaults, which costs 1 to 2 ms. Other work was loading
+the machine, so read the p95s loosely. Repeated in alternation for `hash`, the two pairs that ran while
+it was quiet moved the median from 12.79 to 13.86 ms and from 14.03 to 15.71 ms:
+
+```
+embedder         query log   median ms, file   database     p95 ms, file   database
+hash             off                   12.33      13.72            15.65      15.86
+hash             on                    12.41      13.84            15.60      15.93
+granite-small    off                   23.08      23.85            43.70      32.58
+granite-small    on                    22.85      24.13            40.80      32.14
+```

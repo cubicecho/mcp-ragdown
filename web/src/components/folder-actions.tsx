@@ -37,7 +37,7 @@ import {
 } from "@/lib/queries";
 import type { SlotNode } from "@/lib/utils";
 
-/** A new top-level folder: the directory and its `.ragdown.json`. Human-only unless MCP is on. */
+/** A new top-level folder: the directory and its settings. Human-only unless MCP is on. */
 export function CreateFolder({
   triggerSlot,
   onCreated,
@@ -165,7 +165,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
       title={`Edit ${folder.title}`}
       description={
         <>
-          Kept in <Code>{folder.name}/.ragdown.json</Code>.
+          Settings of the folder <Code>{folder.name}</Code>, kept by the server.
         </>
       }
       hasUnsavedChanges={changed}

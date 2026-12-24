@@ -1,4 +1,5 @@
 import { type Config, loadConfig } from "./core/config.ts";
+import { defaults } from "./core/defaults.ts";
 import { errorMessage } from "./core/errors.ts";
 
 /**
@@ -30,6 +31,7 @@ export async function serve(config: Config): Promise<void> {
     { QueryLogTable },
     { QueryLog },
     { createLanAnnouncer },
+    { Folders },
   ] = await Promise.all([
     import("./serving/engine.ts"),
     import("./serving/app.ts"),
@@ -41,6 +43,7 @@ export async function serve(config: Config): Promise<void> {
     import("./db/query-log-table.ts"),
     import("./usage/query-log.ts"),
     import("./serving/discovery.ts"),
+    import("./folders/folders.ts"),
   ]);
   assertAuthConfigured(config);
   const onLost = (error: Error) => {
@@ -65,12 +68,19 @@ export async function serve(config: Config): Promise<void> {
   try {
     // What the web UI saved wins over the environment it was started with.
     applySettings(config, saved);
+    const folders = new Folders(config.docsDir, database.client);
+    await folders.forgetMissing();
+    // A folder deleted outside the server and made again by hand must not find its old settings.
+    const forgetting = setInterval(() => {
+      // Logged where it fails, and tried again the next time.
+      folders.forgetMissing().catch(() => undefined);
+    }, defaults.forgetFoldersIntervalMs);
     const queryLog = new QueryLog(config, new QueryLogTable(database.client));
-    const ready = Ragdown.start(config, queryLog);
+    const ready = Ragdown.start(config, (folder) => folders.hookDefaults(folder), queryLog);
     ready.catch(abandon);
     // Follows `config.lanAdvertise`, which a settings change updates in place; the HTTP server
     // listens on every interface, so an announcement always names an address the LAN can reach.
-    const announcer = createLanAnnouncer(config);
+    const announcer = createLanAnnouncer(config, folders);
     const mcp = createMcpDoor();
     const app = createApp({
       ready,
@@ -86,6 +96,7 @@ export async function serve(config: Config): Promise<void> {
         return;
       }
       isStopping = true;
+      clearInterval(forgetting);
       try {
         // First, so the goodbye goes out while the server can still answer.
         await announcer.close();

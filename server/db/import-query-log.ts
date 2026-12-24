@@ -4,12 +4,12 @@ import { defaults } from "../core/defaults.ts";
 import type { LoggedHit, QueryRecord } from "../usage/query-log.ts";
 import { jsonLines, queryLogFiles } from "../usage/query-log-file.ts";
 import { type DatabaseClient, databaseReason } from "./client.ts";
+import { hasImported, recordImport } from "./folder-store.ts";
 import { insertRecords } from "./query-log-rows.ts";
-import { dataImports } from "./schema.ts";
 import { setAside } from "./set-aside.ts";
 
-/** What `data_imports` calls the import of the query log's files. */
-const QUERY_LOG_IMPORT = "query-log";
+/** The name this import is recorded under. */
+const IMPORT_NAME = "query-log-files";
 
 const time = z.iso.datetime();
 const loggedHit: z.ZodType<LoggedHit> = z.object({
@@ -66,12 +66,14 @@ export async function importQueryLog(
   const { rotated, current } = queryLogFiles(dataDir);
   const files = [rotated, current].filter((path) => existsSync(path));
   try {
+    if (await hasImported(client, IMPORT_NAME)) {
+      return;
+    }
     const importedRows = await client.transaction(async (tx) => {
-      const isFirst = await recordImport(tx);
-      return isFirst ? importFiles(tx, files, keepRows) : undefined;
+      await recordImport(tx, IMPORT_NAME);
+      return importFiles(tx, files, keepRows);
     });
-    const hasNothingToSay = importedRows === undefined || files.length === 0;
-    if (hasNothingToSay) {
+    if (files.length === 0) {
       return;
     }
     const outcomes = await Promise.all(files.map(setAside));
@@ -81,21 +83,6 @@ export async function importQueryLog(
       `[db] the query log's files in ${dataDir} were not imported, and the next start tries again: ${databaseReason(error)}`,
     );
   }
-}
-
-/**
- * Records that the query log's import has run.
- *
- * @param client - The transaction the import runs in.
- * @returns False when it had run before.
- */
-async function recordImport(client: DatabaseClient): Promise<boolean> {
-  const recorded = await client
-    .insert(dataImports)
-    .values({ name: QUERY_LOG_IMPORT })
-    .onConflictDoNothing({ target: dataImports.name })
-    .returning({ id: dataImports.id });
-  return recorded.length > 0;
 }
 
 /**

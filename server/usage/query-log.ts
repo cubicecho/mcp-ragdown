@@ -3,7 +3,7 @@ import type { Config } from "../core/config.ts";
 import type { HookTrace } from "../hook/hook-context.ts";
 import type { Hit } from "../indexing/store.ts";
 
-/** Where a search came from. */
+/** Where a search came from. `/api/search` means the web UI. */
 export type SearchEndpoint = "ragdown_recall" | "ragdown_context" | "/api/search";
 
 /** A hit as the log keeps it: enough to judge the ranking again, none of the text. */
@@ -17,7 +17,7 @@ export interface LoggedHit {
   sources: Hit["sources"];
 }
 
-/** One search: a `ragdown_recall`, a `ragdown_context` or an `/api/search`. */
+/** One search: a `ragdown_recall`, a `ragdown_context` or one from the web UI. */
 export interface SearchRecord {
   kind: "search";
   time: string;
