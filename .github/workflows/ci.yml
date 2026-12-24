@@ -141,6 +141,21 @@ jobs:
           echo '::error::the container never indexed the folder on :3000'
           exit 1
 
+      # Docker runs the image's own HEALTHCHECK, which reads /healthz.
+      - name: Docker reports the container healthy
+        run: |
+          for _ in $(seq 1 60); do
+            health="$(docker inspect --format '{{.State.Health.Status}}' mcp-ragdown-ci)"
+            if [ "$health" = healthy ]; then
+              curl -fsS localhost:3000/healthz
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the container is $health, not healthy"
+          docker inspect --format '{{json .State.Health}}' mcp-ragdown-ci
+          exit 1
+
       - name: Logs, if it did not
         if: failure()
         run: docker logs mcp-ragdown-ci || true

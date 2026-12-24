@@ -1,12 +1,11 @@
 // The client integrations under `integrations/`: the Claude Code plugin's manifests checked against the tools a real
 // endpoint lists and the README's hook JSON, and the OpenCode plugin driven against a real `serve`.
 import { readFile } from "node:fs/promises";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Ragdown } from "../server/serving/engine.ts";
-import { createHttpServer } from "../server/serving/http.ts";
 import { type TestDatabase, tempSetup, testDatabase } from "./helpers.ts";
+import { serveApp } from "./serve-app.ts";
 
 const repo = join(import.meta.dirname, "..");
 const pluginDir = join(repo, "integrations/claude-code/ragdown");
@@ -42,11 +41,9 @@ async function serve(env: Record<string, string> = {}) {
   const rag = await Ragdown.start(t.config);
   closers.push(() => rag.close());
   await rag.sync(false);
-  const server = createHttpServer(Promise.resolve(rag), t.config, database);
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  closers.push(() => new Promise((done) => server.close(() => done())));
-  closers.push(() => server.closeMcp());
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/ops`;
+  const app = await serveApp({ ready: Promise.resolve(rag), config: t.config, database });
+  closers.push(app.close);
+  return `${app.url}/mcp/ops`;
 }
 
 /** The tools an endpoint lists, with their input schemas, over plain JSON-RPC. */

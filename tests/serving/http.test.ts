@@ -1,5 +1,5 @@
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
-import { createServer, request } from "node:http";
+import { createServer, type IncomingHttpHeaders, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import {
@@ -13,15 +13,14 @@ import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../../server/core/config.ts";
+import { defaults } from "../../server/core/defaults.ts";
 import { applySettings } from "../../server/core/server-settings.ts";
 import { findSavedSettings } from "../../server/db/settings-store.ts";
+import type { AppDeps } from "../../server/serving/app.ts";
+import { assertAuthConfigured } from "../../server/serving/bearer-auth.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
-import {
-  assertAuthConfigured,
-  createHttpServer,
-  type HttpOptions,
-} from "../../server/serving/http.ts";
 import { eventually, type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
+import { serveApp } from "../serve-app.ts";
 
 let database: TestDatabase;
 beforeAll(async () => {
@@ -38,7 +37,7 @@ afterEach(async () => {
 });
 
 /** A server in folders mode over one folder, `ops`, with MCP on. */
-async function serve(env: Record<string, string>, options: HttpOptions = {}) {
+async function serve(env: Record<string, string>, options: Partial<AppDeps> = {}) {
   const t = await tempSetup(env, "folders");
   closers.push(t.cleanup);
   await t.write("ops/backups.md", "# Backups\n\n## Restore\n\nRun pg_restore twice on postgres.");
@@ -50,12 +49,10 @@ async function serve(env: Record<string, string>, options: HttpOptions = {}) {
   await mkdir(join(webDir, "assets"), { recursive: true });
   await writeFile(join(webDir, "index.html"), "<!doctype html><title>ragdown</title>");
   await writeFile(join(webDir, "assets", "app-1.js"), "console.log(1)");
-  const server = createHttpServer(Promise.resolve(rag), t.config, database, { webDir, ...options });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  closers.push(() => new Promise((done) => server.close(() => done())));
-  closers.push(() => server.closeMcp());
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { ...t, rag, url };
+  const ready = Promise.resolve(rag);
+  const app = await serveApp({ ready, config: t.config, database, webDir, ...options });
+  closers.push(app.close);
+  return { ...t, rag, url: app.url };
 }
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -129,6 +126,7 @@ describe("HTTP server", () => {
     expect(down.status).toBe(503);
     // Anyone may ask, so the reason stays in the log.
     expect(await down.json()).toEqual({ ok: false, version: pkg.version });
+    expect((await fetch(`${t.url}/healthz`, { method: "HEAD" })).status).toBe(503);
   });
 
   it("serves status openly and guards /mcp with the token", async () => {
@@ -994,6 +992,145 @@ describe("HTTP server", () => {
   );
 });
 
+describe("GET /healthz", () => {
+  it("answers while the model is still loading", async () => {
+    const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
+    closers.push(t.cleanup);
+    const app = await serveApp({ ready: new Promise(() => undefined), config: t.config, database });
+    closers.push(app.close);
+
+    const answer = await fetch(`${app.url}/healthz`);
+
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ ok: true, version: pkg.version });
+    const status = await (await fetch(`${app.url}/api/status`)).json();
+    expect(status).toMatchObject({ ready: false });
+  });
+});
+
+describe("routing edges", () => {
+  /** An answer as it came over the wire. */
+  interface RawAnswer {
+    status: number;
+    headers: IncomingHttpHeaders;
+    text: string;
+  }
+
+  /**
+   * A request whose path is sent as it is written, where `fetch` would resolve `..` first.
+   *
+   * @param url - The server.
+   * @param method - The HTTP method.
+   * @param path - The request target.
+   * @param [headers] - Its headers.
+   * @returns The answer.
+   */
+  const send = (
+    url: string,
+    method: string,
+    path: string,
+    headers: Record<string, string> = {},
+  ): Promise<RawAnswer> =>
+    new Promise((done, fail) => {
+      const req = request(url, { method, path, headers }, (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          text += chunk;
+        });
+        res.on("end", () => done({ status: res.statusCode ?? 0, headers: res.headers, text }));
+      });
+      req.on("error", fail);
+      req.end();
+    });
+
+  const JSON_TYPE = "application/json";
+  const HTML_TYPE = "text/html; charset=utf-8";
+
+  it.each([
+    { method: "HEAD", path: "/healthz", status: 200, type: JSON_TYPE },
+    { method: "HEAD", path: "/api/status", status: 404, type: JSON_TYPE },
+    { method: "OPTIONS", path: "/api/status", status: 404, type: JSON_TYPE },
+    { method: "POST", path: "/api/status", status: 404, type: JSON_TYPE },
+    { method: "GET", path: "/api/status/", status: 404, type: JSON_TYPE },
+    { method: "GET", path: "/api/docs/", status: 404, type: JSON_TYPE },
+    { method: "GET", path: "/api/%", status: 404, type: JSON_TYPE },
+    { method: "OPTIONS", path: "/api/docs", status: 401, type: JSON_TYPE },
+    { method: "HEAD", path: "/api/docs", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/api/folders/", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/api/folders/%", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/api/folders/a/b", status: 401, type: JSON_TYPE },
+    { method: "OPTIONS", path: "/mcp/ops", status: 401, type: JSON_TYPE },
+    { method: "PUT", path: "/mcp/nope", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/mcp/", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/mcp/%", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/a/../mcp/ops", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/a/%2E%2E/api/docs", status: 401, type: JSON_TYPE },
+    { method: "GET", path: "/API/STATUS", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/MCP/ops", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/mcpx", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/api", status: 200, type: HTML_TYPE },
+    { method: "HEAD", path: "/docs/", status: 200, type: HTML_TYPE },
+    { method: "GET", path: "/..//", status: 200, type: HTML_TYPE },
+    { method: "OPTIONS", path: "/", status: 404, type: JSON_TYPE },
+    { method: "POST", path: "/", status: 404, type: JSON_TYPE },
+  ])("answers $method $path without the token with $status", async (expected) => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const answer = await send(t.url, expected.method, expected.path);
+    expect(answer.status).toBe(expected.status);
+    expect(answer.headers["content-type"]).toBe(expected.type);
+  });
+
+  it.each([
+    { method: "GET", path: "/mcp/", status: 404, error: "Pick a folder: /mcp/<folder>" },
+    { method: "GET", path: "/api/folders/", status: 405, error: "Method not allowed" },
+    { method: "GET", path: "/api/folders/%", status: 405, error: "Method not allowed" },
+    { method: "OPTIONS", path: "/api/docs", status: 405, error: "Method not allowed" },
+    { method: "GET", path: "/mcp/ops/../../api/nope", status: 404, error: "Not found" },
+  ])("answers $method $path with the token with $status", async (expected) => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const answer = await send(t.url, expected.method, expected.path, auth("secret"));
+    expect(answer.status).toBe(expected.status);
+    expect(JSON.parse(answer.text)).toEqual({ error: expected.error });
+  });
+
+  it("never reaches a human-only folder through a dot segment", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    await t.write("private/a.md", "# A");
+    for (const path of ["/mcp/ops/../private", "/mcp/ops/%2E%2E/private"]) {
+      expect((await send(t.url, "GET", path, auth("secret"))).status, path).toBe(404);
+    }
+  });
+
+  it("sends the headers it always has, and no others", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const names = async (path: string) =>
+      Object.keys((await send(t.url, "GET", path)).headers).sort();
+    const always = ["connection", "content-type", "date", "keep-alive", "transfer-encoding"];
+    expect(await names("/api/status")).toEqual(always);
+    expect(await names("/api/docs")).toEqual(always);
+    expect(await names("/")).toEqual(["cache-control", ...always]);
+  });
+
+  it("refuses a body past each route's cap with a 413", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret" });
+    const post = (path: string, padBytes: number) =>
+      fetch(`${t.url}${path}`, {
+        method: "POST",
+        headers: { ...auth("secret"), "content-type": "application/json" },
+        body: JSON.stringify({ path: "ops/a.md", text: "# A", pad: "x".repeat(padBytes) }),
+      });
+
+    const folder = await post("/api/folders", defaults.maxBodyBytes);
+    expect(folder.status).toBe(413);
+    expect(await folder.json()).toEqual({ error: "Body too large" });
+    expect((await post("/mcp/ops", defaults.maxBodyBytes)).status).toBe(413);
+    // An upload may be larger than that, up to a cap of its own.
+    expect((await post("/api/doc", defaults.maxBodyBytes)).status).toBe(201);
+    expect((await post("/api/doc", defaults.maxUploadBytes)).status).toBe(413);
+  });
+});
+
 describe("key-less server/discover", () => {
   const DISCOVER = "server/discover";
   /** Where a 2026-07-28 discover result names the server. */
@@ -1118,12 +1255,9 @@ describe("key-less server/discover", () => {
     const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
     closers.push(t.cleanup);
     await t.write("ops/.ragdown.json", JSON.stringify({ mcp: true }));
-    const server = createHttpServer(new Promise(() => undefined), t.config, database);
-    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-    closers.push(() => new Promise((done) => server.close(() => done())));
-    closers.push(() => server.closeMcp());
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const answer = await post(`${url}/mcp/ops`, DISCOVER);
+    const app = await serveApp({ ready: new Promise(() => undefined), config: t.config, database });
+    closers.push(app.close);
+    const answer = await post(`${app.url}/mcp/ops`, DISCOVER);
     expect(answer.status).toBe(200);
     expect(await resultOf(answer)).toMatchObject({
       _meta: { [SERVER_INFO]: { name: "ragdown-ops" } },

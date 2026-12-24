@@ -4,7 +4,7 @@ import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually, tempSetup } from "./helpers.ts";
+import { eventually, freePort, tempSetup } from "./helpers.ts";
 
 const CLI = join(import.meta.dirname, "../server/cli.ts");
 const START_TIMEOUT_MS = 30_000;
@@ -18,7 +18,11 @@ afterEach(async () => {
   }
 });
 
-/** A command of the CLI, running, with what it wrote and how it ended. */
+/**
+ * A command of the CLI, running, with what it wrote and how it ended.
+ * `start` in index.test.ts is its near copy: that one starts any entry with no auth set, on a docs
+ * dir of its own, where this one has `SECURE_LOCAL_NET` on and the docs dir it is given.
+ */
 function run(command: "serve" | "stdio", env: Record<string, string>) {
   const child: ChildProcess = spawn(process.execPath, [CLI, command], {
     env: {
@@ -44,15 +48,6 @@ function run(command: "serve" | "stdio", env: Record<string, string>) {
   };
   closers.push(() => stop("SIGKILL"));
   return { child, out, exited, stop };
-}
-
-/** A port nothing listens on. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise((done) => probe.close(done));
-  return port;
 }
 
 /** A docs dir as a server of an older version left it: folders, documents, and saved settings. */

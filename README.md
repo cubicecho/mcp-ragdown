@@ -463,8 +463,8 @@ database that a newer one has migrated.
 
 ## Commands and HTTP
 
-`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP, what the
-image runs). Searching, indexing and stats are MCP tools, not commands.
+`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP; the
+image runs the same server from `server/index.ts`). Searching, indexing and stats are MCP tools, not commands.
 
 `serve` exposes these routes:
 
@@ -515,7 +515,7 @@ hold no documents, so they need none; everything it shows comes from the bearer 
   (`io.github.cubicecho.ragdown.<host>/f-<folder>`, or `/root`), the version, and the URL the
   client reached it at.
 
-These are public, with no token needed, like `/api/status`. They name the folders with MCP on and
+These are public, with no token needed, like `/healthz` and `/api/status`. They name the folders with MCP on and
 say whether a bearer token is required, but never carry the token. A human-only folder is not
 listed. Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
 

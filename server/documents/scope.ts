@@ -51,7 +51,7 @@ export type ScopeFilters = Omit<SearchFilters, "pathPrefixes"> & {
  * mode (`stdio`), or — for the web UI only — every folder at once. Every path going in is relative
  * to the scope and every path coming out is made relative to it, so an agent on a scope cannot tell
  * there is anything above it. It is not a security boundary between endpoints that share a token;
- * whether a folder has an endpoint at all is decided in `http.ts`.
+ * whether a folder has an endpoint at all is decided in `mcp-door.ts`.
  */
 export class Scope {
   readonly rag: Ragdown;
