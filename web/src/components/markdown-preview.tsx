@@ -91,7 +91,7 @@ export function MarkdownPreview({
           return <img src={src} alt={alt} {...props} />;
         }
         const target = resolveDocLink(path, src);
-        return target ? <FileImage path={target} alt={alt} /> : <Missing label={alt || src} />;
+        return target ? <FileImage path={target} alt={alt} /> : <Missing label={alt ? alt : src} />;
       },
     }),
     [path, known],
@@ -256,38 +256,40 @@ function useOpenAttachment() {
 /** `![[target]]`: an image is drawn, a document or another file is a link to it. */
 function Embed({ from, target, alt }: { from: string; target: string; alt: string | undefined }) {
   const resolved = useResolve(from, target);
+  const label = alt ? alt : target;
   if (resolved.isError) {
-    return <Missing label={alt || target} />;
+    return <Missing label={label} />;
   }
   if (resolved.data === null) {
     return (
       <span className={BROKEN} title={`Nothing in this folder matches ![[${target}]]`}>
-        {alt || target}
+        {label}
         <span className="sr-only"> (broken embed)</span>
       </span>
     );
   }
   if (!resolved.data) {
-    return <Missing label={alt || target} busy />;
+    return <Missing label={label} busy />;
   }
   const { path, anchor } = resolved.data;
   if (isImagePath(path)) {
     return <FileImage path={path} alt={alt} />;
   }
   if (isMarkdownPath(path)) {
-    return <DocLink path={path} anchor={anchor ?? undefined} label={alt || target} />;
+    return <DocLink path={path} anchor={anchor ?? undefined} label={label} />;
   }
-  return <AttachmentLink path={path} label={alt || target} />;
+  return <AttachmentLink path={path} label={label} />;
 }
 
 /** An image from a folder, shown from a blob URL. */
 function FileImage({ path, alt }: { path: string; alt: string | undefined }) {
   const file = useFileUrl(path);
+  const label = alt ? alt : path;
   if (file.isError) {
-    return <Missing label={alt || path} broken />;
+    return <Missing label={label} broken />;
   }
   if (!file.url) {
-    return <Missing label={alt || path} busy />;
+    return <Missing label={label} busy />;
   }
   return <img src={file.url} alt={alt ?? ""} />;
 }
@@ -308,7 +310,7 @@ function Missing({
         "rounded border border-dashed px-1.5 py-0.5 text-muted-foreground text-xs",
         broken && "border-destructive/60",
       )}
-      aria-busy={busy || undefined}
+      aria-busy={busy ? true : undefined}
     >
       {broken ? "missing image" : "image"}: {label}
     </span>

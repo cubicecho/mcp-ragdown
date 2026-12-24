@@ -161,10 +161,11 @@ export async function recordImport(client: DatabaseClient, name: string): Promis
  */
 function toColumns(changes: FolderChanges): Partial<SettingColumns> {
   const { title, mcp, createdBy, hook = {} } = changes;
+  const trimmedTitle = title?.trim();
   return {
-    ...(title === undefined ? {} : { title: title.trim() || null }),
+    ...(title === undefined ? {} : { title: trimmedTitle ? trimmedTitle : null }),
     ...(mcp === undefined ? {} : { mcp }),
-    ...(createdBy === undefined ? {} : { createdBy: createdBy || null }),
+    ...(createdBy === undefined ? {} : { createdBy: createdBy ? createdBy : null }),
     ...changedHookColumns(hook),
   };
 }

@@ -199,7 +199,7 @@ export function loadConfig(env: Env = process.env, mode: Mode = "single"): Confi
     publicUrl,
     http: {
       port: int(env, "PORT", defaults.port),
-      token: env.RAGDOWN_TOKEN || null,
+      token: env.RAGDOWN_TOKEN ? env.RAGDOWN_TOKEN : null,
       secureLocalNet: bool(env, "SECURE_LOCAL_NET", false),
       keepAliveTimeoutMs: int(env, "HTTP_KEEP_ALIVE_TIMEOUT_MS", defaults.httpKeepAliveTimeoutMs),
     },

@@ -289,7 +289,7 @@ async function searchDocuments({ ready, config }: Context, args: SearchArgs) {
   }
   await assertFolder(config.docsDir, folder);
   const rag = await ready;
-  const tag = args.tag || undefined;
+  const tag = args.tag ? args.tag : undefined;
   const started = performance.now();
   const hits = await new Scope(rag, folder).recall(query, hitCount(args.topK), { tag });
   rag.queryLog.search({

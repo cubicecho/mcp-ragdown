@@ -118,10 +118,10 @@ export class Indexer {
     if (this.stopped) {
       return Promise.reject(new Error("the indexer was replaced; sync again"));
     }
-    if (this.queued) {
+    if (this.queued !== undefined) {
       return this.queued;
     }
-    if (this.running) {
+    if (this.running !== undefined) {
       this.queued = this.running
         .catch(() => undefined)
         .then(() => {
