@@ -4,6 +4,9 @@ import { dirname } from "node:path";
 import { errorMessage, hasCode } from "../core/errors.ts";
 import { isRecord, isTrue } from "../core/json.ts";
 
+/** Read and write for the owner of the socket, nothing for anyone else. */
+const SOCKET_MODE = 0o600;
+
 /**
  * One process per index is the primary: it writes the index and watches the folder. Every other
  * server on the same index — a second Claude Code window's stdio server, say — is a reader that
@@ -139,7 +142,7 @@ function listen(server: Server, path: string): Promise<void> {
       server.off("error", reject);
       // The socket answers with the contents of the documents; in a shared /tmp that is nobody
       // else's.
-      chmod(path, 0o600).then(resolve, reject);
+      chmod(path, SOCKET_MODE).then(resolve, reject);
     });
   });
 }

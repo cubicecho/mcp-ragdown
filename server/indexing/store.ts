@@ -12,6 +12,10 @@ import type { Embedder } from "./embedder.ts";
 import { holdsName, namesSomething } from "./identifiers.ts";
 
 const TABLE = "chunks";
+/** Characters of a file's hash in the ids of its chunks. */
+const ID_HASH_CHARS = 12;
+/** What is left of a recency boost after one half-life. */
+const HALF = 0.5;
 /** Milliseconds in a day, for a document's age. */
 const DAY_MS = 86_400_000;
 /** The meta file's permission bits: readable and writable by its owner only. */
@@ -406,7 +410,7 @@ export class Store {
     await this.table.delete(`path IN (${paths.map(sqlString).join(", ")})`);
     const rows: Row[] = updates.flatMap((u) =>
       u.chunks.map((chunk, i) => ({
-        id: `${u.path}#${chunk.index}@${u.hash.slice(0, 12)}`,
+        id: `${u.path}#${chunk.index}@${u.hash.slice(0, ID_HASH_CHARS)}`,
         path: u.path,
         file_hash: u.hash,
         mtime_ms: u.mtimeMs,
@@ -566,7 +570,7 @@ export class Store {
     if (!queryVector) {
       return [];
     }
-    const pool = Math.max(limit * 4, 20);
+    const pool = Math.max(limit * defaults.searchPoolPerHit, defaults.minSearchPool);
     // A replaced fact that still reads as confident prose is worse than no hit at all. Filtered
     // here rather than after fusion, so a replaced document cannot take up the pool a current one
     // would have filled.
@@ -816,7 +820,7 @@ export function normalizeTag(tag: string | undefined): string | undefined {
 /** The RRF score a section of a document changed at `mtimeMs` gains from `recency`. */
 export function recencyShare(mtimeMs: number, recency: Recency): number {
   const ageDays = Math.max(0, recency.nowMs - mtimeMs) / DAY_MS;
-  return (recency.boost * 0.5 ** (ageDays / defaults.recencyHalfLifeDays)) / (defaults.rrfK + 1);
+  return (recency.boost * HALF ** (ageDays / defaults.recencyHalfLifeDays)) / (defaults.rrfK + 1);
 }
 
 /** A chunk in the fused ranking. */
@@ -889,7 +893,9 @@ function splitAliases(aliases: string): string[] {
 export function callsByAlias(query: string, aliases: string[]): boolean {
   return holdsName(
     query,
-    aliases.map((alias) => alias.toLowerCase()).filter((alias) => alias.length >= 3),
+    aliases
+      .map((alias) => alias.toLowerCase())
+      .filter((alias) => alias.length >= defaults.minNameChars),
   );
 }
 

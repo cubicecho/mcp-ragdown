@@ -7,6 +7,11 @@ import { embedderMinScore, type HookSettings } from "../hook/hook-settings.ts";
 import { defaults } from "./defaults.ts";
 import type { ServerSettings } from "./server-settings.ts";
 
+/** Hex characters of a path's hash that name what belongs to it: a data dir, a socket. */
+const KEY_CHARS = 16;
+/** A unix socket path is capped near 104 bytes, by the system that caps it lowest. */
+const MAX_SOCKET_PATH_BYTES = 100;
+
 /**
  * How the docs dir is laid out. `folders` (`serve`): each top-level directory is a folder with its
  * own MCP endpoint and settings, and loose files at the top are not indexed. `single` (`stdio`):
@@ -124,15 +129,14 @@ export function loadConfig(env: Env = process.env, mode: Mode = "single"): Confi
   const key = createHash("sha256")
     .update(mode === "folders" ? `folders\0${docsDir}` : docsDir)
     .digest("hex")
-    .slice(0, 16);
+    .slice(0, KEY_CHARS);
   const dataDir = resolve(expandHome(env.RAGDOWN_DATA_DIR ?? join(cacheRoot, key)));
   // Beside the index, so every server on the same folder finds the same socket from the docs path
-  // alone, whatever else differs between their environments. A unix socket path is capped near 104
-  // bytes, though, so a long data dir moves it to the temp dir under a name derived from the data
-  // dir.
+  // alone, whatever else differs between their environments. A long data dir moves it to the temp
+  // dir under a name derived from the data dir.
   let socketPath = join(dataDir, "primary.sock");
-  if (Buffer.byteLength(socketPath) > 100) {
-    const socketKey = createHash("sha256").update(dataDir).digest("hex").slice(0, 16);
+  if (Buffer.byteLength(socketPath) > MAX_SOCKET_PATH_BYTES) {
+    const socketKey = createHash("sha256").update(dataDir).digest("hex").slice(0, KEY_CHARS);
     socketPath = join(tmpdir(), `ragdown-${socketKey}.sock`);
   }
 

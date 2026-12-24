@@ -11,6 +11,7 @@ import {
 } from "node:fs/promises";
 import { join, posix, relative, resolve } from "node:path";
 import { checkBaseHash, contentHash, isVersion, shortHash } from "../core/content-hash.ts";
+import { defaults } from "../core/defaults.ts";
 import { hasCode } from "../core/errors.ts";
 import { Refusal, RefusalReason } from "../core/refusal.ts";
 import { HttpStatus } from "../core/vocabulary.ts";
@@ -280,7 +281,10 @@ export class Scope {
       backlinks.push({
         path: this.toScoped(doc.path),
         title: doc.title,
-        lines: [...lines].map((line) => ({ line, text: clip((all[line - 1] ?? "").trim(), 240) })),
+        lines: [...lines].map((line) => ({
+          line,
+          text: clip((all[line - 1] ?? "").trim(), defaults.backlinkLineChars),
+        })),
       });
     }
     return { path: this.toScoped(rootPath), backlinks };

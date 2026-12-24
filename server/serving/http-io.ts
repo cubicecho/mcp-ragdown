@@ -70,7 +70,7 @@ export function assertWritable(config: Config): void {
  */
 export async function readJson(
   req: IncomingMessage,
-  limit = defaults.maxBodyBytes,
+  limit: number = defaults.maxBodyBytes,
 ): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;

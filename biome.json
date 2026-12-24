@@ -40,7 +40,8 @@
         "useConst": "error",
         "noNonNullAssertion": "error",
         "useBlockStatements": "error",
-        "noParameterAssign": "error"
+        "noParameterAssign": "error",
+        "noMagicNumbers": "error"
       },
       "suspicious": {
         "noExplicitAny": "error"
@@ -76,6 +77,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["tests/**", "scripts/bench/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noMagicNumbers": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["server/**", "src/**", "tests/**"],
       "linter": {

@@ -27,6 +27,9 @@ const urlTransform = (url: string) =>
 
 const decode = (url: string, scheme: string) => decodeURIComponent(url.slice(scheme.length));
 
+/** How long an opened file's blob URL lives: enough for the tab or the download to have read it. */
+const BLOB_URL_MS = 60_000;
+
 /** Run after remark-gfm, which cubeui's `Markdown` always runs first. */
 const PLUGINS = [remarkWikilinks];
 
@@ -244,8 +247,7 @@ function useOpenAttachment() {
         anchor.download = name;
         anchor.click();
       }
-      // Long enough for the tab or the download to have read it.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setTimeout(() => URL.revokeObjectURL(url), BLOB_URL_MS);
     } catch (error) {
       tab?.close();
       toast(`Could not open ${path}: ${error instanceof Error ? error.message : String(error)}`);

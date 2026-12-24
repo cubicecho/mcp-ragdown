@@ -166,4 +166,7 @@ export function loggedTrace(
   };
 }
 
-const round = (value: number) => Number(value.toFixed(4));
+/** Decimals a logged score is kept to. */
+const LOGGED_DIGITS = 4;
+
+const round = (value: number) => Number(value.toFixed(LOGGED_DIGITS));

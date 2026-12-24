@@ -15,6 +15,9 @@ export const folderOf = (path: string) => path.split("/")[0] ?? "";
 /** `work/notes/a.md` → `notes/a.md`. */
 export const withinFolder = (path: string) => path.slice(path.indexOf("/") + 1);
 
+/** The longest folder name the server accepts. */
+const MAX_NAME_CHARS = 64;
+
 /**
  * What the server accepts when creating or renaming: 1–64 of `[A-Za-z0-9 _.-]`, not starting with
  * `.` or `-`. Folders found on disk may have other names; those are only shown, never typed.
@@ -23,8 +26,8 @@ export function folderNameError(name: string): string | undefined {
   if (!name) {
     return "A folder needs a name.";
   }
-  if (name.length > 64) {
-    return "At most 64 characters.";
+  if (name.length > MAX_NAME_CHARS) {
+    return `At most ${MAX_NAME_CHARS} characters.`;
   }
   if (/^[.-]/.test(name)) {
     return "It cannot start with a dot or a dash.";

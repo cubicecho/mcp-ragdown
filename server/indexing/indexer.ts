@@ -211,7 +211,7 @@ export class Indexer {
       this.warnedLoose = looseKey;
       if (loose.length > 0) {
         console.error(
-          `[indexer] not indexing ${loose.length} file(s) outside every folder (${loose.slice(0, 5).join(", ")}${loose.length > 5 ? ", …" : ""}): move them into a folder`,
+          `[indexer] not indexing ${loose.length} file(s) outside every folder (${loose.slice(0, defaults.looseFilesNamed).join(", ")}${loose.length > defaults.looseFilesNamed ? ", …" : ""}): move them into a folder`,
         );
       }
     }

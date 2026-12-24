@@ -182,7 +182,7 @@ function registerTools(
         "Hybrid (semantic + keyword) search over the user's Markdown documents. Returns the most relevant sections with file path, line range, heading breadcrumb and cosine similarity (above ~0.8 is usually on topic) and the day the file last changed. A section of a document an agent wrote says so. Use it before answering anything the documents may cover; follow up with ragdown_read_doc for the surrounding text.",
       inputSchema: fields(onlyFolder, {
         query: z.string().min(1).describe("What to look for, as a question or keywords"),
-        top_k: z.number().int().min(1).max(defaults.maxTopK).default(8),
+        top_k: z.number().int().min(1).max(defaults.maxTopK).default(defaults.recallTopK),
         path_prefix: z
           .string()
           .optional()
@@ -399,7 +399,7 @@ function registerTools(
           .optional()
           .describe("Only documents written in this conversation, as ragdown_remember recorded it"),
         sort: z.enum(["path", "recent"]).default("path"),
-        limit: z.number().int().min(1).max(1000).default(100),
+        limit: z.number().int().min(1).max(defaults.maxListLimit).default(defaults.listLimit),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

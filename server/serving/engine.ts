@@ -297,10 +297,10 @@ async function openAsReader(dataDir: string, embedder: Embedder): Promise<Store>
     try {
       return await Store.open(dataDir, embedder, false);
     } catch (error) {
-      if (attempt >= 20) {
+      if (attempt >= defaults.readerOpenAttempts) {
         throw error;
       }
-      await new Promise((done) => setTimeout(done, 500));
+      await new Promise((done) => setTimeout(done, defaults.readerOpenRetryMs));
     }
   }
 }

@@ -22,6 +22,11 @@ import {
 } from "@/lib/documents-api";
 import { getSettings, getStatus, saveSettings } from "@/lib/server-api";
 
+/** How often what the server holds is asked for again. */
+const POLL_MS = 15_000;
+/** The same while the server is loading or indexing, when what it says changes fast. */
+const SYNCING_POLL_MS = 2_000;
+
 /**
  * Polled, because the index follows the folder on its own: a file saved in an editor shows up
  * here without anyone pressing anything. Fast while a sync is running, slow once it is not.
@@ -32,7 +37,7 @@ export const useStatus = () =>
     queryFn: getStatus,
     refetchInterval: (query) => {
       const { index, ready = true } = query.state.data ?? {};
-      return index?.syncing || !ready ? 2_000 : 15_000;
+      return index?.syncing || !ready ? SYNCING_POLL_MS : POLL_MS;
     },
   });
 
@@ -42,7 +47,7 @@ export const useStatus = () =>
  * @returns The query, holding the settings in effect, the saved ones and the environment's.
  */
 export const useSettings = () =>
-  useQuery({ queryKey: ["settings"], queryFn: getSettings, refetchInterval: 15_000 });
+  useQuery({ queryKey: ["settings"], queryFn: getSettings, refetchInterval: POLL_MS });
 
 /** Whether the server takes writes: creating, uploading, editing and deleting are offered only then. */
 export function useWritable(): boolean {
@@ -53,13 +58,13 @@ export function useWritable(): boolean {
 
 /** Polled like the docs, so a folder made on disk shows up in the sidebar by itself. */
 export const useFolders = () =>
-  useQuery({ queryKey: ["folders"], queryFn: listFolders, refetchInterval: 15_000 });
+  useQuery({ queryKey: ["folders"], queryFn: listFolders, refetchInterval: POLL_MS });
 
 export const useDocs = (folder: string) =>
   useQuery({
     queryKey: ["docs", folder],
     queryFn: () => listDocs(folder),
-    refetchInterval: 15_000,
+    refetchInterval: POLL_MS,
   });
 
 export const useDoc = (path: string | undefined) =>
@@ -67,7 +72,7 @@ export const useDoc = (path: string | undefined) =>
     queryKey: ["doc", path],
     queryFn: () => getDoc(path ?? ""),
     enabled: path !== undefined,
-    refetchInterval: 15_000,
+    refetchInterval: POLL_MS,
   });
 
 /** Polled with the doc, since any document in the folder may start or stop linking to it. */
@@ -75,7 +80,7 @@ export const useBacklinks = (path: string) =>
   useQuery({
     queryKey: ["backlinks", path],
     queryFn: () => getBacklinks(path),
-    refetchInterval: 15_000,
+    refetchInterval: POLL_MS,
   });
 
 /** Hits a search shows. */
