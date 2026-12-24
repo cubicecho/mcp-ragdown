@@ -31,7 +31,8 @@ import { SearchInput } from "@/components/ui/search-input";
 import { SegmentedButton, SegmentedGroup } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { type DocSummary, type Folder, getFile, type SearchHit } from "@/lib/api";
+import { type Folder, getFile } from "@/lib/api";
+import type { DocSummary, SearchHit } from "@/lib/documents-api";
 import { inFolder, setLastFolder, withinFolder } from "@/lib/folders";
 import { errorMessage } from "@/lib/form-errors";
 import { formatAgo, formatBytes, formatCount } from "@/lib/format";
@@ -228,7 +229,9 @@ function DocList({
         `${doc.title} ${withinFolder(doc.path)} ${doc.aliases.join(" ")} ${doc.tags.join(" ")} ${doc.description}`.toLowerCase();
       return words.every((word) => haystack.includes(word));
     });
-    return sort === "recent" ? matching.sort((a, b) => b.mtime_ms - a.mtime_ms) : matching;
+    return sort === "recent"
+      ? matching.sort((a, b) => Date.parse(b.modifiedAt) - Date.parse(a.modifiedAt))
+      : matching;
   }, [docs.data, text, tag, mode, sort]);
   const entries = useMemo(
     () => rows.map((doc): DocEntry => ({ path: withinFolder(doc.path), type: "file", doc })),
@@ -375,10 +378,10 @@ function DocList({
                 meta={(node) =>
                   node.entry ? (
                     <>
-                      {node.entry.doc.created_by ? (
-                        <ByAgent tool={node.entry.doc.created_by} />
+                      {node.entry.doc.createdBy ? (
+                        <ByAgent tool={node.entry.doc.createdBy} />
                       ) : null}
-                      {node.entry.doc.superseded_by.length > 0 ? <Superseded /> : null}
+                      {node.entry.doc.supersededBy.length > 0 ? <Superseded /> : null}
                     </>
                   ) : null
                 }
@@ -514,7 +517,7 @@ function SearchResults({
       <ItemGroup role="list">
         {hits.map((hit) => (
           <HitRow
-            key={`${hit.path}:${hit.start_line}`}
+            key={`${hit.path}:${hit.startLine}`}
             folder={folder}
             hit={hit}
             active={hit.path === selected}
@@ -547,8 +550,8 @@ function HitRow({ folder, hit, active }: { folder: string; hit: SearchHit; activ
           ) : null}
           <ItemDescription className="line-clamp-2 text-xs">{hit.text}</ItemDescription>
           <ItemDescription className="flex items-center gap-1.5 text-xs">
-            changed {formatAgo(hit.mtime_ms)}
-            {hit.created_by ? <ByAgent tool={hit.created_by} /> : null}
+            changed {formatAgo(hit.modifiedAt)}
+            {hit.createdBy ? <ByAgent tool={hit.createdBy} /> : null}
           </ItemDescription>
         </ItemContent>
       </Link>
@@ -597,8 +600,8 @@ function DocRow({ folder, doc, active }: { folder: string; doc: DocSummary; acti
         <ItemContent className="min-w-0 gap-0.5">
           <ItemTitle className="w-full">
             <span className="truncate">{doc.title}</span>
-            {doc.created_by ? <ByAgent tool={doc.created_by} /> : null}
-            {doc.superseded_by.length > 0 ? <Superseded /> : null}
+            {doc.createdBy ? <ByAgent tool={doc.createdBy} /> : null}
+            {doc.supersededBy.length > 0 ? <Superseded /> : null}
           </ItemTitle>
           <ItemDescription className="truncate text-xs">
             <span className="text-muted-foreground/70">{dir}</span>
@@ -710,10 +713,10 @@ function DocPreview({
   // The index's reading, and the open file's own frontmatter until the index has caught up.
   const scalar = (key: string) => parsed.fields.find(([name]) => name === key)?.[1] ?? "";
   const description = summary?.description || scalar("description");
-  const createdBy = summary?.created_by || scalar("created_by");
+  const createdBy = summary?.createdBy || scalar("created_by");
   const session = summary?.session || scalar("session");
   const otherFields = parsed.fields.filter(([key]) => !SHOWN_FIELDS.has(key));
-  const replacedBy = (doc.data?.superseded_by ?? summary?.superseded_by ?? []).map(
+  const replacedBy = (doc.data?.supersededBy ?? summary?.supersededBy ?? []).map(
     (each) => docs?.find((d) => d.path === each) ?? { path: each, title: withinFolder(each) },
   );
   const hasBadges =
@@ -752,8 +755,8 @@ function DocPreview({
       description={
         summary ? (
           <>
-            {formatAgo(summary.mtime_ms)} · {formatBytes(summary.size)}
-            {doc.data ? ` · ${formatCount(doc.data.total_lines, "line")}` : null} ·{" "}
+            {formatAgo(summary.modifiedAt)} · {formatBytes(summary.size)}
+            {doc.data ? ` · ${formatCount(doc.data.totalLines, "line")}` : null} ·{" "}
             {formatCount(summary.chunks, "chunk")}
           </>
         ) : undefined

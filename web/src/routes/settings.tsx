@@ -185,9 +185,8 @@ export function SettingsPage() {
 type FolderDialog = { kind: "mcp" | "edit" | "rename" | "delete"; name: string };
 
 /**
- * The folders are the one thing set from here rather than the environment: each one's
- * `.ragdown.json` holds its title, whether MCP serves it and its own search defaults, and the
- * server reads it back. A row shows a folder; every change to one is a dialog opened from it.
+ * The folders, which only this page sets: the server keeps each one's title, whether MCP serves it
+ * and its own search defaults. A row shows a folder; every change to one is a dialog opened from it.
  */
 function FoldersSection({ writable }: { writable: boolean }) {
   const folders = useFolders();

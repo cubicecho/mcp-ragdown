@@ -2,19 +2,27 @@ import { readFile, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { type CallToolResult, createMcpHttpHandler } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { contentHash } from "../../server/core/content-hash.ts";
 import { Root } from "../../server/documents/root.ts";
 import { Scope } from "../../server/documents/scope.ts";
+import { Folders } from "../../server/folders/folders.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
 import { mcpServerFactory } from "../../server/serving/mcp-tools.ts";
-import { tempSetup } from "../helpers.ts";
+import { type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
+
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+});
+afterAll(() => database.close());
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
+  await database.empty();
 });
 
 /** How a test reaches the server: on one protocol era, in-process. */
@@ -64,16 +72,17 @@ async function connectFolder(via: Via, env: Record<string, string> = {}) {
 async function connectRootOn(via: Via, env: Record<string, string> = {}) {
   const t = await tempSetup(env, "folders");
   closers.push(t.cleanup);
-  await t.write("ops/.ragdown.json", JSON.stringify({ title: "Operations", mcp: true }));
+  const folders = new Folders(t.docsDir, database.client);
+  await folders.create("ops", { title: "Operations", mcp: true });
   await t.write("ops/backups.md", "# Backups\n\nRun pg_restore twice on postgres.");
-  await t.write("dev/.ragdown.json", JSON.stringify({ mcp: true }));
+  await folders.create("dev", { mcp: true });
   await t.write("dev/style.md", "# Style\n\nPostgres names are snake_case. See [[backups]].");
   await t.write("private/diary.md", "# Diary\n\nPostgres kept me up all night.");
   const rag = await Ragdown.start(t.config);
   closers.push(() => rag.close());
   await rag.sync(false);
 
-  const mcp = createMcpHttpHandler(mcpServerFactory(new Root(rag), t.config));
+  const mcp = createMcpHttpHandler(mcpServerFactory(new Root(rag, folders), t.config));
   closers.push(() => mcp.close());
   const client = await via(mcp);
   closers.push(() => client.close());
@@ -90,7 +99,7 @@ async function connectRootOn(via: Via, env: Record<string, string> = {}) {
       .map((hit) => `[${hit.folder}] ${hit.path}`)
       .sort();
   };
-  return { ...t, rag, client, call, found };
+  return { ...t, folders, rag, client, call, found };
 }
 
 /** The short hash a read or a write names in its result. */
@@ -969,10 +978,12 @@ describe.each(BOTH_ERAS)("MCP server at the root, %s era", (_era, via) => {
     expect(
       (await t.call("ragdown_create_folder", { name: "research", title: "Research" })).text,
     ).toBe("created folder research");
-    expect(JSON.parse(await readFile(join(t.docsDir, "research/.ragdown.json"), "utf8"))).toEqual({
+    expect(await t.folders.find("research")).toEqual({
+      name: "research",
       title: "Research",
       mcp: true,
-      created_by: "ragdown_create_folder",
+      createdBy: "ragdown_create_folder",
+      hook: {},
     });
     expect((await t.call("ragdown_folders")).text).toContain(
       "research — Research (0 documents, made by an agent with ragdown_create_folder)",

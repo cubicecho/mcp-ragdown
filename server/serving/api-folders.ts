@@ -1,15 +1,7 @@
-import type { Config } from "../core/config.ts";
 import { Refusal } from "../core/refusal.ts";
-import {
-  createFolder,
-  deleteFolder,
-  deleteLooseFile,
-  type Folder,
-  type FolderChanges,
-  listFolders,
-  looseFiles,
-  updateFolder,
-} from "../folders/folder-settings.ts";
+import { deleteLooseFile, looseFiles } from "../folders/folder-directories.ts";
+import type { Folder, FolderChanges } from "../folders/folder-settings.ts";
+import type { Folders } from "../folders/folders.ts";
 import { parseHookChanges } from "../hook/hook-settings.ts";
 import type { FileState } from "../indexing/store.ts";
 import type { Ragdown } from "./engine.ts";
@@ -26,19 +18,24 @@ import {
  * `/api/folders`, `/api/folders/<name>` and `/api/loose`: the folders and what sits beside them.
  *
  * @param request - The authorized request.
+ * @param folders - The folders.
  * @param onChange - Told once a folder is made, changed or deleted.
  */
-export async function handleFolders(request: ApiRequest, onChange: () => void): Promise<void> {
+export async function handleFolders(
+  request: ApiRequest,
+  folders: Folders,
+  onChange: () => void,
+): Promise<void> {
   const { rag, config, path, method, params, req, res } = request;
 
   if (path === "/api/folders") {
     allow(request, "GET", "POST");
     if (method === "GET") {
-      const [folders, loose] = await Promise.all([
-        folderSummaries(rag, config),
+      const [summaries, loose] = await Promise.all([
+        folderSummaries(rag, folders),
         looseFiles(config.docsDir),
       ]);
-      json(res, 200, { folders, loose_files: loose });
+      json(res, 200, { folders: summaries, loose_files: loose });
       return;
     }
     assertWritable(config);
@@ -47,7 +44,7 @@ export async function handleFolders(request: ApiRequest, onChange: () => void): 
       json(res, 400, { error: "name is required" });
       return;
     }
-    const folder = await createFolder(config.docsDir, body.name, settingsFrom(body));
+    const folder = await folders.create(body.name, settingsFrom(body));
     onChange();
     json(res, 201, { folder: await folderSummary(rag, folder) });
     return;
@@ -69,7 +66,7 @@ export async function handleFolders(request: ApiRequest, onChange: () => void): 
         });
         return;
       }
-      await deleteFolder(config.docsDir, name);
+      await folders.delete(name);
       onChange();
       json(res, 200, { name, sync: await rag.sync(false) });
       return;
@@ -83,7 +80,7 @@ export async function handleFolders(request: ApiRequest, onChange: () => void): 
     if (rename !== undefined && rename !== name) {
       assertWritable(config);
     }
-    const { folder, renamed } = await updateFolder(config.docsDir, name, {
+    const { folder, renamed } = await folders.update(name, {
       ...settingsFrom(body),
       ...(rename !== undefined ? { rename } : {}),
     });
@@ -123,9 +120,9 @@ function settingsFrom(body: Record<string, unknown> | undefined): FolderChanges 
   return out;
 }
 
-async function folderSummaries(rag: Ragdown, config: Config) {
-  const [folders, files] = await Promise.all([listFolders(config.docsDir), rag.files()]);
-  return folders.map((folder) => summarize(folder, files));
+async function folderSummaries(rag: Ragdown, folders: Folders) {
+  const [all, files] = await Promise.all([folders.list(), rag.files()]);
+  return all.map((folder) => summarize(folder, files));
 }
 
 async function folderSummary(rag: Ragdown, folder: Folder) {

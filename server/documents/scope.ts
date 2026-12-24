@@ -12,9 +12,8 @@ import {
 import { join, posix, relative, resolve } from "node:path";
 import { checkBaseHash, contentHash, isVersion, shortHash } from "../core/content-hash.ts";
 import { hasCode } from "../core/errors.ts";
-import { Refusal } from "../core/refusal.ts";
+import { Refusal, RefusalReason } from "../core/refusal.ts";
 import { writeAtomic } from "../core/write-atomic.ts";
-import { readSettings } from "../folders/folder-settings.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
 import { type Hit, matchesFilters, type SearchFilters, supersededBy } from "../indexing/store.ts";
@@ -110,10 +109,8 @@ export class Scope {
     options: ContextOptions = {},
     trace?: HookContextInput["trace"],
   ): Promise<string | undefined> {
-    // The call's own arguments, then the folder's `.ragdown.json`, then the environment's.
-    const own = this.folder
-      ? (await readSettings(resolve(this.config.docsDir, this.folder), this.folder)).hook
-      : {};
+    // The call's own arguments, then the folder's settings, then the server's.
+    const own = await this.rag.hookDefaults(this.folder);
     return hookContext({
       prompt,
       source: this.root,
@@ -153,7 +150,8 @@ export class Scope {
     if (!(await stat(full).catch(() => undefined))?.isFile()) {
       const link = await this.resolveLink(path);
       if (!link || !MARKDOWN.test(link.path)) {
-        throw new Error(
+        throw new Refusal(
+          404,
           `no such document: ${path} (not a path, and no document by that name or alias)`,
         );
       }
@@ -313,7 +311,7 @@ export class Scope {
    * Read a file for the web UI: like `readDocument`, but only a file the index holds, so a browser
    * cannot read whatever else happens to sit in the docs folder.
    *
-   * @throws with `status: 404` for a path the index does not know.
+   * @throws with `status: 404` for a path the index does not know, or whose file has just gone.
    */
   async readIndexedDocument(path: string) {
     const full = resolve(this.root, path);
@@ -321,6 +319,9 @@ export class Scope {
     const doc = (await this.rag.documents()).find((d) => d.path === rootPath);
     if (!doc) {
       throw new Refusal(404, `not an indexed document: ${path}`);
+    }
+    if (!(await stat(full).catch(() => undefined))?.isFile()) {
+      throw new Refusal(404, `no such document: ${path}`);
     }
     return { ...(await this.readDocument(path)), tags: doc.tags, aliases: doc.aliases };
   }
@@ -371,9 +372,9 @@ export class Scope {
    *   must still be exactly that, so an edit never silently replaces what an agent or another tab
    *   wrote meanwhile, and it keeps that version's CRLF line endings if it had them.
    * @throws with `status: 400` for a path the indexer would not index (see `resolvePath`), and
-   *   `409` for an existing file without `overwrite`, a folder where the file would go, or a file
-   *   that is no longer `baseHash` (with `code: "changed"`); `400` too for a `baseHash` that is
-   *   not a hash at all (see `checkBaseHash`).
+   *   `409` for an existing file without `overwrite` (with `code: "exists"`), a folder where the
+   *   file would go, or a file that is no longer `baseHash` (with `code: "changed"`); `400` too for
+   *   a `baseHash` that is not a hash at all (see `checkBaseHash`).
    */
   async writeDocument(path: string, text: string, overwrite = false, baseHash?: string) {
     if (baseHash !== undefined) {
@@ -388,7 +389,7 @@ export class Scope {
       throw new Refusal(409, `not a file: ${path}`);
     }
     if (existing && !overwrite && baseHash === undefined) {
-      throw new Refusal(409, `already exists: ${path}`);
+      throw new Refusal(409, `already exists: ${path}`, RefusalReason.Exists);
     }
     if (baseHash !== undefined) {
       const current = existing ? await readFile(full) : undefined;
@@ -396,7 +397,7 @@ export class Scope {
         const what = current
           ? `changed on disk since it was opened: base_hash ${shortHash(baseHash)} is the hash of an earlier version, so nothing was written`
           : "deleted since it was opened, so nothing was written";
-        throw new Refusal(409, `${path} was ${what}`, "changed");
+        throw new Refusal(409, `${path} was ${what}`, RefusalReason.Changed);
       }
       if (current.includes("\r\n")) {
         text = text.replace(/\r?\n/g, "\r\n");
@@ -412,7 +413,7 @@ export class Scope {
         if (!hasCode(error, "EEXIST")) {
           throw error;
         }
-        throw new Refusal(409, `already exists: ${path}`);
+        throw new Refusal(409, `already exists: ${path}`, RefusalReason.Exists);
       }
     }
     return {
@@ -539,7 +540,7 @@ export class Scope {
       throw new Refusal(
         409,
         `${relPath} was changed on disk since it was opened: base_hash ${shortHash(baseHash)} is the hash of an earlier version, so nothing was written`,
-        "changed",
+        RefusalReason.Changed,
       );
     }
     return { relPath, lines: current.toString("utf8").split(/\r?\n/), hash };
@@ -639,7 +640,7 @@ export class Scope {
       throw new Refusal(
         409,
         `${relPath} changed since it was read (base_hash ${shortHash(baseHash)} is of an earlier version), so it was not deleted: read it again and decide on what it says now`,
-        "changed",
+        RefusalReason.Changed,
       );
     }
     await unlink(full);

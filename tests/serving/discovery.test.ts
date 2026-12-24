@@ -1,31 +1,38 @@
 import type { AdvertiseOptions } from "@cubicecho/mcp-discovery/mdns";
-import { afterEach, describe, expect, it } from "vitest";
-import { createFolder, updateFolder } from "../../server/folders/folder-settings.ts";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Folders } from "../../server/folders/folders.ts";
 import { announcedEndpoints, createLanAnnouncer } from "../../server/serving/discovery.ts";
-import { tempSetup } from "../helpers.ts";
+import { type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
+
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+});
+afterAll(() => database.close());
 
 const closers: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
+  await database.empty();
 });
 
 async function setup(env: Record<string, string>) {
   const t = await tempSetup(env, "folders");
   closers.push(t.cleanup);
-  return t;
+  return { ...t, folders: new Folders(t.docsDir, database.client) };
 }
 
-const MCP_ON = JSON.stringify({ mcp: true });
+const MCP_ON = { mcp: true };
 
 describe("announcedEndpoints", () => {
   it("lists the root while it is served, and every folder with MCP on", async () => {
     const t = await setup({ RAGDOWN_TOKEN: "secret", RAGDOWN_ROOT_MCP: "true", PORT: "3300" });
-    await t.write("My Notes/.ragdown.json", MCP_ON);
+    await t.folders.create("My Notes", MCP_ON);
     await t.write("people/a.md", "# A");
 
-    const endpoints = await announcedEndpoints(t.config, "nas");
+    const endpoints = await announcedEndpoints(t.config, t.folders, "nas");
 
     const shared = { port: 3300, requiredHeaders: ["Authorization"] };
     expect(endpoints).toEqual([
@@ -37,17 +44,19 @@ describe("announcedEndpoints", () => {
 
   it("asks for no header under SECURE_LOCAL_NET, and leaves out a root that is not served", async () => {
     const t = await setup({ SECURE_LOCAL_NET: "true" });
-    await t.write("ops/.ragdown.json", MCP_ON);
-    const endpoints = await announcedEndpoints(t.config, "nas");
+    await t.folders.create("ops", MCP_ON);
+    const endpoints = await announcedEndpoints(t.config, t.folders, "nas");
     expect(endpoints).toMatchObject([{ path: "/mcp/ops", requiredHeaders: [] }]);
   });
 
   it("keeps apart two folders whose names are the same over mDNS", async () => {
     const t = await setup({ SECURE_LOCAL_NET: "true" });
     // A dot goes out as a hyphen.
-    await t.write("notes-v2/.ragdown.json", MCP_ON);
-    await t.write("notes.v2/.ragdown.json", MCP_ON);
-    const names = (await announcedEndpoints(t.config, "nas")).map((endpoint) => endpoint.name);
+    await t.folders.create("notes-v2", MCP_ON);
+    await t.folders.create("notes.v2", MCP_ON);
+    const names = (await announcedEndpoints(t.config, t.folders, "nas")).map(
+      (endpoint) => endpoint.name,
+    );
     expect(names.sort()).toEqual([
       "MCP Ragdown on nas: notes-v2",
       "MCP Ragdown on nas: notes-v2 2",
@@ -59,16 +68,20 @@ describe("createLanAnnouncer", () => {
   /** An announcer that records the paths being announced instead of using multicast. */
   async function recorded(env: Record<string, string>) {
     const t = await setup({ SECURE_LOCAL_NET: "true", ...env });
-    await t.write("ops/.ragdown.json", MCP_ON);
+    await t.folders.create("ops", MCP_ON);
     const announced = new Set<string | undefined>();
-    const announcer = createLanAnnouncer(t.config, async ({ path }: AdvertiseOptions) => {
-      announced.add(path);
-      return {
-        stop: async () => {
-          announced.delete(path);
-        },
-      };
-    });
+    const announcer = createLanAnnouncer(
+      t.config,
+      t.folders,
+      async ({ path }: AdvertiseOptions) => {
+        announced.add(path);
+        return {
+          stop: async () => {
+            announced.delete(path);
+          },
+        };
+      },
+    );
     return { ...t, announcer, paths: () => [...announced].sort() };
   }
 
@@ -88,13 +101,13 @@ describe("createLanAnnouncer", () => {
 
   it("follows the folders and the root", async () => {
     const t = await recorded({ RAGDOWN_LAN_ADVERTISE: "true" });
-    await createFolder(t.docsDir, "notes", { mcp: true });
+    await t.folders.create("notes", { mcp: true });
     t.config.rootMcp = true;
     await t.announcer.sync();
     expect(t.paths()).toEqual(["/mcp", "/mcp/notes", "/mcp/ops"]);
 
-    await updateFolder(t.docsDir, "notes", { rename: "journal" });
-    await updateFolder(t.docsDir, "ops", { mcp: false });
+    await t.folders.update("notes", { rename: "journal" });
+    await t.folders.update("ops", { mcp: false });
     await t.announcer.sync();
     expect(t.paths()).toEqual(["/mcp", "/mcp/journal"]);
   });

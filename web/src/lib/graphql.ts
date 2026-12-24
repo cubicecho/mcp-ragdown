@@ -3,13 +3,22 @@ import { getToken, requireAuth } from "@/lib/auth";
 
 /** What the server says went wrong, in `extensions.code`. Only the codes this app acts on. */
 const ErrorCode = {
+  Conflict: "CONFLICT",
   Unauthenticated: "UNAUTHENTICATED",
   Internal: "INTERNAL_SERVER_ERROR",
 } as const;
 
+/** What the server says a conflict is over, in `extensions.reason`. */
+export const ConflictReason = {
+  /** The document is no longer the version an edit was made to. */
+  Changed: "changed",
+  /** Something is already at the path. */
+  Exists: "exists",
+} as const;
+
 interface GraphQLAnswer<Result> {
   data?: Result | null;
-  errors?: { message: string; extensions?: { code?: string } }[];
+  errors?: { message: string; extensions?: { code?: string; reason?: string } }[];
 }
 
 /** The server's answer when it did not do what an operation asked. */
@@ -17,10 +26,14 @@ export class GraphQLRequestError extends Error {
   /** The error's `extensions.code`; undefined when it had none, or the answer was not GraphQL. */
   readonly code: string | undefined;
 
-  constructor(message: string, code?: string) {
+  /** The error's `extensions.reason`; undefined when the code says enough. */
+  readonly reason: string | undefined;
+
+  constructor(message: string, { code, reason }: { code?: string; reason?: string } = {}) {
     super(message);
     this.name = "GraphQLRequestError";
     this.code = code;
+    this.reason = reason;
   }
 
   /** Whether the server refused, so asking again gets the same answer. */
@@ -28,6 +41,21 @@ export class GraphQLRequestError extends Error {
     return this.code !== undefined && this.code !== ErrorCode.Internal;
   }
 }
+
+/**
+ * Whether the server refused a write over what is on disk.
+ *
+ * @param error - What a request failed with.
+ * @param reason - One of `ConflictReason`.
+ * @returns true for a conflict over that, and no other error.
+ */
+export const isConflict = (
+  error: unknown,
+  reason: (typeof ConflictReason)[keyof typeof ConflictReason],
+): error is GraphQLRequestError =>
+  error instanceof GraphQLRequestError &&
+  error.code === ErrorCode.Conflict &&
+  error.reason === reason;
 
 /**
  * Runs one operation, with the token.
@@ -63,7 +91,7 @@ export async function execute<Result, Variables>(
   if (error || !answer.data) {
     throw new GraphQLRequestError(
       error?.message ?? `${response.status} ${response.statusText}`,
-      error?.extensions?.code,
+      error?.extensions,
     );
   }
   return answer.data;

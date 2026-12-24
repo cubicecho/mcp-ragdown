@@ -4,7 +4,7 @@ import { type MouseEvent, type ReactNode, useMemo } from "react";
 import { type Components, defaultUrlTransform } from "react-markdown";
 import { Markdown } from "@/components/markdown";
 import { useToast } from "@/components/ui/toast";
-import { ApiError, type Resolved } from "@/lib/api";
+import type { ResolvedLink } from "@/lib/documents-api";
 import { folderOf, withinFolder } from "@/lib/folders";
 import {
   isImagePath,
@@ -121,8 +121,6 @@ function DocLink({ path, anchor, label }: { path: string; anchor?: string; label
   return <Link {...docTarget(path, anchor)}>{label}</Link>;
 }
 
-const is404 = (error: unknown) => error instanceof ApiError && error.status === 404;
-
 /**
  * A `[[wikilink]]`. Resolved as it renders, so a broken one is drawn as broken before anyone
  * clicks it; a resolved document is a real link, and an attachment opens from a blob.
@@ -134,7 +132,7 @@ function WikiLink({ from, target, label }: { from: string; target: string; label
   const open = useOpenAttachment();
   const toast = useToast();
 
-  if (resolved.isError && is404(resolved.error)) {
+  if (resolved.data === null) {
     return (
       <span className={BROKEN} title={`Nothing in this folder matches [[${target}]]`}>
         {label}
@@ -144,7 +142,7 @@ function WikiLink({ from, target, label }: { from: string; target: string; label
   }
   if (resolved.data) {
     return isMarkdownPath(resolved.data.path) ? (
-      <DocLink path={resolved.data.path} anchor={resolved.data.anchor} label={label} />
+      <DocLink path={resolved.data.path} anchor={resolved.data.anchor ?? undefined} label={label} />
     ) : (
       <AttachmentLink path={resolved.data.path} label={label} />
     );
@@ -153,14 +151,18 @@ function WikiLink({ from, target, label }: { from: string; target: string; label
   // Still resolving, or the server failed: resolve on the click instead.
   const go = async (event: MouseEvent) => {
     event.preventDefault();
-    let found: Resolved;
+    let found: ResolvedLink;
     try {
       found = await client.fetchQuery(resolveQuery(from, target));
-    } catch (error) {
-      toast(is404(error) ? `Nothing matches [[${target}]]` : `Could not follow [[${target}]]`);
+    } catch {
+      toast(`Could not follow [[${target}]]`);
       return;
     }
-    if (isMarkdownPath(found.path)) void navigate(docTarget(found.path, found.anchor));
+    if (!found) {
+      toast(`Nothing matches [[${target}]]`);
+      return;
+    }
+    if (isMarkdownPath(found.path)) void navigate(docTarget(found.path, found.anchor ?? undefined));
     else void open(found.path);
   };
   return (
@@ -246,19 +248,21 @@ function useOpenAttachment() {
 function Embed({ from, target, alt }: { from: string; target: string; alt: string | undefined }) {
   const resolved = useResolve(from, target);
   if (resolved.isError) {
-    return is404(resolved.error) ? (
+    return <Missing label={alt || target} />;
+  }
+  if (resolved.data === null) {
+    return (
       <span className={BROKEN} title={`Nothing in this folder matches ![[${target}]]`}>
         {alt || target}
         <span className="sr-only"> (broken embed)</span>
       </span>
-    ) : (
-      <Missing label={alt || target} />
     );
   }
   if (!resolved.data) return <Missing label={alt || target} busy />;
   const { path, anchor } = resolved.data;
   if (isImagePath(path)) return <FileImage path={path} alt={alt} />;
-  if (isMarkdownPath(path)) return <DocLink path={path} anchor={anchor} label={alt || target} />;
+  if (isMarkdownPath(path))
+    return <DocLink path={path} anchor={anchor ?? undefined} label={alt || target} />;
   return <AttachmentLink path={path} label={alt || target} />;
 }
 

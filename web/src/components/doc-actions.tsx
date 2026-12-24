@@ -9,11 +9,11 @@ import { Button } from "@/components/ui/button";
 import { FilePicker } from "@/components/ui/file-picker";
 import { FilePen, Plus, Trash2, Upload, X } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
-import { ApiError } from "@/lib/api";
 import { folderOf, inFolder, withinFolder } from "@/lib/folders";
 import { errorMessage, serverError } from "@/lib/form-errors";
 import { formatCount } from "@/lib/format";
-import { useDeleteDoc, useMoveDoc, useUploadDoc } from "@/lib/queries";
+import { ConflictReason, isConflict } from "@/lib/graphql";
+import { useDeleteDoc, useMoveDoc, useWriteDoc } from "@/lib/queries";
 import type { SlotNode } from "@/lib/utils";
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
@@ -39,7 +39,7 @@ function joinPath(subfolder: string, name: string): string {
 export function UploadDocs({ folder, title }: { folder: string; title: string }) {
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<Picked[]>([]);
-  const upload = useUploadDoc();
+  const upload = useWriteDoc();
   const toast = useToast();
   const navigate = useNavigate();
   const form = useAppForm({
@@ -69,7 +69,7 @@ export function UploadDocs({ folder, title }: { folder: string; title: string })
         uploaded.push(result.path);
         update(file.name, { state: "done" });
       } catch (error) {
-        if (error instanceof ApiError && error.status === 409) {
+        if (isConflict(error, ConflictReason.Exists)) {
           update(file.name, { state: "exists" });
         } else {
           update(file.name, {
@@ -252,7 +252,7 @@ function target({ title, subfolder }: { title: string; subfolder: string }) {
   return { heading, name, relative: joinPath(subfolder, name) };
 }
 
-const isExisting = (error: unknown) => error instanceof ApiError && error.status === 409;
+const isExisting = (error: unknown) => isConflict(error, ConflictReason.Exists);
 
 /**
  * Start a new document in a folder, optionally in a subfolder of it (created if missing), and open it
@@ -271,7 +271,7 @@ export function NewDocument({
   triggerSlot?: SlotNode | undefined;
 }) {
   const [open, setOpen] = useState(false);
-  const create = useUploadDoc();
+  const create = useWriteDoc();
   const navigate = useNavigate();
   const form = useAppForm({
     defaultValues: { title: "", subfolder: dir },
