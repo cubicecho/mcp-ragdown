@@ -127,7 +127,7 @@ export function EditServerSettings({
             form={form}
             name="lanAdvertise"
             label="Advertise on the local network"
-            description="Announces this server over mDNS, so tools on the same network, such as mcp-router, can find it without being given its address."
+            description="Announces each MCP endpoint over mDNS, so tools on the same network, such as mcp-router, can find them without being given each address."
           />
           <InputField
             form={form}
