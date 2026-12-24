@@ -310,7 +310,13 @@ describe("saveServerSettings", () => {
       headers: { authorization: `Bearer ${TOKEN}` },
     });
     expect(JSON.stringify(await search.json())).toContain("ops/backups.md");
-  });
+
+    // Back to what the environment says, with the index rebuilt once more.
+    const back = await t.save({ embedder: null });
+    expect(back.data.saveServerSettings).toMatchObject({
+      embedder: "hash",
+      saved: { embedder: null },
+    });
     expect(await index()).toMatchObject({ embedder: "hash-384" });
     await eventually(async () => (await index()).chunks === 1);
   });
