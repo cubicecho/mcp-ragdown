@@ -37,7 +37,8 @@ export const useStatus = () =>
     queryFn: getStatus,
     refetchInterval: (query) => {
       const { index, ready = true } = query.state.data ?? {};
-      return index?.syncing || !ready ? SYNCING_POLL_MS : POLL_MS;
+      const isChanging = index?.syncing || !ready;
+      return isChanging ? SYNCING_POLL_MS : POLL_MS;
     },
   });
 
