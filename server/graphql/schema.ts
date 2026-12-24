@@ -20,8 +20,9 @@ export function createSchema(client: DatabaseClient): GraphQLSchema {
     prefixes: { insert: "create", update: "update", delete: "delete" },
     typeNameMapper: "singularize",
     features: { nestedWrites: false },
-    // The folders are served by `/api/folders`, and the imports are the server's own.
-    exclude: { tables: ["folderSettings", "completedImports"] },
+    // By their names in `db/schema.ts`. The folders and the query log are served by `/api`, and the
+    // imports are the server's own.
+    exclude: { tables: ["folderSettings", "queryLog", "completedImports"] },
     limits: {
       defaultLimit: OPERATION_LIMIT_DEFAULTS.defaultPageSize,
       maxLimit: OPERATION_LIMIT_DEFAULTS.maxPageSize,

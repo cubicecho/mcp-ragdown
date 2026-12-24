@@ -384,7 +384,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | Variable | Default | |
 | --- | --- | --- |
 | `RAGDOWN_DOCS_DIR` | — | For `serve`, the directory holding the folders; for `stdio`, the one folder. Walked recursively. Dot-folders and `node_modules` are skipped, and symlinks are not followed. Indexes `.md`, `.markdown` and `.mdx`. |
-| `RAGDOWN_DATA_DIR` | `~/.cache/ragdown/<hash of docs dir>` | The index, and under `serve` the database (`pg/`) that holds the settings saved in the web UI. Keep it and back it up: see [Your data](#your-data). `serve` and `stdio` on the same docs directory keep separate ones. |
+| `RAGDOWN_DATA_DIR` | `~/.cache/ragdown/<hash of docs dir>` | The index, and under `serve` the database (`pg/`) that holds the settings saved in the web UI and the query log. Keep it and back it up: see [Your data](#your-data). `serve` and `stdio` on the same docs directory keep separate ones. |
 | `RAGDOWN_MODELS` | `~/.cache/ragdown/models` | Model cache, shared by every folder. |
 | `RAGDOWN_EMBEDDER` | `granite-small` | A local model — `granite-small`, `bge-small` or `embeddinggemma` — or `openai:<model>` (any OpenAI-compatible `/embeddings` endpoint, such as Ollama or llama.cpp), or `hash` (tests only). See [Choosing an embedder](#choosing-an-embedder). |
 | `RAGDOWN_EMBEDDING_URL` / `_API_KEY` | OpenAI | For `openai:<model>`. |
@@ -398,14 +398,14 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | `RAGDOWN_MAX_PER_DOCUMENT` | `0` | Most sections of one document a search returns and `ragdown_context` injects; the rest are filled from other documents. `0` is no cap. See [Design](#design). |
 | `RAGDOWN_RECENCY_BOOST` | `0` | How far a recently changed document's sections rank up in a search that names nothing, in rank-1 shares halved every 180 days of the file's age. `0` is off; `0.05` is the measured value. See [Design](#design). |
 | `RAGDOWN_FOLLOW_LINKS` | `0` | How many of a search's best hits have the wikilinks in their own section followed: each linked document's two closest sections are placed right after the hit, within its folder and under the search's filters. `0` is off. See [Design](#design). |
-| `RAGDOWN_QUERY_LOG` | `false` | Log every search, hook call and `ragdown_read_doc` to `query-log.jsonl` in the data dir, for the web UI's **Settings → Usage**. Never sent anywhere. See [Design](#design). |
+| `RAGDOWN_QUERY_LOG` | `false` | Log every search, hook call and `ragdown_read_doc`, for the web UI's **Settings → Usage**: under `serve` in the [database](#your-data), under `stdio` to `query-log.jsonl` in the data dir. Never sent anywhere. See [Design](#design). |
 | `RAGDOWN_LAN_ADVERTISE` | `false` | `serve` only. Announce each MCP endpoint on the local network over mDNS (`_mcp._tcp`). See [Network discovery](#network-discovery). |
 | `RAGDOWN_PUBLIC_URL` | — | Where a person's browser reaches the web UI, such as `http://ragdown.lan:8080`, which need not be the address an MCP client dialled. Unset, a write tool's link has no web address. See [Documents as resources](#documents-as-resources). |
 | `RAGDOWN_HOOK_TOP_K` | `4` | `ragdown_context`: most sections per prompt. |
 | `RAGDOWN_HOOK_MIN_SCORE` | the embedder's own | `ragdown_context`: lowest cosine similarity returned. Defaults to the `MIN_SCORE` of the embedder in use (`0.8` for the default one), so leave it unset unless you measured a better number. |
 | `RAGDOWN_HOOK_MIN_RATIO` | `0.95` | `ragdown_context`: lowest share of the best hit's similarity a hit may have and still be injected; `0` disables it. Being a ratio, it carries across embedders as `MIN_SCORE` does not. See [Design](#design). |
 | `RAGDOWN_HOOK_MAX_CHARS` | `6000` | `ragdown_context`: most characters per prompt. |
-| `DATABASE_URL` | — | `serve` only. A `postgres://` URL, Postgres 18 or later, to keep the settings saved in the web UI in instead of `RAGDOWN_DATA_DIR`. See [Your data](#your-data). |
+| `DATABASE_URL` | — | `serve` only. A `postgres://` URL, Postgres 18 or later, to keep the settings saved in the web UI and the query log in instead of `RAGDOWN_DATA_DIR`. See [Your data](#your-data). |
 | `PORT` | `3000` | `serve` only. The HTTP port. |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | `serve` only. How long an idle client connection is kept open. Above the 60 s nginx and ALB hold theirs; raise it behind a proxy that holds longer. `0` never closes one. |
 | `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes and `/graphql` require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
@@ -423,13 +423,14 @@ whichever embedder is in use. The docs directory, read-only and the token stay v
 ## Your data
 
 Your documents are the Markdown files, and nothing else holds them. `serve` also keeps a small
-database, with the settings saved under **Settings → Server** and each folder's own:
+database, with the settings saved under **Settings → Server**, each folder's own and, while it is on,
+the [query log](#design):
 
 - **By default** it is [PGlite](https://pglite.dev), Postgres inside the server's own process, in
   `pg/` under `RAGDOWN_DATA_DIR` (`/data` in the image). It adds about 260 MB of memory.
 - **With `DATABASE_URL`** it is that Postgres, 18 or later. Give each server a database of its own:
   the settings are one row, so two servers on one database share them, each reading at its start
-  what the other saved. Add `?sslmode=require` to the URL for TLS.
+  what the other saved, and they write one query log. Add `?sslmode=require` to the URL for TLS.
   Percent-encode `/`, `#`, `?` and `@` in the password: `/` is `%2F`.
 
 The rest of the data directory is the index, which can be deleted at the cost of a rebuild. The
@@ -486,7 +487,7 @@ image runs the same server from `server/index.ts`). Searching, indexing and stat
 | `POST /api/folders` | bearer | Create a folder: JSON `{ name, title?, mcp? }`. 201; 409 when it exists, 400 for a bad name. |
 | `PATCH /api/folders/<name>` | bearer | JSON `{ title?, mcp?, hook?, name? }`: change its settings, or rename it with `name` (which re-indexes it). `hook` takes any of `top_k`, `min_score`, `min_ratio` and `max_chars`; `null` takes the folder's own value away. |
 | `DELETE /api/folders/<name>?confirm=<name>` | bearer | Delete a folder and everything in it. 400 unless `confirm` repeats the name. |
-| `GET /api/query-log` | bearer | The query log summed up for **Settings → Usage**: `enabled`, and a `summary` of the searches, the `gaps` (queries whose best hit was under the minimum score), the hook's injection rate, and the documents read most with how many reads followed a search that showed them. `DELETE` empties the log, read-only or not. |
+| `GET /api/query-log` | bearer | The query log summed up for **Settings → Usage**: `enabled`, and a `summary` of the searches, the `gaps` (queries whose best hit was under the minimum score), the hook's injection rate, and the documents read most with how many reads followed a search that showed them. `DELETE` empties the log, read-only or not. A `stdio` process's records are in its own file, not here. |
 | `DELETE /api/loose?name=` | bearer | Delete one of the `loose_files`: a Markdown file directly in the docs directory. 404 for any other name. |
 | `GET /api/file?path=` | bearer | Any file inside a folder — an image, a PDF — as raw bytes, sandboxed and `nosniff`. Never a dot-path or a symlink out. |
 | `GET /*` | none | The web UI from `web/dist`, with `index.html` for any other path. |
@@ -578,6 +579,17 @@ mDNS needs multicast, which Docker's default bridge network drops: in a containe
 `network_mode: host` (the commented line in [`docker-compose.yml`](docker-compose.yml)) for the
 announcement to reach the LAN. With host networking the `ports:` mapping no longer applies and the
 server listens on `PORT` (3000) on the host itself.
+
+## Upgrading to 9.1
+
+- **The query log moves** from `query-log.jsonl` and `query-log.jsonl.1` in the data directory into
+  the database. The first `serve` imports the newest 10,000 records, whether or not the log is on,
+  and renames the files to `query-log.jsonl.imported` and `query-log.jsonl.1.imported`. A script
+  that reads the file under `serve` finds nothing new in it.
+- **The renamed files still hold the old queries.** Clearing the log under **Settings → Usage** does
+  not touch them: delete them once you do not need them.
+- **`stdio` keeps its file.** When it shares a data directory with `serve`, its searches no longer
+  show under **Settings → Usage**.
 
 ## Upgrading to 9.0
 
@@ -792,10 +804,15 @@ than get edited.
 
 **The query log, off by default.** Search is tuned on generated corpora; `RAGDOWN_QUERY_LOG` (or
 **Settings → Server**) records how it does on real ones. Each `ragdown_recall`, `ragdown_context`
-and web search is a JSON line in `query-log.jsonl` in the data dir — the query, its filters, each
-hit's path, lines, similarity and score, the latency, and for the hook what every gate dropped —
-and each `ragdown_read_doc` is one more. It holds queries, never document text, stays on the
-server, and rotates at 10 MB to one `.1` file. **Settings → Usage** sums it up: the gaps, the
+and web search is a record — the query, its filters, each hit's path, lines, similarity and score,
+the latency, and for the hook what every gate dropped — and each `ragdown_read_doc` is one more. It
+holds queries, never document text, and is sent nowhere else. `serve` keeps the newest 10,000 records
+in its database and removes older ones as it goes. Records are saved in the background, a moment
+after the search was answered: a search never waits for one, a database that cannot take them loses
+them and says so once in the server's log, and a crash loses the last quarter of a second. `stdio`
+has no database: it appends JSON lines to `query-log.jsonl` in the data dir, which rotates at 10 MB
+to one `.1` file, and those searches do not show in the web UI, even when `serve` shares the data
+dir. **Settings → Usage** sums the database's records up: the gaps, the
 share of prompts the hook injected into, and the reads that followed a search showing the same
 document within 10 minutes. HTTP MCP has no session, so that last one is a hint that a hit was
 used, not proof.

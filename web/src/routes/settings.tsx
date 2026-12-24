@@ -580,7 +580,7 @@ function IndexSettingsCard({
                   hint={
                     <>
                       <Env name="RAGDOWN_QUERY_LOG" saved={settings.saved.queryLog != null} />. On,
-                      searches and reads are logged in the data directory for the Usage tab.
+                      searches and reads are logged in the server's database for the Usage tab.
                     </>
                   }
                 />,

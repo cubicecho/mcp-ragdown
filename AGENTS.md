@@ -7,7 +7,7 @@ top-level directory is a folder with its own `/mcp/<folder>` server, human-only 
 is turned on for it, and with `RAGDOWN_ROOT_MCP` bare `/mcp` serves all of those at
 once, each tool taking a `folder`; `stdio` serves the docs dir as one folder. The Markdown files
 are the source of truth; the index is derived and disposable. The server's own state (the settings
-saved in the web UI, each folder's included) is in a database, which is neither: documents never go into it. Agents and hooks
+saved in the web UI, each folder's included, and the query log) is in a database, which is neither: documents never go into it. Agents and hooks
 reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); `/graphql`
 and the `/api` routes serve the web UI alone.
 
@@ -82,16 +82,24 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `data-dir-lock.ts`: the lockfile that keeps a second process off the PGlite folder, which PGlite
     itself does not. A pid says nothing across containers, so the holder touches the file.
   - `settings-store.ts`: the one row of server settings; null is "the variable applies".
+  - `query-log-table.ts`: the query log under `serve`. `append` only adds to a list in memory, and one
+    background writer saves it: PGlite runs in the server's own thread, so never query it from a
+    search or a hook call, awaited or not. `query-log-rows.ts` is its SQL, retention included; a
+    delete from a PGlite table that keeps growing needs a `vacuum`, as nothing else reclaims it.
   - `import-settings-file.ts`: the one import of `.ragdown-server.json`, only while there is no row.
     A later table decides on its own whether it needs an import; never test for an empty database.
   - `folder-store.ts`: a row per folder, by name, and the record of the imports that have run.
   - `import-folder-settings.ts`: the one import of every folder's `.ragdown.json`. A docs dir that
     shows no folders may be an unmounted volume, so that is neither imported nor recorded.
+  - `import-query-log.ts`: the one import of `query-log.jsonl`, recorded where the folders' is.
+    `set-aside.ts` renames an imported file of the data dir or the server settings.
 - `server/graphql/`: the API at `/graphql`, for the web UI. The schema is generated from the Drizzle
   tables; only what CRUD cannot express is written by hand. A client branches on `extensions.code`,
   and on `extensions.reason` (`RefusalReason`) where one code covers several.
   - `schema.ts`: `createSchema(client)`, the generated schema, the hand-written fields and the
-    permissions over both. `write-schema.ts` prints it for the web UI's codegen, with no database.
+    permissions over both. A new table gets generated queries unless `exclude` names it, as it does
+    `queryLog` and `folderSettings`. `write-schema.ts` prints it for the web UI's codegen, with no
+    database.
   - `permissions.ts`: who may call what. Every query but `status` needs the token; mutations are a
     whitelist, so a new table's generated writes are denied until one is listed.
   - `context.ts`: what a resolver is given. The factory takes only headers, so any door can use it.
@@ -115,8 +123,10 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
 - `server/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the
   hook's settings (call, folder, server, environment); `hook-context.ts` builds the block;
   `session-memory.ts` remembers what a session was already given.
-- `server/usage/`: the opt-in query log (`query-log.ts`: searches, hook traces and reads as JSON lines
-  in the data dir, paths docs-relative) and `usage-summary.ts`, what the Usage tab shows of it.
+- `server/usage/`: the opt-in query log (`query-log.ts`: searches, hook traces and reads, paths
+  docs-relative, given to a `QueryLogStore`), `query-log-file.ts`, the store `stdio` uses (JSON lines
+  in the data dir; `serve`'s is `db/query-log-table.ts`), and `usage-summary.ts`, what the Usage tab
+  shows of it.
 - `server/serving/`: the processes and their endpoints.
   - `engine.ts`: `Ragdown`. Primary/reader roles, the store, syncs, the session memory.
   - `primary.ts`: the unix-socket lock and request protocol (newline-delimited JSON).

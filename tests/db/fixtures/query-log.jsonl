@@ -1,0 +1,5 @@
+{"kind":"search","time":"2026-12-24T02:54:02.745Z","endpoint":"ragdown_recall","scope":"*","query":"who has laptops — “Ada”? 🙂","hits":[{"path":"team/onboarding.md","lines":[3,3],"similarity":0.2041,"score":0.0328,"sources":["dense","lexical"]},{"path":"ops/backups.md","lines":[8,8],"similarity":0,"score":0.0161,"sources":["dense"]},{"path":"ops/backups.md","lines":[12,12],"similarity":0,"score":0.0159,"sources":["dense"]},{"path":"ops/keys.md","lines":[5,5],"similarity":0,"score":0.0156,"sources":["dense"]}],"ms":43}
+{"kind":"search","time":"2026-12-24T02:54:02.756Z","endpoint":"/api/search","scope":"ops","query":"kafka","filters":{"tag":"none"},"hits":[],"ms":7}
+{"kind":"read","time":"2026-12-24T02:54:02.766Z","scope":"team","path":"team/onboarding.md"}
+{"kind":"search","time":"2026-12-24T02:54:02.772Z","endpoint":"ragdown_context","scope":"*","query":"/clear","hits":[],"ms":0,"hook":{"skipped":"short","min_score":0.05,"seen":0,"below_min_score":0,"below_ratio":0,"over_top_k":0,"over_budget":0,"injected":[]}}
+{"kind":"search","time":"2026-12-24T02:5

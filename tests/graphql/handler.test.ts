@@ -106,6 +106,17 @@ describe("permissions", () => {
     expect((await askGraphQL(t.url, SAVED_ROWS, { token: TOKEN })).data.serverSettings).toEqual([]);
   });
 
+  it("offers nothing generated from the query log or the record of imports", async () => {
+    const t = await serve();
+    const introspect = "{ __schema { types { name } } }";
+
+    const { data } = await askGraphQL(t.url, introspect, { token: TOKEN });
+
+    const names = data.__schema.types.map((type: { name: string }) => type.name);
+    expect(names).toContain("ServerSetting");
+    expect(names.filter((name: string) => /QueryLog|CompletedImport/.test(name))).toEqual([]);
+  });
+
   it("lets only a caller with the token read the schema", async () => {
     const t = await serve();
     const introspect = "{ __schema { queryType { name } } }";

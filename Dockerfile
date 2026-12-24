@@ -67,9 +67,9 @@ ENV NODE_ENV=production
 # Mount the Markdown folder here. Read-write if agents should be able to save documents
 # with ragdown_remember; add :ro and RAGDOWN_READ_ONLY=true otherwise.
 ENV RAGDOWN_DOCS_DIR=/docs
-# The database (pg/), which holds the settings saved in the web UI unless DATABASE_URL names
-# a Postgres, and the LanceDB index, which is derived but takes minutes to rebuild for a
-# large folder. Keep it on a volume.
+# The database (pg/), which holds the settings saved in the web UI and the query log unless
+# DATABASE_URL names a Postgres, and the LanceDB index, which is derived but takes minutes to
+# rebuild for a large folder. Keep it on a volume.
 ENV RAGDOWN_DATA_DIR=/data
 ENV RAGDOWN_MODELS=/models
 ENV PORT=3000

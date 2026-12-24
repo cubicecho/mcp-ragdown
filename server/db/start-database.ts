@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { pgSchema, text } from "drizzle-orm/pg-core";
 import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
 import type { ServerSettings } from "../core/server-settings.ts";
 import {
   type Database,
@@ -11,7 +12,9 @@ import {
   openDatabase,
 } from "./client.ts";
 import { importFolderSettings } from "./import-folder-settings.ts";
+import { importQueryLog } from "./import-query-log.ts";
 import { importSettingsFile } from "./import-settings-file.ts";
+import { pruneRecords } from "./query-log-rows.ts";
 import { findSavedSettings } from "./settings-store.ts";
 
 /** Where Drizzle's migrator records the migrations a database has had, by folder name. */
@@ -27,7 +30,7 @@ export interface StartedDatabase {
 }
 
 /**
- * Opens the database, migrates it, and imports an older version's settings files once.
+ * Opens the database, migrates it, and imports what an older version kept in files once.
  *
  * @param config - Read for `databaseUrl`, `dataDir` and `docsDir`.
  * @param onLost - Called if another process takes the PGlite dir over: stop writing at once.
@@ -48,6 +51,8 @@ export async function startDatabase(
       await database.migrate();
       await importSettingsFile(database.client, config.docsDir);
       await importFolderSettings(database.client, config.docsDir);
+      await importQueryLog(database.client, config.dataDir);
+      await pruneQueryLog(database.client);
     }, signal);
     const saved = (await findSavedSettings(database.client)) ?? {};
     signal?.throwIfAborted();
@@ -57,6 +62,22 @@ export async function startDatabase(
     throw new Error(`the database could not be prepared: ${databaseReason(error)}`, {
       cause: error,
     });
+  }
+}
+
+/**
+ * Removes the query log's records past its limit.
+ *
+ * @param client - The database, migrated.
+ *
+ * @remarks
+ * Never throws: a failure is logged.
+ */
+async function pruneQueryLog(client: DatabaseClient): Promise<void> {
+  try {
+    await pruneRecords(client, defaults.queryLogRows);
+  } catch (error) {
+    console.error(`[db] cannot remove old query log records: ${databaseReason(error)}`);
   }
 }
 

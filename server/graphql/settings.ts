@@ -91,7 +91,7 @@ const SETTINGS_SDL = parse(`
     maxPerDocument: Float!
     "How many of a search's best hits bring in the documents their sections link. 0 is none."
     followLinks: Float!
-    "Whether searches and reads are logged in the data directory."
+    "Whether searches and reads are logged in the server's database."
     queryLog: Boolean!
     "Whether the MCP endpoints are announced on the local network over mDNS."
     lanAdvertise: Boolean!

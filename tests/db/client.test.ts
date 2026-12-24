@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Config, loadConfig } from "../../server/core/config.ts";
 import { createPing, databaseReason } from "../../server/db/client.ts";
 import { DATA_DIR_LOCK_FILE } from "../../server/db/data-dir-lock.ts";
@@ -19,6 +19,7 @@ const IS_ROOT = process.getuid?.() === 0;
 
 const closers: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
@@ -42,6 +43,29 @@ describe("startDatabase", () => {
     const { database: reopened } = await startDatabase(t.config, unexpectedLoss);
     closers.push(reopened.close);
     expect(await reopened.client.select().from(serverSettings)).toMatchObject([{ textLimit: 5 }]);
+  });
+
+  it("goes on when the query log's old records cannot be removed", async () => {
+    const t = await tempSetup({}, "folders");
+    closers.push(t.cleanup);
+    const { database } = await startDatabase(t.config, unexpectedLoss);
+    await database.client.execute(
+      sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'removal failed'; end $$`,
+    );
+    await database.client.execute(
+      sql`create trigger refuse_removal before delete on query_log execute function refuse()`,
+    );
+    await database.client.insert(serverSettings).values({ textLimit: 5 });
+    await database.close();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const { database: reopened, saved } = await startDatabase(t.config, unexpectedLoss);
+    closers.push(reopened.close);
+
+    expect(saved).toEqual({ text_limit: 5 });
+    expect(errors.mock.calls).toEqual([
+      ["[db] cannot remove old query log records: removal failed"],
+    ]);
   });
 
   it.runIf(POSTGRES_URL)("uses the Postgres DATABASE_URL names", async () => {

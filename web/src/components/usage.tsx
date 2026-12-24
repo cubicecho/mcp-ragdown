@@ -40,7 +40,7 @@ export function UsageSection() {
 
   return (
     <Section
-      description="How agents, the hook and this page searched, from the query log in the server's data directory. Nothing in it leaves the server."
+      description="How agents, the hook and this page searched, from the query log in the server's database. Nothing in it is sent anywhere else."
       actionSlot={
         summary && !empty ? (
           <ConfirmButton

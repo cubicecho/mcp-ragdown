@@ -28,6 +28,8 @@ export async function serve(config: Config): Promise<void> {
     { createMcpDoor },
     { applySettings },
     { startDatabase },
+    { QueryLogTable },
+    { QueryLog },
     { createLanAnnouncer },
     { Folders },
   ] = await Promise.all([
@@ -38,6 +40,8 @@ export async function serve(config: Config): Promise<void> {
     import("./serving/mcp-door.ts"),
     import("./core/server-settings.ts"),
     import("./db/start-database.ts"),
+    import("./db/query-log-table.ts"),
+    import("./usage/query-log.ts"),
     import("./serving/discovery.ts"),
     import("./folders/folders.ts"),
   ]);
@@ -71,7 +75,8 @@ export async function serve(config: Config): Promise<void> {
       // Logged where it fails, and tried again the next time.
       folders.forgetMissing().catch(() => undefined);
     }, defaults.forgetFoldersIntervalMs);
-    const ready = Ragdown.start(config, (folder) => folders.hookDefaults(folder));
+    const queryLog = new QueryLog(config, new QueryLogTable(database.client));
+    const ready = Ragdown.start(config, (folder) => folders.hookDefaults(folder), queryLog);
     ready.catch(abandon);
     // Follows `config.lanAdvertise`, which a settings change updates in place; the HTTP server
     // listens on every interface, so an announcement always names an address the LAN can reach.
@@ -101,6 +106,7 @@ export async function serve(config: Config): Promise<void> {
       } catch (error) {
         console.error(`[ragdown] shutdown: ${errorMessage(error)}`);
       }
+      await queryLog.close();
       // Last, so nothing is still writing when the next process may open the data dir.
       await database.close().catch((error: unknown) => {
         console.error(`[db] close: ${errorMessage(error)}`);

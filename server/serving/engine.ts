@@ -15,6 +15,7 @@ import {
   Store,
 } from "../indexing/store.ts";
 import { QueryLog } from "../usage/query-log.ts";
+import { QueryLogFile } from "../usage/query-log-file.ts";
 import { claimSocket, request } from "./primary.ts";
 
 /**
@@ -46,10 +47,11 @@ export class Ragdown {
     embedder: Embedder,
     store: Store,
     hookDefaults: HookDefaultsReader,
+    queryLog: QueryLog,
   ) {
     this.config = config;
     this.hookDefaults = hookDefaults;
-    this.queryLog = new QueryLog(config);
+    this.queryLog = queryLog;
     this.embedder = embedder;
     this.store = store;
   }
@@ -60,15 +62,20 @@ export class Ragdown {
 
   /**
    * Load the embedder, claim the primary role if it is free, open the index and — as primary —
-   * start the first sync and the watcher. Resolves before that first sync finishes.
+   * start the first sync and the watcher.
    *
-   * @param config - The running config.
+   * @param config - The running config; a settings change updates it in place.
    * @param [hookDefaults] - Reads a folder's own hook defaults. Without it no folder has any.
+   * @param [queryLog] - Where searches are recorded: a file in the data dir when left out.
    * @returns The engine.
+   *
+   * @remarks
+   * Resolves before that first sync finishes. The caller closes a log it passes.
    */
   static async start(
     config: Config,
     hookDefaults: HookDefaultsReader = async () => ({}),
+    queryLog: QueryLog = new QueryLog(config, new QueryLogFile(config.dataDir)),
   ): Promise<Ragdown> {
     const embedder = await createEmbedder(config);
     const unrelated = scoreScale(config.embedder)?.unrelated;
@@ -89,7 +96,7 @@ export class Ragdown {
     const store = socket
       ? await Store.open(config.dataDir, embedder, true)
       : await openAsReader(config.dataDir, embedder);
-    const ragdown = new Ragdown(config, embedder, store, hookDefaults);
+    const ragdown = new Ragdown(config, embedder, store, hookDefaults, queryLog);
     pending = ragdown;
     if (store.rebuiltBecause) {
       console.error(`[ragdown] rebuilding the index: ${store.rebuiltBecause}`);

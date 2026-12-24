@@ -68,7 +68,10 @@ async function olderInstall() {
     JSON.stringify({ root_mcp: true, text_limit: 500, hook: { top_k: 2 } }),
   );
   await mkdir(t.config.dataDir, { recursive: true });
-  await writeFile(join(t.config.dataDir, "query-log.jsonl"), "");
+  await writeFile(
+    join(t.config.dataDir, "query-log.jsonl"),
+    '{"kind":"read","time":"2026-01-01T00:00:00.000Z","scope":"work","path":"work/a.md"}\n',
+  );
   const env = { RAGDOWN_DOCS_DIR: t.docsDir, RAGDOWN_DATA_DIR: t.config.dataDir };
   return { ...t, env };
 }
@@ -125,6 +128,7 @@ describe("serve", () => {
     expect(first.dbLines()).toEqual([
       expect.stringContaining("imported 3 server settings"),
       expect.stringContaining("imported the settings of 1 folder(s)"),
+      expect.stringContaining("imported 1 query log records"),
     ]);
     const work = { name: "work", title: "Work", mcp: true, hook: { min_score: 0.1 } };
     expect(await first.folders()).toMatchObject([{ name: "people", mcp: false }, work]);
@@ -133,13 +137,19 @@ describe("serve", () => {
     expect(names).toContain(".ragdown-server.json.imported");
     expect(names).not.toContain(".ragdown-server.json");
     expect((await fetch(`${first.url}/healthz`)).status).toBe(200);
-    await first.save({ textLimit: 700 });
+    await first.save({ textLimit: 700, queryLog: true });
+    await askGraphQL(first.url, '{ searchDocuments(folder: "work", query: "restore") { path } }');
+    // Stopped before the search's record is due to be saved.
     expect(await first.stop()).toBe(0);
     expect(await readdir(t.config.dataDir)).not.toContain("pg.lock");
 
     const second = await serve(t.env);
     expect((await second.settings()).textLimit).toBe(700);
     expect(await second.folders()).toMatchObject([{ name: "people", mcp: false }, work]);
+    expect(await (await fetch(`${second.url}/api/query-log`)).json()).toMatchObject({
+      enabled: true,
+      summary: { since: "2026-01-01T00:00:00.000Z", searches: 1, reads: { total: 1 } },
+    });
     expect(second.dbLines()).toEqual([]);
   });
 
@@ -157,8 +167,9 @@ describe("serve", () => {
 
       const first = await serve(t.env);
       expect(first.dbLines()).toEqual([
-        expect.stringContaining("stays where it is"),
+        expect.stringMatching(/server settings.*stays where it is/),
         expect.stringMatching(/imported the settings of 1 folder\(s\) .*not read again: work/),
+        expect.stringContaining("imported 1 query log records"),
       ]);
       await first.save({ textLimit: 700 });
       // Settings are not documents: they can be changed whatever the docs dir allows.
