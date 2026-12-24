@@ -70,7 +70,9 @@ export function DocEditor({
 
   const onSave = useCallback(() => {
     const { dirty, draft, saved, busy } = state.current;
-    if (!dirty || busy) return;
+    if (!dirty || busy) {
+      return;
+    }
     save.mutate(
       { path, text: draft, baseHash: saved.hash },
       {
@@ -80,8 +82,11 @@ export function DocEditor({
           toast("Saved", "positive");
         },
         onError: (error) => {
-          if (isConflict(error, ConflictReason.Changed)) setConflict(error.message);
-          else toast(error instanceof Error ? error.message : String(error), "negative");
+          if (isConflict(error, ConflictReason.Changed)) {
+            setConflict(error.message);
+          } else {
+            toast(error instanceof Error ? error.message : String(error), "negative");
+          }
         },
       },
     );
@@ -207,7 +212,9 @@ export function DocEditor({
           if (confirmClose) {
             setConfirmClose(false);
             onClose();
-          } else blocker.proceed?.();
+          } else {
+            blocker.proceed?.();
+          }
         }}
       />
     </>

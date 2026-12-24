@@ -62,10 +62,14 @@ export function DocsPage() {
   const current = folders.data?.folders.find((each) => each.name === folder);
 
   useEffect(() => {
-    if (current) setLastFolder(current.name);
+    if (current) {
+      setLastFolder(current.name);
+    }
   }, [current]);
 
-  if (folders.data && !current) return <NoSuchFolder name={folder} />;
+  if (folders.data && !current) {
+    return <NoSuchFolder name={folder} />;
+  }
   return <FolderDocs folder={folder} title={current?.title ?? folder} info={current} />;
 }
 
@@ -224,7 +228,9 @@ function DocList({
   const rows = useMemo(() => {
     const words = mode === "filter" ? text.toLowerCase().split(/\s+/).filter(Boolean) : [];
     const matching = (docs.data ?? []).filter((doc) => {
-      if (tag && !hasTag(doc.tags, tag)) return false;
+      if (tag && !hasTag(doc.tags, tag)) {
+        return false;
+      }
       const haystack =
         `${doc.title} ${withinFolder(doc.path)} ${doc.aliases.join(" ")} ${doc.tags.join(" ")} ${doc.description}`.toLowerCase();
       return words.every((word) => haystack.includes(word));
@@ -421,7 +427,9 @@ function TagMenu({
   tags: string[];
   active: string | undefined;
 }) {
-  if (tags.length === 0) return null;
+  if (tags.length === 0) {
+    return null;
+  }
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -693,7 +701,9 @@ function DocPreview({
 
   // `?edit` (from New document) opens the editor once the document has loaded, then leaves the URL.
   useEffect(() => {
-    if (!edit || !doc.data || !writable) return;
+    if (!edit || !doc.data || !writable) {
+      return;
+    }
     setEditing(true);
     void navigate({
       to: "/f/$folder",

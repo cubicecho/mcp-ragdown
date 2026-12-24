@@ -18,7 +18,9 @@ const chunksFor = (f: Fmt) =>
     let chunks: (Chunk & { key: string })[];
     if (f === "md") {
       const md = chunkMarkdown(renderDoc(d, "md"), `${d.slug}.md`);
-      if (md.length !== d.sections.length) throw new Error(`md chunk mismatch ${d.slug}`);
+      if (md.length !== d.sections.length) {
+        throw new Error(`md chunk mismatch ${d.slug}`);
+      }
       chunks = md.map((c, i) => ({ ...c, key: d.sections[i]?.key as string }));
     } else {
       chunks = d.sections.map((s, i) => ({
@@ -59,8 +61,11 @@ for (const f of FORMATS) {
       supersedes: [],
     });
   }
-  if (process.env.CTX)
-    for (const u of updates) u.chunks = u.chunks.map((c) => ({ ...c, text: embeddingText(c) }));
+  if (process.env.CTX) {
+    for (const u of updates) {
+      u.chunks = u.chunks.map((c) => ({ ...c, text: embeddingText(c) }));
+    }
+  }
   await store.apply(updates, []);
   await store.compact();
   const indexMs = Date.now() - t0;
@@ -80,7 +85,9 @@ for (const f of FORMATS) {
     retrieved[f][q.id] = hits
       .slice(0, 5)
       .map((h) => ({ path: h.path, heading: h.heading, text: h.text }));
-    if (!q.section) continue;
+    if (!q.section) {
+      continue;
+    }
     const [qv] = await embedder.embed([q.q], "query");
     const dense = await table.vectorSearch(qv).distanceType("cosine").limit(10).toArray();
     let lexical = [];

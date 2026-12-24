@@ -110,7 +110,9 @@ export function useFileUrl(path: string | undefined) {
   const file = useQuery({ ...fileQuery(path ?? ""), enabled: path !== undefined });
   const [url, setUrl] = useState<string>();
   useEffect(() => {
-    if (!file.data) return;
+    if (!file.data) {
+      return;
+    }
     const next = URL.createObjectURL(file.data);
     setUrl(next);
     return () => {

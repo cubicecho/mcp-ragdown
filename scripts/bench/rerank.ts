@@ -79,7 +79,9 @@ async function safetensors(url: string): Promise<Map<string, Float32Array>> {
   const path = join(CACHE, "st-heads", url.replace(/[^\w.-]+/g, "_"));
   if (!existsSync(path)) {
     const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    if (!response.ok) {
+      throw new Error(`${url}: ${response.status}`);
+    }
     mkdirSync(join(CACHE, "st-heads"), { recursive: true });
     writeFileSync(path, Buffer.from(await response.arrayBuffer()));
   }
@@ -91,7 +93,9 @@ async function safetensors(url: string): Promise<Map<string, Float32Array>> {
   >;
   const tensors = new Map<string, Float32Array>();
   for (const [name, t] of Object.entries(header)) {
-    if (name === "__metadata__") continue;
+    if (name === "__metadata__") {
+      continue;
+    }
     const [from, to] = t.data_offsets;
     const raw = bytes.subarray(8 + headerLength + from, 8 + headerLength + to);
     tensors.set(
@@ -132,7 +136,9 @@ async function stHead(repo: string): Promise<(cls: Float32Array) => number> {
     const h = new Float64Array(dim);
     for (let o = 0; o < dim; o++) {
       let sum = 0;
-      for (let i = 0; i < dim; i++) sum += (w1[o * dim + i] as number) * (cls[i] as number);
+      for (let i = 0; i < dim; i++) {
+        sum += (w1[o * dim + i] as number) * (cls[i] as number);
+      }
       h[o] = 0.5 * sum * (1 + erf(sum / Math.SQRT2));
     }
     const mean = h.reduce((s, v) => s + v, 0) / dim;
@@ -165,7 +171,9 @@ async function loadReranker(spec: Spec): Promise<{ score: Scorer; loadMs: number
   const head = spec.head ? await stHead(spec.repo) : undefined;
   const loadMs = performance.now() - started;
   const score: Scorer = async (query, passages) => {
-    if (passages.length === 0) return [];
+    if (passages.length === 0) {
+      return [];
+    }
     const inputs = tokenizer(new Array(passages.length).fill(query), {
       text_pair: passages,
       padding: true,
@@ -194,10 +202,14 @@ const only = (process.env.ONLY ?? "").split(",").filter(Boolean);
 if (process.env.PAIRS) {
   const pairs = JSON.parse(readFileSync(process.env.PAIRS, "utf8")) as [string, string][];
   for (const spec of SPECS) {
-    if (only.length && !only.includes(spec.key)) continue;
+    if (only.length && !only.includes(spec.key)) {
+      continue;
+    }
     const { score } = await loadReranker({ ...spec, file: process.env.FILE ?? spec.file });
     const scores = [];
-    for (const [query, passage] of pairs) scores.push(...(await score(query, [passage])));
+    for (const [query, passage] of pairs) {
+      scores.push(...(await score(query, [passage])));
+    }
     console.log(spec.key, JSON.stringify(scores.map((x) => Number(x.toFixed(4)))));
   }
   process.exit(0);
@@ -236,11 +248,17 @@ const goldOf = (q: (typeof asked)[0]) => {
 };
 const maxPool = Math.max(...POOLS);
 const pools = new Map<string, Hit[]>();
-for (const q of asked) pools.set(q.id, await store.search(q.q, maxPool));
+for (const q of asked) {
+  pools.set(q.id, await store.search(q.q, maxPool));
+}
 const offPools = new Map<string, Hit[]>();
-for (const p of OFF_TOPIC) offPools.set(p, await store.search(p, maxPool));
+for (const p of OFF_TOPIC) {
+  offPools.set(p, await store.search(p, maxPool));
+}
 const unanswerable = questions.filter((q) => q.type === "unanswerable");
-for (const q of unanswerable) offPools.set(q.q, await store.search(q.q, maxPool));
+for (const q of unanswerable) {
+  offPools.set(q.q, await store.search(q.q, maxPool));
+}
 
 const rankOf = (hits: Hit[], gold: { path: string; heading: string }) => {
   const i = hits.findIndex((h) => h.path === gold.path && h.heading === gold.heading);
@@ -259,7 +277,11 @@ const pct = (xs: number[], p: number) =>
 /** Share of (on, off) pairs where the on-topic prompt's best score is higher: ROC AUC. */
 const auc = (on: number[], off: number[]) => {
   let wins = 0;
-  for (const a of on) for (const b of off) wins += a > b ? 1 : a === b ? 0.5 : 0;
+  for (const a of on) {
+    for (const b of off) {
+      wins += a > b ? 1 : a === b ? 0.5 : 0;
+    }
+  }
   return wins / (on.length * off.length);
 };
 
@@ -283,7 +305,9 @@ if (process.env.TIMING) {
     (spec) => (spec.head ? [spec, { ...spec, key: `${spec.key}-fp32`, file: "model" }] : [spec]),
   );
   const loaded = [];
-  for (const spec of variants) loaded.push({ spec, ...(await loadReranker(spec)) });
+  for (const spec of variants) {
+    loaded.push({ spec, ...(await loadReranker(spec)) });
+  }
   const passages = asked.map((q) =>
     (pools.get(q.id) ?? []).slice(0, pool).map((h) => embeddingText(h)),
   );
@@ -326,7 +350,9 @@ if (process.env.BLEND) {
   const specs = SPECS.filter((spec) => !only.length || only.includes(spec.key));
   for (const spec of specs) {
     const key = `${spec.key}/${pool}`;
-    if (cache[key] && asked.every((q) => cache[key]?.[q.id])) continue;
+    if (cache[key] && asked.every((q) => cache[key]?.[q.id])) {
+      continue;
+    }
     const { score } = await loadReranker(spec);
     const scores: Record<string, number[]> = {};
     for (const q of asked) {
@@ -453,7 +479,9 @@ for (const pool of POOLS) {
 }
 
 for (const spec of SPECS) {
-  if (only.length && !only.includes(spec.key)) continue;
+  if (only.length && !only.includes(spec.key)) {
+    continue;
+  }
   let reranker: Awaited<ReturnType<typeof loadReranker>>;
   try {
     reranker = await loadReranker(spec);

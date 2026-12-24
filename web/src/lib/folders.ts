@@ -20,11 +20,21 @@ export const withinFolder = (path: string) => path.slice(path.indexOf("/") + 1);
  * `.` or `-`. Folders found on disk may have other names; those are only shown, never typed.
  */
 export function folderNameError(name: string): string | undefined {
-  if (!name) return "A folder needs a name.";
-  if (name.length > 64) return "At most 64 characters.";
-  if (/^[.-]/.test(name)) return "It cannot start with a dot or a dash.";
-  if (!/^[A-Za-z0-9 _.-]+$/.test(name)) return "Letters, digits, spaces, _ . and - only.";
-  if (name === "node_modules") return "That name is reserved.";
+  if (!name) {
+    return "A folder needs a name.";
+  }
+  if (name.length > 64) {
+    return "At most 64 characters.";
+  }
+  if (/^[.-]/.test(name)) {
+    return "It cannot start with a dot or a dash.";
+  }
+  if (!/^[A-Za-z0-9 _.-]+$/.test(name)) {
+    return "Letters, digits, spaces, _ . and - only.";
+  }
+  if (name === "node_modules") {
+    return "That name is reserved.";
+  }
   return undefined;
 }
 
@@ -49,7 +59,9 @@ export function folderPatch(folder: Folder, values: FolderForm): FolderPatch {
   const title = values.title.trim();
   const hook: NonNullable<FolderPatch["hook"]> = {};
   for (const key of HOOK_KEYS) {
-    if (values[key] !== (folder.hook[key] ?? null)) hook[key] = values[key];
+    if (values[key] !== (folder.hook[key] ?? null)) {
+      hook[key] = values[key];
+    }
   }
   return {
     ...((title || folder.name) !== folder.title ? { title } : {}),
@@ -60,8 +72,12 @@ export function folderPatch(folder: Folder, values: FolderForm): FolderPatch {
 
 /** What the server accepts for a hook default, as it accepts the `RAGDOWN_HOOK_*` variables. */
 export function hookValueError(key: keyof HookOverrides, value: number | null): string | undefined {
-  if (value === null || key === "min_score") return undefined;
-  if (key === "min_ratio") return value < 0 || value > 1 ? "Between 0 and 1." : undefined;
+  if (value === null || key === "min_score") {
+    return undefined;
+  }
+  if (key === "min_ratio") {
+    return value < 0 || value > 1 ? "Between 0 and 1." : undefined;
+  }
   return Number.isInteger(value) && value >= 0 ? undefined : "A whole number, 0 or more.";
 }
 
@@ -82,8 +98,11 @@ export function getLastFolder(): string | null {
 
 export function setLastFolder(name: string | null) {
   try {
-    if (name === null) localStorage.removeItem(LAST);
-    else localStorage.setItem(LAST, name);
+    if (name === null) {
+      localStorage.removeItem(LAST);
+    } else {
+      localStorage.setItem(LAST, name);
+    }
   } catch {
     // Storage denied: `/` falls back to the first folder.
   }

@@ -161,13 +161,17 @@ const leaf = (h: string) => h.split(" › ").pop() ?? "";
 const parentOf = (h: string) => h.split(" › ").slice(0, -1).join(" › ");
 function hasSiblings(chunk: Chunk, all: Chunk[]): boolean {
   const parent = parentOf(chunk.heading);
-  if (!parent) return false;
+  if (!parent) {
+    return false;
+  }
   return (
     new Set(all.filter((c) => parentOf(c.heading) === parent).map((c) => leaf(c.heading))).size > 1
   );
 }
 function textFor(variant: string, c: Chunk, all: Chunk[]): string {
-  if (variant === "E1" && hasSiblings(c, all)) return `${c.text}\n\n(${leaf(c.heading)})`;
+  if (variant === "E1" && hasSiblings(c, all)) {
+    return `${c.text}\n\n(${leaf(c.heading)})`;
+  }
   return c.text;
 }
 
@@ -182,7 +186,9 @@ const out: Record<string, unknown> = existsSync(outPath)
   : {};
 
 for (const spec of SPECS) {
-  if (only.length && !only.includes(spec.key)) continue;
+  if (only.length && !only.includes(spec.key)) {
+    continue;
+  }
   let embedder: OnnxEmbedder;
   try {
     embedder = await OnnxEmbedder.load(spec);

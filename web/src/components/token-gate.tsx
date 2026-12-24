@@ -23,7 +23,9 @@ export function TokenGate({ children }: { children: ReactNode }) {
     },
   });
 
-  if (!needsAuth) return children;
+  if (!needsAuth) {
+    return children;
+  }
 
   return (
     <form

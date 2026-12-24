@@ -56,8 +56,12 @@ for (const d of linkedDocs) {
   const text = renderDoc(d, "md");
   for (const ref of findLinks(text)) {
     const target = resolveRef(ref, path, documents);
-    if (!target || target === path) continue;
-    if (!out.get(path)?.has(target)) edges++;
+    if (!target || target === path) {
+      continue;
+    }
+    if (!out.get(path)?.has(target)) {
+      edges++;
+    }
     out.set(path, (out.get(path) ?? new Set()).add(target));
     into.set(target, (into.get(target) ?? new Set()).add(path));
   }
@@ -99,12 +103,16 @@ const chunks: Chunk[] = (
 }));
 const byId = new Map(chunks.map((chunk) => [chunk.id, chunk]));
 const byPath = new Map<string, Chunk[]>();
-for (const chunk of chunks) byPath.set(chunk.path, [...(byPath.get(chunk.path) ?? []), chunk]);
+for (const chunk of chunks) {
+  byPath.set(chunk.path, [...(byPath.get(chunk.path) ?? []), chunk]);
+}
 const chunkOf = (id: string) => byId.get(id) as Chunk;
 const pathOf = (id: string) => chunkOf(id).path;
 const dot = (a: Float32Array, b: Float32Array) => {
   let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += (a[i] as number) * (b[i] as number);
+  for (let i = 0; i < a.length; i++) {
+    sum += (a[i] as number) * (b[i] as number);
+  }
   return sum;
 };
 
@@ -114,10 +122,14 @@ const titleOfSlug = new Map(baseDocs.map((d) => [d.slug, d.title]));
 const docOfTitle = new Map(linkedDocs.map((d) => [d.title, d]));
 const queries: Query[] = [];
 for (const q of [...questions, ...hardQuestions, ...linkQuestions]) {
-  if (!q.section || !q.doc || q.type === "unanswerable") continue;
+  if (!q.section || !q.doc || q.type === "unanswerable") {
+    continue;
+  }
   const title = titleOfSlug.get(q.doc) ?? q.doc;
   const d = docOfTitle.get(title);
-  if (!d) continue;
+  if (!d) {
+    continue;
+  }
   queries.push({
     q: q.q,
     type: q.type,
@@ -165,15 +177,25 @@ for (const query of queries) {
     const w = defaults.namedQueryDenseWeight;
     const d = normalise(dense.map((r) => 1 - r._distance));
     const l = normalise(lexical.map((r) => r._score));
-    for (const [i, r] of dense.entries()) add(r.id, w * (d[i] as number));
-    for (const [i, r] of lexical.entries()) add(r.id, (1 - w) * (l[i] as number));
+    for (const [i, r] of dense.entries()) {
+      add(r.id, w * (d[i] as number));
+    }
+    for (const [i, r] of lexical.entries()) {
+      add(r.id, (1 - w) * (l[i] as number));
+    }
   } else {
-    for (const [i, r] of dense.entries()) add(r.id, 1 / (K + i + 1));
-    for (const [i, r] of lexical.entries()) add(r.id, 1 / (K + i + 1));
+    for (const [i, r] of dense.entries()) {
+      add(r.id, 1 / (K + i + 1));
+    }
+    for (const [i, r] of lexical.entries()) {
+      add(r.id, 1 / (K + i + 1));
+    }
   }
   const ids = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
   const shipped = (await store.search(query.q, LIMIT)).map((hit) => hit.id);
-  if (ids.slice(0, LIMIT).join() === shipped.join()) reproduced++;
+  if (ids.slice(0, LIMIT).join() === shipped.join()) {
+    reproduced++;
+  }
   const following = await store.search(
     query.q,
     LIMIT,
@@ -200,7 +222,9 @@ for (const query of queries) {
 type Links = "section" | "out" | "both";
 const neighbours = (id: string, links: Links) => {
   const path = pathOf(id);
-  if (links === "section") return chunkOf(id).links;
+  if (links === "section") {
+    return chunkOf(id).links;
+  }
   return [...(out.get(path) ?? []), ...(links === "both" ? (into.get(path) ?? []) : [])];
 };
 const sorted = (score: Map<string, number>) =>
@@ -321,21 +345,39 @@ for (const [name, variant] of Object.entries(variants)) {
     for (const f of fs) {
       const ranked = variant(f);
       const rank = ranked.ids.findIndex((id) => isGold(id, f.query));
-      if (rank === 0) first++;
-      if (rank >= 0 && rank < 4) top4++;
-      if (rank >= 0) top8++;
-      if (rank === 0) byType.set(f.query.type, (byType.get(f.query.type) ?? 0) + 1);
-      if (ranked.ids.some((id) => pathOf(id) === f.query.path)) doc8++;
-      if (hook(ranked, f, false).some((id) => isGold(id, f.query))) injected++;
+      if (rank === 0) {
+        first++;
+      }
+      if (rank >= 0 && rank < 4) {
+        top4++;
+      }
+      if (rank >= 0) {
+        top8++;
+      }
+      if (rank === 0) {
+        byType.set(f.query.type, (byType.get(f.query.type) ?? 0) + 1);
+      }
+      if (ranked.ids.some((id) => pathOf(id) === f.query.path)) {
+        doc8++;
+      }
+      if (hook(ranked, f, false).some((id) => isGold(id, f.query))) {
+        injected++;
+      }
       const block = hook(ranked, f, true);
-      if (block.some((id) => isGold(id, f.query))) injectedExempt++;
+      if (block.some((id) => isGold(id, f.query))) {
+        injectedExempt++;
+      }
       other += block.filter((id) => !isGold(id, f.query)).length;
     }
     const n = fs.length;
     return `${pct(first, n)} ${pct(top4, n)} ${pct(top8, n)} ${pct(doc8, n)} ${pct(injected, n)} ${pct(injectedExempt, n)} ${(other / n).toFixed(2).padStart(5)}  `;
   });
   // The largest drop in first place on any answerable question type, against `none`.
-  if (name === "none") for (const [type, n] of byType) worst.set(type, n);
+  if (name === "none") {
+    for (const [type, n] of byType) {
+      worst.set(type, n);
+    }
+  }
   const drop = Math.max(0, ...[...worst].map(([type, n]) => n - (byType.get(type) ?? 0)));
   console.log(`${name.padEnd(16)}${cells.join(" ")} worst -${drop}`);
 }

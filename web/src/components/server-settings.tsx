@@ -24,7 +24,9 @@ const countError = (value: number | null) =>
 
 /** The server takes an http or https address with no query or fragment; the form says so first. */
 const publicUrlError = (value: string) => {
-  if (!value.trim()) return undefined;
+  if (!value.trim()) {
+    return undefined;
+  }
   try {
     const url = new URL(value.trim());
     if ((url.protocol === "http:" || url.protocol === "https:") && !url.search && !url.hash) {
@@ -73,7 +75,9 @@ export function EditServerSettings({
     <DialogLayout
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) {
+          onClose();
+        }
       }}
       title="Edit server settings"
       description="Kept in the server's database. A value saved here wins over its environment variable."

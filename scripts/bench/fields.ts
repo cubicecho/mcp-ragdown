@@ -127,7 +127,9 @@ interface Query {
 }
 const queries: Query[] = [];
 for (const q of [...questions, ...hardQuestions]) {
-  if (!q.section || !q.doc || q.type === "unanswerable") continue;
+  if (!q.section || !q.doc || q.type === "unanswerable") {
+    continue;
+  }
   const d = docs.find((x) => x.slug === q.doc) as (typeof docs)[0];
   const gold = { path: q.doc, heading: `${d.title} › ${headingPath(d, q.section as string)}` };
   queries.push({ id: q.id, q: q.q, set: "title", type: q.type, doc: d.slug, gold });
@@ -213,8 +215,12 @@ const fuse = (r: Retrieved, v: Variant) => {
     const w = defaults.namedQueryDenseWeight;
     const dense = minmax(r.dense);
     const lexical = minmax(lex);
-    for (const s of r.dense) acc.set(s.id, (acc.get(s.id) ?? 0) + w * (dense.get(s.id) ?? 0));
-    for (const s of lex) acc.set(s.id, (acc.get(s.id) ?? 0) + (1 - w) * (lexical.get(s.id) ?? 0));
+    for (const s of r.dense) {
+      acc.set(s.id, (acc.get(s.id) ?? 0) + w * (dense.get(s.id) ?? 0));
+    }
+    for (const s of lex) {
+      acc.set(s.id, (acc.get(s.id) ?? 0) + (1 - w) * (lexical.get(s.id) ?? 0));
+    }
     return order(acc);
   }
   const add = (list: Scored[], weight: number) => {
@@ -224,7 +230,9 @@ const fuse = (r: Retrieved, v: Variant) => {
   };
   add(r.dense, 1);
   add(lex, 1);
-  if (v.fieldWeight) add(r.lex.get("fields") ?? [], v.fieldWeight);
+  if (v.fieldWeight) {
+    add(r.lex.get("fields") ?? [], v.fieldWeight);
+  }
   if (v.aliasBoost) {
     for (const id of acc.keys()) {
       if (namesDoc(r.query.q, (byId.get(id) as Chunk).path)) {
@@ -395,7 +403,9 @@ for (const name of ["before", "alias boost ×1 (shipped)", "aliases everywhere +
       let noise = 0;
       for (const r of rs) {
         const got = injected(fuse(r, v), r.qv, r.query.q, rule);
-        if (rankOf(got, r.query.gold) <= 4) gold++;
+        if (rankOf(got, r.query.gold) <= 4) {
+          gold++;
+        }
         noise += got.filter((id) => rankOf([id], r.query.gold) !== 1).length;
       }
       const res = { gold: pct(gold, rs.length), noise: noise / rs.length };

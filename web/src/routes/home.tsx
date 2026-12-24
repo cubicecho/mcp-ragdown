@@ -18,7 +18,7 @@ export function HomePage() {
   const writable = useWritable();
   const navigate = useNavigate();
 
-  if (folders.isError)
+  if (folders.isError) {
     return (
       <div className="p-6">
         <LoadError
@@ -28,18 +28,22 @@ export function HomePage() {
         />
       </div>
     );
-  if (folders.isPending)
+  }
+  if (folders.isPending) {
     return (
       <div className="flex flex-col gap-3 p-6" aria-busy>
         <Skeleton className="h-6 w-40" />
         <Skeleton className="h-4 w-64" />
       </div>
     );
+  }
 
   const list = folders.data.folders;
   const last = getLastFolder();
   const pick = list.find((folder) => folder.name === last) ?? list[0];
-  if (pick) return <Navigate to="/f/$folder" params={{ folder: pick.name }} replace />;
+  if (pick) {
+    return <Navigate to="/f/$folder" params={{ folder: pick.name }} replace />;
+  }
 
   const loose = folders.data.loose_files.length;
   return (

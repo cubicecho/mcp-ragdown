@@ -38,8 +38,12 @@ function IndexStatus() {
   const status = useStatus();
   const data = status.data;
 
-  if (status.isPending) return <Skeleton className="h-8 w-full" />;
-  if (!data) return <p className="text-destructive text-xs">Server unreachable</p>;
+  if (status.isPending) {
+    return <Skeleton className="h-8 w-full" />;
+  }
+  if (!data) {
+    return <p className="text-destructive text-xs">Server unreachable</p>;
+  }
 
   const { index } = data;
   const line = !index
@@ -77,7 +81,9 @@ function IndexStatus() {
 
 function LockButton() {
   const status = useStatus();
-  if (!status.data?.authRequired) return null;
+  if (!status.data?.authRequired) {
+    return null;
+  }
   return (
     <Button
       variant="outline"
@@ -192,7 +198,9 @@ function FolderSwitcher() {
   const list = folders.data?.folders ?? [];
   const open = matchRoute({ to: "/f/$folder", fuzzy: true });
   const current = open ? list.find((folder) => folder.name === open.folder) : undefined;
-  if (list.length === 0) return null;
+  if (list.length === 0) {
+    return null;
+  }
   return (
     <Menu>
       <MenuTrigger asChild>

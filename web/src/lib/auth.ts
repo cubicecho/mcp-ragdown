@@ -11,7 +11,9 @@ let needsAuth = false;
 const listeners = new Set<() => void>();
 
 function emit() {
-  for (const listener of listeners) listener();
+  for (const listener of listeners) {
+    listener();
+  }
 }
 
 export function getToken(): string | null {
@@ -42,7 +44,9 @@ export function clearToken() {
 
 /** Called by the API clients whenever a request is refused for want of the token. */
 export function requireAuth() {
-  if (needsAuth) return;
+  if (needsAuth) {
+    return;
+  }
   needsAuth = true;
   emit();
 }

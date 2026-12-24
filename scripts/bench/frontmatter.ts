@@ -22,7 +22,9 @@ const cache: Record<string, string> = existsSync(cachePath)
   : {};
 
 async function llm(key: string, system: string, user: string): Promise<string> {
-  if (cache[key]) return cache[key];
+  if (cache[key]) {
+    return cache[key];
+  }
   const res = await fetch(URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -70,12 +72,18 @@ for (const d of docs) {
 
 function prefix(variant: string, slug: string, c: Chunk): string {
   const d = docs.find((x) => x.slug === slug) as (typeof docs)[0];
-  if (variant === "A") return "";
+  if (variant === "A") {
+    return "";
+  }
   const headings = [...new Set(d.sections.map((s) => s.path.join(" › ")))].join("; ");
   const b = `title: ${d.title}\ntags: ${d.tags.join(", ")}\nheadings: ${headings}`;
-  if (variant === "B") return b;
+  if (variant === "B") {
+    return b;
+  }
   const s = `${b}\nsummary: ${cache[`sum:${slug}`]}`;
-  if (variant === "C") return s;
+  if (variant === "C") {
+    return s;
+  }
   return `${s}\ncontext: ${cache[`ctx:${slug}:${c.index}`]}`;
 }
 
@@ -97,7 +105,9 @@ for (const variant of ["A", "B", "C", "D"]) {
       const p = prefix(variant, d.slug, c);
       return { ...c, text: p ? `${p}\n\n${c.text}` : c.text };
     });
-    for (const c of chunks) tokens += (tokr.encode(embeddingText(c)) as number[]).length;
+    for (const c of chunks) {
+      tokens += (tokr.encode(embeddingText(c)) as number[]).length;
+    }
     const vectors = await embedder.embed(chunks.map(embeddingText), "document");
     updates.push({
       path: d.slug,
@@ -115,7 +125,9 @@ for (const variant of ["A", "B", "C", "D"]) {
   const table = (store as any).table;
   const rows: { type: string; hybrid: number; dense: number; lexical: number }[] = [];
   for (const q of questions) {
-    if (!q.section) continue;
+    if (!q.section) {
+      continue;
+    }
     const d = docs.find((x) => x.slug === q.doc) as (typeof docs)[0];
     const gold = `${d.title} › ${d.sections.find((s) => s.key === q.section)?.path.join(" › ")}`;
     const rank = (rs: { path: string; heading: string }[]) => {

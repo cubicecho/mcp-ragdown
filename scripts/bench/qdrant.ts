@@ -37,7 +37,9 @@ async function qd(method: string, path: string, body?: unknown) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = (await res.json()) as { result: unknown };
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(json)}`);
+  if (!res.ok) {
+    throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(json)}`);
+  }
   // biome-ignore lint: untyped REST results
   return json.result as any;
 }
@@ -54,7 +56,9 @@ async function qdUpload(name: string, points: unknown[]) {
   // Wait out the optimizer, so HNSW is built before anything is timed.
   for (;;) {
     const info = await qd("GET", `/collections/${name}`);
-    if (info.status === "green") return info;
+    if (info.status === "green") {
+      return info;
+    }
     await new Promise((done) => setTimeout(done, 250));
   }
 }
@@ -113,7 +117,9 @@ out.real = real;
 console.log(`\nreal corpus: ${real.chunks} chunks, ${real.queries} queries (ms)`);
 console.log("step              p50     p95    mean");
 for (const [k, v] of Object.entries(real)) {
-  if (typeof v !== "object") continue;
+  if (typeof v !== "object") {
+    continue;
+  }
   console.log(
     `${k.padEnd(14)} ${String(v.p50).padStart(6)}  ${String(v.p95).padStart(6)}  ${String(v.mean).padStart(6)}`,
   );
@@ -138,10 +144,14 @@ for (const n of SIZES) {
   let started = performance.now();
   for (let i = 0; i < n; i += 10_000) {
     const rows = [];
-    for (let r = i; r < Math.min(n, i + 10_000); r++)
+    for (let r = i; r < Math.min(n, i + 10_000); r++) {
       rows.push({ id: r, folder: `f${r % FOLDERS}`, vector: vec(r) });
-    if (lt) await lt.add(rows);
-    else lt = await db.createTable("t", rows);
+    }
+    if (lt) {
+      await lt.add(rows);
+    } else {
+      lt = await db.createTable("t", rows);
+    }
   }
   const lance = lt as lancedb.Table;
   await lance.optimize();
@@ -191,8 +201,9 @@ for (const n of SIZES) {
     field_schema: "keyword",
   });
   const points = [];
-  for (let i = 0; i < n; i++)
+  for (let i = 0; i < n; i++) {
     points.push({ id: i, vector: vec(i), payload: { folder: `f${i % FOLDERS}` } });
+  }
   const info = await qdUpload("ragdown_scale", points);
   const qdrantLoadMs = Math.round(performance.now() - started);
 

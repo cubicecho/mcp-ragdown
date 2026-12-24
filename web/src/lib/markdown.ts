@@ -4,11 +4,15 @@
  */
 export function splitFrontmatter(source: string): { fields: [string, string][]; body: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
-  if (!match) return { fields: [], body: source };
+  if (!match) {
+    return { fields: [], body: source };
+  }
   const fields: [string, string][] = [];
   for (const line of (match[1] ?? "").split(/\r?\n/)) {
     const field = /^([\w-]+):\s*(.*)$/.exec(line);
-    if (field?.[1] && field[2]) fields.push([field[1], unquote(field[2])]);
+    if (field?.[1] && field[2]) {
+      fields.push([field[1], unquote(field[2])]);
+    }
   }
   return { fields, body: source.slice(match[0].length) };
 }
@@ -16,7 +20,9 @@ export function splitFrontmatter(source: string): { fields: [string, string][]; 
 /** `["a", "b"]` or `[a, b]` as a list, anything else as one value. */
 export function listValue(value: string): string[] {
   const inner = /^\[(.*)\]$/.exec(value)?.[1];
-  if (inner === undefined) return [value];
+  if (inner === undefined) {
+    return [value];
+  }
   return inner
     .split(",")
     .map((item) => unquote(item.trim()))
@@ -25,7 +31,9 @@ export function listValue(value: string): string[] {
 
 function unquote(value: string): string {
   const quoted = /^"(.*)"$/.exec(value) ?? /^'(.*)'$/.exec(value);
-  if (!quoted?.[1]) return value;
+  if (!quoted?.[1]) {
+    return value;
+  }
   try {
     return value.startsWith('"') ? (JSON.parse(value) as string) : quoted[1];
   } catch {
@@ -42,15 +50,23 @@ export function resolveDocLink(from: string, href: string): string | undefined {
     return undefined;
   }
   const target = decodeSafe(href.split("#")[0]?.split("?")[0] ?? "");
-  if (!target) return undefined;
+  if (!target) {
+    return undefined;
+  }
   // A leading `/` is the document's own folder, the way a folder opened as its own documents app reads it.
   const parts = target.startsWith("/") ? from.split("/").slice(0, 1) : from.split("/").slice(0, -1);
   for (const part of target.split("/")) {
-    if (part === "" || part === ".") continue;
+    if (part === "" || part === ".") {
+      continue;
+    }
     if (part === "..") {
-      if (parts.length === 0) return undefined;
+      if (parts.length === 0) {
+        return undefined;
+      }
       parts.pop();
-    } else parts.push(part);
+    } else {
+      parts.push(part);
+    }
   }
   return parts.join("/");
 }
@@ -89,7 +105,9 @@ type MdNode = { type: string; value?: string; children?: MdNode[]; [key: string]
  */
 export function remarkWikilinks() {
   const walk = (node: MdNode) => {
-    if (!node.children || node.type === "link" || node.type === "linkReference") return;
+    if (!node.children || node.type === "link" || node.type === "linkReference") {
+      return;
+    }
     const next: MdNode[] = [];
     for (const child of node.children) {
       if (child.type !== "text" || !child.value?.includes("[[")) {
@@ -101,7 +119,9 @@ export function remarkWikilinks() {
       let last = 0;
       for (const match of text.matchAll(WIKI)) {
         const index = match.index ?? 0;
-        if (index > last) next.push({ type: "text", value: text.slice(last, index) });
+        if (index > last) {
+          next.push({ type: "text", value: text.slice(last, index) });
+        }
         const { target, shown } = parseWikilink(match[2] ?? "");
         const url = `${match[1] ? WIKIEMBED : WIKILINK}${encodeURIComponent(target)}`;
         next.push(
@@ -111,7 +131,9 @@ export function remarkWikilinks() {
         );
         last = index + match[0].length;
       }
-      if (last < text.length) next.push({ type: "text", value: text.slice(last) });
+      if (last < text.length) {
+        next.push({ type: "text", value: text.slice(last) });
+      }
     }
     node.children = next;
   };

@@ -69,7 +69,9 @@ export function CreateFolder({
 
   const reset = (next: boolean) => {
     setOpen(next);
-    if (!next) form.reset();
+    if (!next) {
+      form.reset();
+    }
   };
 
   return (
@@ -131,7 +133,9 @@ export function CreateFolder({
 type FolderDialogProps = { folder: Folder; onClose: () => void };
 
 const closing = (onClose: () => void) => (open: boolean) => {
-  if (!open) onClose();
+  if (!open) {
+    onClose();
+  }
 };
 
 /**
@@ -296,7 +300,9 @@ export function RenameFolder({ folder, onClose }: FolderDialogProps) {
           name: folder.name,
           patch: { name: value.name.trim() },
         });
-        if (getLastFolder() === folder.name) setLastFolder(renamed.name);
+        if (getLastFolder() === folder.name) {
+          setLastFolder(renamed.name);
+        }
         toast(`Renamed ${folder.name} to ${renamed.name}`, "positive");
         onClose();
       } catch (error) {
@@ -377,10 +383,14 @@ export function DeleteFolder({ folder, onClose }: FolderDialogProps) {
       requireText={folder.name}
       confirmLabel={remove.isPending ? "Deleting…" : "Delete folder"}
       onConfirm={() => {
-        if (remove.isPending) return;
+        if (remove.isPending) {
+          return;
+        }
         remove.mutate(folder.name, {
           onSuccess: () => {
-            if (getLastFolder() === folder.name) setLastFolder(null);
+            if (getLastFolder() === folder.name) {
+              setLastFolder(null);
+            }
             toast(`Deleted ${folder.name}`, "positive");
             onClose();
           },
@@ -481,7 +491,9 @@ function Snippet({ label, text }: { label: string; text: string }) {
  */
 export function McpOffHint({ link = true }: { link?: boolean }) {
   const folders = useFolders();
-  if (!mcpOffEverywhere(folders.data?.folders)) return null;
+  if (!mcpOffEverywhere(folders.data?.folders)) {
+    return null;
+  }
   return (
     <Alert
       variant="warning"

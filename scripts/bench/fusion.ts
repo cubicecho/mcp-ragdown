@@ -111,7 +111,9 @@ interface Query {
 }
 const queries: Query[] = [];
 for (const q of [...questions, ...hardQuestions]) {
-  if (!q.section || !q.doc || q.type === "unanswerable") continue;
+  if (!q.section || !q.doc || q.type === "unanswerable") {
+    continue;
+  }
   const d = docs.find((x) => x.slug === q.doc) as (typeof docs)[0];
   queries.push({
     id: q.id,
@@ -231,7 +233,9 @@ const rrf =
   (k: number, lexWeight: number): Fusion =>
   (r, lex) => {
     const acc = new Map<string, number>();
-    for (const [i, s] of r.dense.entries()) acc.set(s.id, (acc.get(s.id) ?? 0) + 1 / (k + i + 1));
+    for (const [i, s] of r.dense.entries()) {
+      acc.set(s.id, (acc.get(s.id) ?? 0) + 1 / (k + i + 1));
+    }
     for (const [i, s] of lex.entries()) {
       acc.set(s.id, (acc.get(s.id) ?? 0) + lexWeight / (k + i + 1));
     }
@@ -294,7 +298,9 @@ const FUSIONS: Record<string, Fusion> = {
 // --- scoring
 const rankOf = (ids: string[], gold: Query["gold"]) => {
   const i = ids.findIndex((id) => {
-    if ("id" in gold) return id === gold.id;
+    if ("id" in gold) {
+      return id === gold.id;
+    }
     const c = byId.get(id) as Chunk;
     return c.path === gold.path && c.heading === gold.heading;
   });
@@ -380,7 +386,9 @@ for (const name of ftsTables.keys()) {
 results["dense only"] = evaluate((r) => r.dense.map((s) => s.id));
 for (const [tok] of ftsTables) {
   for (const [name, fuse] of Object.entries(FUSIONS)) {
-    if (tok !== "default" && name !== "rrf k60 (shipped)") continue;
+    if (tok !== "default" && name !== "rrf k60 (shipped)") {
+      continue;
+    }
     results[`${name} · ${tok}`] = evaluate((r) => fuse(r, r.lex.get(tok) ?? []));
   }
 }
@@ -435,7 +443,9 @@ for (const [name, r] of Object.entries(results)) {
 }
 console.log(`\nfirst by type    ${types.map((t) => t.slice(0, 9).padStart(9)).join(" ")}`);
 for (const [name, r] of Object.entries(results)) {
-  if (name.startsWith("lexical") || name === "dense only") continue;
+  if (name.startsWith("lexical") || name === "dense only") {
+    continue;
+  }
   console.log(
     `${name.slice(0, 34).padEnd(34)} ${types.map((t) => f(r.byType[t]?.r1 ?? 0).padStart(9)).join(" ")}`,
   );
