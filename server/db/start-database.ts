@@ -50,7 +50,7 @@ export async function startDatabase(
       await database.migrate();
       await importSettingsFile(database.client, config.docsDir);
       await importQueryLog(database.client, config.dataDir);
-      await pruneRecords(database.client, defaults.queryLogRows);
+      await pruneQueryLog(database.client);
     }, signal);
     const saved = (await findSavedSettings(database.client)) ?? {};
     signal?.throwIfAborted();
@@ -60,6 +60,19 @@ export async function startDatabase(
     throw new Error(`the database could not be prepared: ${databaseReason(error)}`, {
       cause: error,
     });
+  }
+}
+
+/**
+ * Removes the query log's records past its limit. Never throws: a failure is logged.
+ *
+ * @param client - The database, migrated.
+ */
+async function pruneQueryLog(client: DatabaseClient): Promise<void> {
+  try {
+    await pruneRecords(client, defaults.queryLogRows);
+  } catch (error) {
+    console.error(`[db] cannot remove old query log records: ${databaseReason(error)}`);
   }
 }
 
