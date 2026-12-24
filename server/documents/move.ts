@@ -36,13 +36,14 @@ export async function moveInFolder({
   to,
 }: MoveInput): Promise<{ from: string; to: string; updated: string[] }> {
   const anywhere = await resolvePath(root, from, { create: false, markdownOnly: false });
-  const isFolder = (await lstat(anywhere.full).catch(() => undefined))?.isDirectory() === true;
+  const isFolder = (await lstat(anywhere.full).catch(() => undefined))?.isDirectory() ?? false;
   const source = isFolder
     ? anywhere
     : await resolvePath(root, from, { create: false, markdownOnly: true });
   const dest = await resolvePath(root, to, { create: false, markdownOnly: !isFolder });
   const info = await lstat(source.full).catch(() => undefined);
-  if (!info || !(isFolder || info.isFile())) {
+  const isMovable = info !== undefined && (isFolder || info.isFile());
+  if (!isMovable) {
     throw new Refusal(404, `no such document or folder: ${from}`);
   }
   if (source.full === dest.full) {

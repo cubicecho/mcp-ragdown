@@ -164,14 +164,15 @@ async function keylessDiscoverFactory(
   // A stranger is told nothing of a database that does not answer: it is the same 401.
   const folder =
     segments.length === 1 ? await folders.find(name).catch(() => undefined) : undefined;
-  const isDoor = isRoot || folder?.mcp === true;
+  const isDoor = isRoot || (folder?.mcp ?? false);
   const declared = Number(req.headers["content-length"] ?? 0);
   const isSmall = declared <= defaults.maxKeylessBodyBytes;
   if (!isDoor || req.method !== "POST" || !isSmall) {
     return undefined;
   }
   req.body = await readJson(req, defaults.maxKeylessBodyBytes).catch(() => undefined);
-  if (!(await isKeylessDiscover(req))) {
+  const isDiscover = await isKeylessDiscover(req);
+  if (!isDiscover) {
     return undefined;
   }
   if (folder) {

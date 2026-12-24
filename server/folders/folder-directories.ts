@@ -49,7 +49,7 @@ export async function hasFolder(docsDir: string, name: string): Promise<boolean>
     return false;
   }
   const info = await lstat(join(docsDir, name)).catch(() => undefined);
-  return info?.isDirectory() === true;
+  return info?.isDirectory() ?? false;
 }
 
 /**

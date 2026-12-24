@@ -123,7 +123,8 @@ async function startServer(root: string, embedder: string, queryLog: boolean): P
         }),
       );
       const index = data?.status.index;
-      return index?.files === docs.length && index?.syncing === false;
+      const isSyncing = index?.syncing ?? true;
+      return index?.files === docs.length && !isSyncing;
     }, START_TIMEOUT_MS);
 
     const client = await connectLatest(

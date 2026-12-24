@@ -2,7 +2,7 @@ import { chmod, mkdir, unlink } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
 import { errorMessage, hasCode } from "../core/errors.ts";
-import { isRecord } from "../core/json.ts";
+import { isRecord, isTrue } from "../core/json.ts";
 
 /**
  * One process per index is the primary: it writes the index and watches the folder. Every other
@@ -80,7 +80,7 @@ export function request(
         if (!isRecord(reply)) {
           throw new Error("it is not a JSON object");
         }
-        if (reply.ok === true) {
+        if (isTrue(reply.ok)) {
           resolve(reply.result);
         } else {
           reject(

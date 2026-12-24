@@ -16,6 +16,9 @@ const homeRoute = createRoute({
 /** `edit` opens `doc` in the editor, once: the page drops it as soon as the editor is open. */
 export type DocsSearch = { doc?: string; tag?: string; edit?: boolean; sort?: "recent" };
 
+/** The values of `edit` in the URL that open the editor. */
+const EDIT_ON: readonly unknown[] = [true, "true"];
+
 /**
  * One folder's documents. The selected file (relative to the folder), the tag filter and the sort
  * live in the URL, so a preview can be linked to, reloaded, and walked back through with the
@@ -27,7 +30,7 @@ const docsRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): DocsSearch => ({
     ...(typeof search.doc === "string" && search.doc ? { doc: search.doc } : {}),
     ...(typeof search.tag === "string" && search.tag ? { tag: search.tag } : {}),
-    ...(search.edit === true || search.edit === "true" ? { edit: true } : {}),
+    ...(EDIT_ON.includes(search.edit) ? { edit: true } : {}),
     ...(search.sort === "recent" ? { sort: "recent" as const } : {}),
   }),
   component: DocsPage,

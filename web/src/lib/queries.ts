@@ -30,8 +30,10 @@ export const useStatus = () =>
   useQuery({
     queryKey: ["status"],
     queryFn: getStatus,
-    refetchInterval: (query) =>
-      query.state.data?.index?.syncing || query.state.data?.ready === false ? 2_000 : 15_000,
+    refetchInterval: (query) => {
+      const { index, ready = true } = query.state.data ?? {};
+      return index?.syncing || !ready ? 2_000 : 15_000;
+    },
   });
 
 /**
@@ -45,7 +47,8 @@ export const useSettings = () =>
 /** Whether the server takes writes: creating, uploading, editing and deleting are offered only then. */
 export function useWritable(): boolean {
   const status = useStatus();
-  return status.data?.index?.readOnly === false;
+  const isReadOnly = status.data?.index?.readOnly ?? true;
+  return !isReadOnly;
 }
 
 /** Polled like the docs, so a folder made on disk shows up in the sidebar by itself. */

@@ -464,7 +464,8 @@ async function moveDocument(
  * @throws {@link Refusal} If there is no such folder.
  */
 async function assertFolder(docsDir: string, name: string): Promise<void> {
-  if (!(await hasFolder(docsDir, name))) {
+  const isFolder = await hasFolder(docsDir, name);
+  if (!isFolder) {
     throw new Refusal(404, `no such folder: ${name}`);
   }
 }

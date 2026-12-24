@@ -54,7 +54,8 @@ export class Folders {
    * @returns The folder, or undefined when there is no such directory.
    */
   async find(name: string): Promise<Folder | undefined> {
-    if (!(await hasFolder(this.#docsDir, name))) {
+    const isFolder = await hasFolder(this.#docsDir, name);
+    if (!isFolder) {
       return undefined;
     }
     const saved = await reading(() => findFolderSettings(this.#client, name));

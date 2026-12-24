@@ -51,7 +51,11 @@ export async function tempSetup(env: Record<string, string> = {}, mode: Mode = "
 /** Poll until `check` returns true or `timeoutMs` passes. */
 export async function eventually(check: () => Promise<boolean>, timeoutMs = 5000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!(await check())) {
+  for (;;) {
+    const isMet = await check();
+    if (isMet) {
+      return;
+    }
     if (Date.now() > deadline) {
       throw new Error("condition not met in time");
     }

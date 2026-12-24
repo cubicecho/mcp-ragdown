@@ -57,7 +57,7 @@ function IndexStatus() {
           : "Idle";
 
   // Loading the model or indexing: the dot turns amber and pulses until the index is ready again.
-  const isBusy = !index || index.syncing === true;
+  const isBusy = !index || (index.syncing ?? false);
 
   return (
     <div className="flex flex-col gap-0.5 text-xs">

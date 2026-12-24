@@ -150,8 +150,8 @@ export function parseChanges(body: Record<string, unknown> | undefined): Setting
   }
   const lanAdvertise = body?.lan_advertise;
   if (lanAdvertise !== undefined) {
-    const isBooleanOrNull = lanAdvertise === null || typeof lanAdvertise === "boolean";
-    if (isBooleanOrNull === false) {
+    const isInvalid = lanAdvertise !== null && typeof lanAdvertise !== "boolean";
+    if (isInvalid) {
       throw invalid("lan_advertise must be true or false");
     }
     out.lan_advertise = lanAdvertise;

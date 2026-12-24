@@ -71,8 +71,8 @@ export async function lockDataDir(
   const holder: Holder = { pid: process.pid, host: hostname(), token: randomUUID() };
   const text = `${JSON.stringify(holder)}\n`;
   for (;;) {
-    const isTaken = !(await createFile(path, text));
-    if (isTaken) {
+    const isCreated = await createFile(path, text);
+    if (!isCreated) {
       await clearAbandoned(dataDir, timings, signal);
       continue;
     }
@@ -99,8 +99,8 @@ async function clearAbandoned(
     // Released since.
     return;
   }
-  const isInUse = !(await isAbandoned(path, seen, timings, signal));
-  if (isInUse) {
+  const isFree = await isAbandoned(path, seen, timings, signal);
+  if (!isFree) {
     const current = await look(path);
     throw new Error(inUseMessage(dataDir, current?.text ?? seen.text));
   }
@@ -224,8 +224,8 @@ async function removeAbandoned(
   signal?: AbortSignal,
 ): Promise<boolean> {
   const guard = `${path}.takeover`;
-  const isGuardTaken = !(await createFile(guard, ""));
-  if (isGuardTaken) {
+  const hasGuard = await createFile(guard, "");
+  if (!hasGuard) {
     const other = await look(guard);
     const isLeftBehind = other !== undefined && Date.now() - other.mtimeMs > timings.staleMs;
     if (isLeftBehind) {

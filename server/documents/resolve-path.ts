@@ -77,8 +77,9 @@ export async function resolvePath(
 export async function assertInFolder(docsDir: string, path: string): Promise<string> {
   const segments = path.replaceAll("\\", "/").split("/").filter(Boolean);
   const [name = ""] = segments;
-  const isInFolder = segments.length > 1 && !segments.includes("..");
-  if (!isInFolder || !(await hasFolder(docsDir, name))) {
+  const isInFolder =
+    segments.length > 1 && !segments.includes("..") && (await hasFolder(docsDir, name));
+  if (!isInFolder) {
     throw new Refusal(400, `not inside a folder: ${path} (start it with a folder's name)`);
   }
   return name;

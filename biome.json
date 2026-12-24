@@ -1,5 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "plugins": ["./negation.grit"],
   "vcs": {
     "enabled": false,
     "clientKind": "git",

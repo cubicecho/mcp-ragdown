@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage, hasCode } from "../core/errors.ts";
-import { isRecord } from "../core/json.ts";
+import { isRecord, isTrue } from "../core/json.ts";
 import { type HookChanges, type HookOverrides, readHookOverrides } from "../hook/hook-settings.ts";
 
 /**
@@ -64,7 +64,7 @@ export async function findSettingsFile(dir: string): Promise<SavedFolderSettings
   return (
     raw && {
       title: typeof raw.title === "string" ? raw.title.trim() : "",
-      mcp: raw.mcp === true,
+      mcp: isTrue(raw.mcp),
       createdBy: typeof raw.created_by === "string" ? raw.created_by : "",
       hook: readHookOverrides(raw.hook),
     }

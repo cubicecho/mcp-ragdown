@@ -48,7 +48,7 @@ export function applyReplacements(
         `${which}: old_text is not in the document, so nothing was written. ${fix}`,
       );
     }
-    const isAmbiguous = occurrences > 1 && replacement.replaceAll !== true;
+    const isAmbiguous = occurrences > 1 && !replacement.replaceAll;
     if (isAmbiguous) {
       throw new Refusal(
         409,

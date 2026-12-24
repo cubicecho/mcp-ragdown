@@ -71,11 +71,11 @@ export function createGraphQLHandler(
         : defaults.maxBodyBytes;
       req.body = await readJson(req, maxBytes);
     } catch (error) {
-      if (!(error instanceof Refusal)) {
-        throw error;
+      if (error instanceof Refusal) {
+        json(res, error.status, { errors: [refusalError(error)] });
+        return;
       }
-      json(res, error.status, { errors: [refusalError(error)] });
-      return;
+      throw error;
     }
     await yoga(req, res);
   };

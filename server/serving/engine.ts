@@ -2,6 +2,7 @@ import type { Server } from "node:net";
 import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { errorMessage } from "../core/errors.ts";
+import { isTrue } from "../core/json.ts";
 import { Refusal } from "../core/refusal.ts";
 import type { HookOverrides } from "../hook/hook-settings.ts";
 import { SessionMemory } from "../hook/session-memory.ts";
@@ -233,7 +234,7 @@ export class Ragdown {
   private async handle(req: Record<string, unknown>): Promise<unknown> {
     switch (req.op) {
       case "sync":
-        return this.sync(req.full === true, stringList(req.prefixes));
+        return this.sync(isTrue(req.full), stringList(req.prefixes));
       default:
         throw new Error(`unknown op: ${String(req.op)}`);
     }
