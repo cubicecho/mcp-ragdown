@@ -210,8 +210,8 @@ export class Folders {
    *
    * @remarks
    * The rows are read before the directories, and one is cleared only while it is still the row that
-   * was read, so a folder made or renamed meanwhile keeps its settings. A docs dir that shows no folder may be a volume that is not mounted: nothing is
-   * cleared then.
+   * was read, so a folder made or renamed meanwhile keeps its settings. A docs dir that shows no
+   * folder may be a volume that is not mounted: nothing is cleared then.
    */
   async #forgetMissing(): Promise<{ names: string[]; saved: SavedFolder[] }> {
     const saved = await reading(() => listSavedFolders(this.#client));
