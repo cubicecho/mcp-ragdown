@@ -13,6 +13,12 @@ and the `/api` routes serve the web UI alone.
 
 Read [`README.md`](README.md) first — it holds the design decisions this file only summarises.
 
+## Project notes
+
+- [Domain model](_agents/domain-model.md): concepts, actors, lifecycles, invariants and the glossary.
+  Use its terms, and update it in the commit that changes one of them.
+- [Todos](_agents/todos.md): known bugs, open decisions and refactors, by ID.
+
 ## Commands
 
 ```bash
