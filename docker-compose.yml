@@ -14,8 +14,8 @@ services:
       # The folders to index. Writable so agents can save documents with ragdown_remember;
       # append `:ro` and set RAGDOWN_READ_ONLY=true to forbid that.
       - ${DOCS:-./docs}:/docs
-      # The database, which holds the settings saved in the web UI, and the index. Without it
-      # those settings are lost with the container, and every new one re-embeds the whole folder.
+      # The database, which holds the settings saved in the web UI and the query log, and the index.
+      # Without it both are lost with the container, and every new one re-embeds the whole folder.
       - ragdown-data:/data
     environment:
       # Bearer token for /mcp/<folder> and the web UI's /api routes (`openssl rand -hex 32`). The server

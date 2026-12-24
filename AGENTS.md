@@ -7,7 +7,7 @@ top-level directory is a folder with its own `/mcp/<folder>` server, human-only 
 `.ragdown.json` says `"mcp": true`, and with `RAGDOWN_ROOT_MCP` bare `/mcp` serves all of those at
 once, each tool taking a `folder`; `stdio` serves the docs dir as one folder. The Markdown files
 are the source of truth; the index is derived and disposable. The server's own state (the settings
-saved in the web UI) is in a database, which is neither: documents never go into it. Agents and hooks
+saved in the web UI, the query log) is in a database, which is neither: documents never go into it. Agents and hooks
 reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); the `/api` routes serve the web UI alone.
 
 Read [`README.md`](README.md) first — it holds the design decisions this file only summarises.
@@ -77,15 +77,23 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `data-dir-lock.ts`: the lockfile that keeps a second process off the PGlite folder, which PGlite
     itself does not. A pid says nothing across containers, so the holder touches the file.
   - `settings-store.ts`: the one row of server settings; null is "the variable applies".
+  - `query-log-table.ts`: the query log under `serve`. `append` only adds to a list in memory, and one
+    background writer saves it: PGlite runs in the server's own thread, so never query it from a
+    search or a hook call, awaited or not. `query-log-rows.ts` is its SQL, retention included; a
+    delete from a PGlite table that keeps growing needs a `vacuum`, as nothing else reclaims it.
   - `import-settings-file.ts`: the one import of `.ragdown-server.json`, only while there is no row.
-    A later table decides on its own whether it needs an import; never test for an empty database.
+    `import-query-log.ts`: the one import of `query-log.jsonl`, recorded in `data_imports`, where a
+    later table's import can be recorded too; never test for an empty database. `set-aside.ts` renames
+    an imported file.
 - `server/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
   deleting them and their `.ragdown.json` settings.
 - `server/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the
   hook's settings (call, folder, server, environment); `hook-context.ts` builds the block;
   `session-memory.ts` remembers what a session was already given.
-- `server/usage/`: the opt-in query log (`query-log.ts`: searches, hook traces and reads as JSON lines
-  in the data dir, paths docs-relative) and `usage-summary.ts`, what the Usage tab shows of it.
+- `server/usage/`: the opt-in query log (`query-log.ts`: searches, hook traces and reads, paths
+  docs-relative, given to a `QueryLogStore`), `query-log-file.ts`, the store `stdio` uses (JSON lines
+  in the data dir; `serve`'s is `db/query-log-table.ts`), and `usage-summary.ts`, what the Usage tab
+  shows of it.
 - `server/serving/`: the processes and their endpoints.
   - `engine.ts`: `Ragdown`. Primary/reader roles, the store, syncs, the session memory.
   - `primary.ts`: the unix-socket lock and request protocol (newline-delimited JSON).
