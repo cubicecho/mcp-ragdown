@@ -1,124 +1,117 @@
 import { hostname } from "node:os";
 import {
-  type AdvertisedEndpoint,
-  airIdentifier,
-  createServerCard,
-  hostSlug,
-  type KeyValueInput,
-} from "@cubicecho/mcp-discovery";
+  type AdvertiseOptions,
+  type Advertiser,
+  type AdvertiserDeps,
+  createAdvertiser,
+  fitInstanceName,
+} from "@cubicecho/mcp-discovery/mdns";
 import type { Config } from "../core/config.ts";
+import { errorMessage } from "../core/errors.ts";
 import { listFolders } from "../folders/folder-settings.ts";
-import { VERSION } from "./mcp-tools.ts";
-
-/** The reverse-DNS namespace every card's name starts with; the host's slug is appended to it. */
-const CARD_NAMESPACE = "io.github.cubicecho.ragdown";
-
-/** The project's source, shown on every card. */
-const REPOSITORY = { url: "https://github.com/cubicecho/mcp-ragdown", source: "github" } as const;
 
 /** Bare `/mcp`, the endpoint over every folder with MCP on. */
 const ROOT_PATH = "/mcp";
 
-/** The root endpoint's name on its card. Folders' names carry `FOLDER_PREFIX`, so none is this. */
-const ROOT_NAME = "root";
-
-/** What a folder's endpoint name starts with. */
-const FOLDER_PREFIX = "f-";
-
-/** A folder name's slug when nothing is left of it once cut down. */
-const FALLBACK_FOLDER_SLUG = "folder";
-
-/** The longest title a Server Card may carry, in characters. */
-const CARD_TITLE_MAX_CHARS = 100;
-
-/** The header a client must send when bearer auth is on; its value is never in the card. */
-const AUTH_HEADER: KeyValueInput = {
-  name: "Authorization",
-  description: "Bearer <token>, the server's RAGDOWN_TOKEN",
-  isRequired: true,
-  isSecret: true,
-};
+/** The header a client must send when bearer auth is on. Its value is never announced. */
+const AUTH_HEADER = "Authorization";
 
 /**
- * Text cut down to what a card name and a `urn:air` id allow: lowercase letters, digits, hyphens.
+ * Lists the MCP endpoints `serve` announces: bare `/mcp` while the root is served, and each folder
+ * with MCP on.
  *
- * @param text - A name.
- * @param fallback - What to answer when nothing is left.
- * @returns E.g. `my-notes` for `My notes`.
- */
-function slugOf(text: string, fallback: string): string {
-  const slug = text
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug === "" ? fallback : slug;
-}
-
-/**
- * The MCP endpoints `serve` makes discoverable: each folder with MCP on, and bare `/mcp` while the
- * root is served.
- *
- * @param config - The running config, read on every call so a settings change shows at once.
- * @param [host] - The machine's hostname, which keeps card names apart on a shared network.
- * @returns The endpoints, each with a card builder that names the URL the request came in on.
+ * @param config - The running config.
+ * @param [host] - The machine's hostname, which keeps two servers on one network apart.
+ * @returns One announcement for each endpoint, under a name of its own.
  *
  * @remarks
  * A subfolder is reachable at `/mcp/<folder>/<sub>` but is not listed: it is a narrower view of a
- * folder already listed. Two folders whose names cut down to the same slug get `-2`, `-3` after it.
+ * folder already listed.
  */
-export async function discoveryEndpoints(
+export async function announcedEndpoints(
   config: Config,
   host: string = hostname(),
-): Promise<AdvertisedEndpoint[]> {
-  const slug = hostSlug(host);
-  const isAuthOn = config.http.secureLocalNet === false;
-  const headers = isAuthOn ? [AUTH_HEADER] : [];
-  const endpoint = (
-    path: string,
-    name: string,
-    title: string,
-    description: string,
-  ): AdvertisedEndpoint => ({
+): Promise<AdvertiseOptions[]> {
+  const requiredHeaders = config.http.secureLocalNet ? [] : [AUTH_HEADER];
+  const nameOnce = uniqueNames();
+  const serverName = `MCP Ragdown on ${host}`;
+  const endpoint = (name: string, path: string): AdvertiseOptions => ({
+    name: nameOnce(name),
+    port: config.http.port,
     path,
-    identifier: airIdentifier(`${slug}.ragdown`, name),
-    card: ({ endpointUrl }) =>
-      createServerCard({
-        name: `${CARD_NAMESPACE}.${slug}/${name}`,
-        version: VERSION,
-        title: title.slice(0, CARD_TITLE_MAX_CHARS),
-        description,
-        repository: REPOSITORY,
-        remotes: [{ type: "streamable-http", url: endpointUrl, headers }],
-      }),
+    requiredHeaders,
   });
 
-  const taken = new Set<string>();
-  const uniqueName = (base: string): string => {
-    let name = base;
-    for (let suffix = 2; taken.has(name); suffix += 1) {
-      name = `${base}-${suffix}`;
-    }
-    taken.add(name);
-    return name;
-  };
-  const folders = (await listFolders(config.docsDir))
-    .filter((folder) => folder.mcp)
-    .map((folder) =>
-      endpoint(
-        `${ROOT_PATH}/${encodeURIComponent(folder.name)}`,
-        uniqueName(`${FOLDER_PREFIX}${slugOf(folder.name, FALLBACK_FOLDER_SLUG)}`),
-        folder.title,
-        "A folder of Markdown documents, searched over MCP.",
+  const root = config.rootMcp ? [endpoint(serverName, ROOT_PATH)] : [];
+  const folders = await listFolders(config.docsDir);
+  return [
+    ...root,
+    ...folders
+      .filter((folder) => folder.mcp)
+      .map(({ name }) =>
+        endpoint(`${serverName}: ${name}`, `${ROOT_PATH}/${encodeURIComponent(name)}`),
       ),
-    );
-  if (config.rootMcp === false) {
-    return folders;
-  }
-  const root = endpoint(
-    ROOT_PATH,
-    ROOT_NAME,
-    `MCP Ragdown on ${host}`,
-    "Every folder of Markdown documents with MCP on, searched over MCP.",
-  );
-  return [root, ...folders];
+  ];
+}
+
+/**
+ * Makes a function that turns names into instance names, no two alike.
+ *
+ * @returns The function. A name already given out gets ` 2`, ` 3` after it.
+ *
+ * @remarks
+ * mDNS compares names without regard to case, and a dot goes out as a `-`, so two folders can have
+ * names that are the same there.
+ */
+function uniqueNames(): (name: string) => string {
+  const taken = new Set<string>();
+  return (name) => {
+    let unique = fitInstanceName(name);
+    for (let suffix = 2; taken.has(unique.toLowerCase()); suffix += 1) {
+      unique = fitInstanceName(`${name} ${suffix}`);
+    }
+    taken.add(unique.toLowerCase());
+    return unique;
+  };
+}
+
+/**
+ * Announces the server's MCP endpoints on the local network, while `config.lanAdvertise` is on.
+ *
+ * @param config - The running config, read on every `sync`.
+ * @param [start] - Announces one endpoint, in place of mDNS.
+ * @returns The advertiser, which announces nothing until its first `sync`.
+ *
+ * @remarks
+ * Each `sync` reads the folders again, after the one before it has finished. One after `close`
+ * announces nothing.
+ */
+export function createLanAnnouncer(config: Config, start?: AdvertiserDeps["start"]): Advertiser {
+  let endpoints: AdvertiseOptions[] = [];
+  let isClosed = false;
+  const advertiser = createAdvertiser({
+    isWanted: () => config.lanAdvertise && !isClosed,
+    endpoints: () => endpoints,
+    log: (message) => console.error(`[ragdown] ${message}`),
+    ...(start ? { start } : {}),
+  });
+
+  const announce = async () => {
+    endpoints = config.lanAdvertise ? await announcedEndpoints(config) : [];
+    await advertiser.sync();
+  };
+  let last: Promise<void> = Promise.resolve();
+  return {
+    sync: () => {
+      last = last.then(announce).catch((error: unknown) => {
+        console.error(`[ragdown] LAN discovery: ${errorMessage(error)}`);
+      });
+      return last;
+    },
+    close: async () => {
+      isClosed = true;
+      await last;
+      await advertiser.close();
+    },
+  };
 }

@@ -19,8 +19,13 @@ export interface Config {
   /** Absolute path of the Markdown folder; the files there are the source of truth. */
   docsDir: string;
   mode: Mode;
-  /** Where the LanceDB index and its meta file live. Derived data: deleting it only costs a rebuild. */
+  /**
+   * Where the LanceDB index and its meta file live, which are derived data. Under `serve` with no
+   * `DATABASE_URL` it also holds the database (`pg/`), which is not.
+   */
   dataDir: string;
+  /** `DATABASE_URL`: the Postgres that holds the server's own state; null is PGlite. `serve` only. */
+  databaseUrl: string | null;
   /** Model cache shared by every docs folder, so a second folder does not download the model again. */
   modelsDir: string;
   /** Unix socket the primary process listens on; see `primary.ts`. */
@@ -47,7 +52,7 @@ export interface Config {
   recencyBoost: number;
   /** Whether searches, hook calls and reads are recorded in the data dir (`server/usage/`). */
   queryLog: boolean;
-  /** Whether `serve` announces itself on the LAN over mDNS (`_mcp._tcp`). `serve` only. */
+  /** Whether `serve` announces its MCP endpoints on the LAN over mDNS (`_mcp._tcp`). `serve` only. */
   lanAdvertise: boolean;
   /**
    * `RAGDOWN_PUBLIC_URL`: where a person's browser reaches the web UI, which need not be the
@@ -57,7 +62,7 @@ export interface Config {
   publicUrl: string | null;
   http: {
     port: number;
-    /** Bearer token for `/mcp` and the web UI's `/api` routes; null when unset. */
+    /** Bearer token for `/mcp` and the web UI's `/api` and `/graphql`; null when unset. */
     token: string | null;
     /** `SECURE_LOCAL_NET=true`: no auth at all, for a trusted network. */
     secureLocalNet: boolean;
@@ -167,6 +172,7 @@ export function loadConfig(env: Env = process.env, mode: Mode = "single"): Confi
     docsDir,
     mode,
     dataDir,
+    databaseUrl: mode === "folders" ? parseDatabaseUrl(env.DATABASE_URL) : null,
     modelsDir: resolve(expandHome(env.RAGDOWN_MODELS ?? join(cacheRoot, "models"))),
     socketPath,
     embedder,
@@ -231,6 +237,38 @@ export function parsePublicUrl(raw: string): string | undefined {
     return undefined;
   }
   return url.href.replace(/\/+$/, "");
+}
+
+/**
+ * `DATABASE_URL`, checked.
+ *
+ * @param raw - The variable's value.
+ * @returns The URL, or null when the variable is unset or empty.
+ * @throws If it is not a Postgres URL.
+ * @throws If an `@` comes after the host, the sign of a password that is not percent-encoded.
+ *
+ * @remarks
+ * No message repeats the value, which may hold a password. The driver ends the host at the first `/`
+ * or `?`, so it would take the start of such a password for the host, and log it.
+ */
+function parseDatabaseUrl(raw: string | undefined): string | null {
+  const url = raw?.trim() ?? "";
+  if (url === "") {
+    return null;
+  }
+  const isPostgresUrl = /^postgres(ql)?:\/\//i.test(url);
+  if (!isPostgresUrl) {
+    throw new Error(
+      "DATABASE_URL must be a Postgres URL, such as postgres://user:password@host:5432/ragdown. Unset it to keep the database in RAGDOWN_DATA_DIR",
+    );
+  }
+  const hasAtSignAfterHost = /^[^:]+:\/\/[^/?#]*[/?#].*@/s.test(url);
+  if (hasAtSignAfterHost) {
+    throw new Error(
+      "DATABASE_URL has an @ after its host. In a user name, a password or an option, the characters /, #, ? and @ must be percent-encoded: %2F, %23, %3F and %40",
+    );
+  }
+  return url;
 }
 
 function expandHome(path: string): string {

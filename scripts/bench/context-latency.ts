@@ -9,12 +9,11 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { type AddressInfo, createServer } from "node:net";
 import { cpus, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectLatest } from "@cubicecho/mcp-host/testing";
-import { isRecord } from "../../server/core/json.ts";
-import { eventually } from "../../tests/helpers.ts";
+import { askGraphQL } from "../../tests/ask-graphql.ts";
+import { eventually, freePort } from "../../tests/helpers.ts";
 import { docs, questions, renderDoc } from "./gen.ts";
 import { interleaved } from "./scale.ts";
 
@@ -48,20 +47,6 @@ interface Server {
   context(prompt: string): Promise<string>;
   /** Ends the client and the process. */
   stop(): Promise<void>;
-}
-
-/**
- * Finds a port nothing listens on at the moment.
- *
- * @returns The port number.
- */
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, LOOPBACK);
-  await once(probe, "listening");
-  const { port } = probe.address() as AddressInfo;
-  probe.close();
-  await once(probe, "close");
-  return port;
 }
 
 /**
@@ -132,9 +117,13 @@ async function startServer(root: string, embedder: string, queryLog: boolean): P
         const cause = child.signalCode ?? `code ${child.exitCode}`;
         throw new Error(`serve ended before it was ready (${cause}); its log is above`);
       }
-      const response = await fetch(`${url}/api/status`).catch(() => undefined);
-      const status: unknown = await response?.json();
-      return isRecord(status) && status.files === docs.length && status.syncing === false;
+      const { data } = await askGraphQL(url, "{ status { index { files syncing } } }").catch(
+        () => ({
+          data: undefined,
+        }),
+      );
+      const index = data?.status.index;
+      return index?.files === docs.length && index?.syncing === false;
     }, START_TIMEOUT_MS);
 
     const client = await connectLatest(

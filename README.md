@@ -30,7 +30,7 @@ services:
       - '3300:3000'
     volumes:
       - ~/notes:/docs          # one folder per directory in here; add :ro and RAGDOWN_READ_ONLY=true to forbid writes
-      - ragdown-data:/data     # the index, so restarts only diff
+      - ragdown-data:/data     # the saved settings and the index
     environment:
       RAGDOWN_TOKEN: ${RAGDOWN_TOKEN}
     restart: unless-stopped
@@ -42,7 +42,7 @@ volumes:
 ```bash
 export RAGDOWN_TOKEN=$(openssl rand -hex 32)   # keep it; clients need it too
 docker compose up -d
-curl localhost:3300/api/status                  # "ready": true, and the file and chunk counts
+curl localhost:3300/healthz                     # "ok": true
 ```
 
 `~/notes/work` is now the folder `work`. It starts human-only: open http://localhost:3300, turn
@@ -376,7 +376,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | Variable | Default | |
 | --- | --- | --- |
 | `RAGDOWN_DOCS_DIR` | — | For `serve`, the directory holding the folders; for `stdio`, the one folder. Walked recursively. Dot-folders and `node_modules` are skipped, and symlinks are not followed. Indexes `.md`, `.markdown` and `.mdx`. |
-| `RAGDOWN_DATA_DIR` | `~/.cache/ragdown/<hash of docs dir>` | The index. Deleting it only costs a rebuild. `serve` and `stdio` on the same directory keep separate ones. |
+| `RAGDOWN_DATA_DIR` | `~/.cache/ragdown/<hash of docs dir>` | The index, and under `serve` the database (`pg/`) that holds the settings saved in the web UI. Keep it and back it up: see [Your data](#your-data). `serve` and `stdio` on the same docs directory keep separate ones. |
 | `RAGDOWN_MODELS` | `~/.cache/ragdown/models` | Model cache, shared by every folder. |
 | `RAGDOWN_EMBEDDER` | `granite-small` | A local model — `granite-small`, `bge-small` or `embeddinggemma` — or `openai:<model>` (any OpenAI-compatible `/embeddings` endpoint, such as Ollama or llama.cpp), or `hash` (tests only). See [Choosing an embedder](#choosing-an-embedder). |
 | `RAGDOWN_EMBEDDING_URL` / `_API_KEY` | OpenAI | For `openai:<model>`. |
@@ -391,45 +391,93 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | `RAGDOWN_RECENCY_BOOST` | `0` | How far a recently changed document's sections rank up in a search that names nothing, in rank-1 shares halved every 180 days of the file's age. `0` is off; `0.05` is the measured value. See [Design](#design). |
 | `RAGDOWN_FOLLOW_LINKS` | `0` | How many of a search's best hits have the wikilinks in their own section followed: each linked document's two closest sections are placed right after the hit, within its folder and under the search's filters. `0` is off. See [Design](#design). |
 | `RAGDOWN_QUERY_LOG` | `false` | Log every search, hook call and `ragdown_read_doc` to `query-log.jsonl` in the data dir, for the web UI's **Settings → Usage**. Never sent anywhere. See [Design](#design). |
-| `RAGDOWN_LAN_ADVERTISE` | `false` | `serve` only. Announce the server on the local network over mDNS (`_mcp._tcp`). See [Network discovery](#network-discovery). |
+| `RAGDOWN_LAN_ADVERTISE` | `false` | `serve` only. Announce each MCP endpoint on the local network over mDNS (`_mcp._tcp`). See [Network discovery](#network-discovery). |
 | `RAGDOWN_PUBLIC_URL` | — | Where a person's browser reaches the web UI, such as `http://ragdown.lan:8080`, which need not be the address an MCP client dialled. Unset, a write tool's link has no web address. See [Documents as resources](#documents-as-resources). |
 | `RAGDOWN_HOOK_TOP_K` | `4` | `ragdown_context`: most sections per prompt. |
 | `RAGDOWN_HOOK_MIN_SCORE` | the embedder's own | `ragdown_context`: lowest cosine similarity returned. Defaults to the `MIN_SCORE` of the embedder in use (`0.8` for the default one), so leave it unset unless you measured a better number. |
 | `RAGDOWN_HOOK_MIN_RATIO` | `0.95` | `ragdown_context`: lowest share of the best hit's similarity a hit may have and still be injected; `0` disables it. Being a ratio, it carries across embedders as `MIN_SCORE` does not. See [Design](#design). |
 | `RAGDOWN_HOOK_MAX_CHARS` | `6000` | `ragdown_context`: most characters per prompt. |
+| `DATABASE_URL` | — | `serve` only. A `postgres://` URL, Postgres 18 or later, to keep the settings saved in the web UI in instead of `RAGDOWN_DATA_DIR`. See [Your data](#your-data). |
 | `PORT` | `3000` | `serve` only. The HTTP port. |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | `serve` only. How long an idle client connection is kept open. Above the 60 s nginx and ALB hold theirs; raise it behind a proxy that holds longer. `0` never closes one. |
-| `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
+| `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes and `/graphql` require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
 | `SECURE_LOCAL_NET` | `false` | `serve` only. Skip the token on a trusted network. `serve` refuses to start with neither. |
 
 Under `serve`, the embedder, watching, the `/mcp` root, the characters per hit, the sections per
 document, the query log, advertising on the LAN, the public address and the four `ragdown_context` defaults can also be changed while the server runs, under **Settings → Server** in the web UI. What
-is saved there is kept in `.ragdown-server.json` in the docs directory and wins over the variable of
+is saved there is kept in the [database](#your-data) and wins over the variable of
 the same setting, at once and after every restart, until it is cleared there; the variable is the
 value it goes back to. A new embedder is loaded first (so one that cannot load changes nothing),
 then the index is rebuilt with it in place. With no minimum score saved or set, the floor follows
 whichever embedder is in use. The docs directory, read-only and the token stay variables only, and
 `stdio` reads the variables alone.
 
+## Your data
+
+Your documents are the Markdown files, and nothing else holds them. `serve` also keeps a small
+database, with the settings saved under **Settings → Server**:
+
+- **By default** it is [PGlite](https://pglite.dev), Postgres inside the server's own process, in
+  `pg/` under `RAGDOWN_DATA_DIR` (`/data` in the image). It adds about 260 MB of memory.
+- **With `DATABASE_URL`** it is that Postgres, 18 or later. Give each server a database of its own:
+  the settings are one row, so two servers on one database share them, each reading at its start
+  what the other saved. Add `?sslmode=require` to the URL for TLS.
+  Percent-encode `/`, `#`, `?` and `@` in the password: `/` is `%2F`.
+
+The rest of the data directory is the index, which can be deleted at the cost of a rebuild. The
+database cannot, so put the directory on a volume.
+
+**One server per data directory.** PGlite allows one process. A second `serve` on the same data
+directory refuses to start and names the one that has it; before 7.0 it ran as a reader of the
+index. To run two, set `DATABASE_URL` on both. `stdio` does not open the database, so any number of
+those can run beside a `serve`. The holder keeps `pg.lock` in the directory. A server that was killed
+leaves it behind, and the next start takes it over by itself, after 15 seconds when it cannot tell
+sooner, as in a container.
+
+**Back it up.** For PGlite, stop the server and copy the directory:
+
+```bash
+docker compose stop ragdown
+docker compose cp ragdown:/data/pg ./ragdown-pg-backup
+docker compose start ragdown
+```
+
+To restore it, move the database that is there out of the way, copy the backup in, and give it to
+`node`, the user the server runs as:
+
+```bash
+docker compose create ragdown   # on a new machine; changes nothing where the container exists
+docker compose stop ragdown
+docker compose run --rm --user root ragdown sh -c 'if [ -e /data/pg ]; then mv /data/pg "/data/pg-$(date +%s)"; fi'
+docker compose cp ./ragdown-pg-backup ragdown:/data/pg
+docker compose run --rm --user root ragdown chown -R node:node /data/pg
+docker compose start ragdown
+```
+
+For Postgres, `pg_dump -Fc "$DATABASE_URL" > ragdown.dump`, and `pg_restore` into an empty database.
+
+**There is no downgrade.** Take a backup before an upgrade: an older version refuses to start on a
+database that a newer one has migrated.
+
+`GET /healthz` is 503 while the database does not answer, and the image's health check asks it.
+
 ## Commands and HTTP
 
-`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP, what the
-image runs). Searching, indexing and stats are MCP tools, not commands.
+`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP; the
+image runs the same server from `server/index.ts`). Searching, indexing and stats are MCP tools, not commands.
 
 `serve` exposes these routes:
 
 | Route | Auth | |
 | --- | --- | --- |
-| `GET /api/status` | none | Liveness and index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
+| `GET /healthz` | none | `{ ok, version }`: 200 while the database answers, 503 while it does not. The reason is in the log. |
+| `POST /graphql` | bearer, except `status` | The status and the server settings. See [GraphQL](#graphql). |
 | `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. A `server/discover` at `/mcp/<folder>` needs no token. See [Folders](#folders). |
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
-| `GET /.well-known/ai-catalog.json` | none | The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card. See [Network discovery](#network-discovery). |
-| `GET /mcp/<folder>/server-card`, `GET /mcp/server-card` | none | One endpoint's MCP Server Card, for a folder with MCP on and for the root while it is served. |
 | `GET /api/folders` | bearer | Each folder's `name`, `title`, `mcp`, `mcp_path`, `files` and `chunks`, with `created_by` on one an agent made, and `loose_files`: the Markdown outside every folder. |
 | `POST /api/folders` | bearer | Create a folder: JSON `{ name, title?, mcp? }`. 201; 409 when it exists, 400 for a bad name. |
 | `PATCH /api/folders/<name>` | bearer | JSON `{ title?, mcp?, hook?, name? }`: change its settings, or rename it with `name` (which re-indexes it). `hook` takes any of `top_k`, `min_score`, `min_ratio` and `max_chars`; `null` takes the folder's own value away. Unknown keys in `.ragdown.json` are kept. |
 | `DELETE /api/folders/<name>?confirm=<name>` | bearer | Delete a folder and everything in it. 400 unless `confirm` repeats the name. |
-| `PATCH /api/settings` | bearer | JSON `{ embedder?, watch?, root_mcp?, text_limit?, max_per_document?, follow_links?, query_log?, lan_advertise?, public_url?, hook? }`: save server settings over their variables and apply them at once. `null` gives a value back to its variable. 400 for a value that is not valid or an embedder that cannot load, 409 when this process is not the one that owns the index. Answers with the new `settings`. |
 | `GET /api/query-log` | bearer | The query log summed up for **Settings → Usage**: `enabled`, and a `summary` of the searches, the `gaps` (queries whose best hit was under the minimum score), the hook's injection rate, and the documents read most with how many reads followed a search that showed them. `DELETE` empties the log, read-only or not. |
 | `DELETE /api/loose?name=` | bearer | Delete one of the `loose_files`: a Markdown file directly in the docs directory. 404 for any other name. |
 | `GET /api/docs?folder=` | bearer | The indexed files, of one folder or all: `path`, `folder`, `title`, `description`, `tags`, `aliases`, `created_by`, `session`, `superseded_by`, `mtime_ms`, `size`, `chunks`. |
@@ -445,47 +493,94 @@ image runs). Searching, indexing and stats are MCP tools, not commands.
 
 Every `path` in `/api` includes the folder: `work/notes/a.md`. Writes answer after the index has
 synced, so the next `GET /api/docs` already shows them, and uploads, deletes, and creating,
-renaming or deleting a folder, and changing the server settings, are a 403 under `RAGDOWN_READ_ONLY`. They are for the web UI; agents
+renaming or deleting a folder are a 403 under `RAGDOWN_READ_ONLY`. They are for the web UI; agents
 write with `ragdown_remember`, `ragdown_write` and `ragdown_edit`.
 
 The web UI asks for the token once and keeps it in the browser's local storage. Its static files
-hold no documents, so they need none; everything it shows comes from the bearer routes. It is built by
-`npm run build` (the image does this) and only `serve` serves it.
+hold no documents, so they need none; every document it shows comes from the bearer routes. It is built
+by `npm run build` (the image does this) and only `serve` serves it.
+
+### GraphQL
+
+`/graphql` takes a `POST` with a JSON body, `{ query, variables? }`:
+
+```bash
+curl localhost:3300/graphql -H 'content-type: application/json' \
+  -d '{"query":"{ status { version ready index { files chunks syncing } } }"}'
+```
+
+- **`status`** needs no token and answers while the model loads, with `ready: false` and a null
+  `index`.
+- **`effectiveServerSettings`** is the settings in effect, the ones `saved`, and what the `env`
+  says.
+- **`saveServerSettings(changes: …)`** saves settings over their variables and applies them at once.
+  One left out is kept, and `null` gives a value back to its variable.
+
+Everything but `status` needs the bearer token, reading the schema included. An error says what it is
+in `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN` (a read-only server, or a mutation that is not
+offered), `BAD_USER_INPUT` (a value that is not valid, or an embedder that cannot load), `CONFLICT`
+(a new embedder in a process that does not own the index), `QUERY_TOO_COMPLEX`,
+`DRIZZLE_LIMIT_EXCEEDED` (a page over the maximum), `GRAPHQL_PARSE_FAILED` (a syntax error),
+`GRAPHQL_VALIDATION_FAILED` (a query that does not fit the schema), `OPERATION_RESOLUTION_FAILURE`
+(several operations and no `operationName` that picks one), `BAD_REQUEST` (a body that is not a
+GraphQL request), or `INTERNAL_SERVER_ERROR`, whose reason is only in the log.
+
+Web pages on other origins cannot use it: it answers no CORS preflight, and refuses the kinds of request
+a browser sends without one.
 
 ## Network discovery
 
-`serve` describes its MCP endpoints, so tools such as
-[mcp-router](https://github.com/cubicecho/mcp-router) can find them without being given each URL:
-
-- `GET /.well-known/ai-catalog.json` lists `/mcp/<folder>` for every folder with MCP on, and `/mcp`
-  while the root is served.
-- `GET /mcp/<folder>/server-card` (and `GET /mcp/server-card`) describes one endpoint
-  ([MCP Server Cards](https://modelcontextprotocol.io/seps/2127-mcp-server-cards)): its name
-  (`io.github.cubicecho.ragdown.<host>/f-<folder>`, or `/root`), the version, and the URL the
-  client reached it at.
-
-These are public, with no token needed, like `/api/status`. They name the folders with MCP on and
-say whether a bearer token is required, but never carry the token. A human-only folder is not
-listed. Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
-
-A 2026-07-28 client that found an endpoint can also ask it what it is before it holds the token:
-a single `server/discover` POST to `/mcp/<folder>` (a folder with MCP on, not a subfolder of one),
-or to `/mcp` while the root is served, is answered without one. The answer is what the server
+A 2026-07-28 client can ask an MCP endpoint what it is before it holds the token: a single
+`server/discover` POST to `/mcp/<folder>` (a folder with MCP on, not a subfolder of one), or to
+`/mcp` while the root is served, is answered without one. The answer is what the server
 declares to any client: its protocol versions, capabilities, name and instructions, never a
 document. Every other request there without the token, a 2025-era one, a batch, a `GET`, a body
 that is not JSON or is over 64 KiB, and any other path, is a 401 that does not say whether a
 folder is there.
 
 **Advertise on the local network** (`RAGDOWN_LAN_ADVERTISE=true`, or the switch under
-**Settings → Server**; off by default) also announces the server over mDNS as an `_mcp._tcp`
-service named `MCP Ragdown on <hostname>`, so it can be found without knowing its address. A change
-in the UI starts or stops the announcement at once, and the server says goodbye when it stops.
-Only `serve` advertises; `stdio` has no HTTP to find.
+**Settings → Server**; off by default) announces each of those endpoints over mDNS, so tools such as
+[mcp-router](https://github.com/cubicecho/mcp-router) can find them without being given each URL.
+Every folder with MCP on is an `_mcp._tcp` service named `MCP Ragdown on <hostname>: <folder>`, and
+`/mcp` is one named `MCP Ragdown on <hostname>` while the root is served. An announcement carries
+the endpoint's path and port, and names the `Authorization` header when a token is needed, never the
+token. A human-only folder is not announced.
+
+A change to that setting, to the root or to a folder, made in the web UI or by an agent, updates the
+announcements at once. A folder made or changed directly on disk is picked up at the next such
+change, or a restart. The server says goodbye when it stops. Only `serve` advertises; `stdio` has no
+HTTP to find.
 
 mDNS needs multicast, which Docker's default bridge network drops: in a container, use
 `network_mode: host` (the commented line in [`docker-compose.yml`](docker-compose.yml)) for the
 announcement to reach the LAN. With host networking the `ports:` mapping no longer applies and the
 server listens on `PORT` (3000) on the host itself.
+
+## Upgrading to 8.0
+
+- **The AI Catalog and the Server Cards are gone** (`/.well-known/ai-catalog.json`,
+  `/mcp/<folder>/server-card` and `/mcp/server-card`). A client asks an endpoint what it is with
+  `server/discover`, and finds it on the local network when [advertising](#network-discovery) is
+  on. A client that found ragdown through the catalog needs each endpoint's URL.
+- **The LAN announcement is one per endpoint**, not one for the server.
+- **`GET /api/status` and `PATCH /api/settings` are gone**, for [`/graphql`](#graphql). Point an uptime
+  monitor at `GET /healthz`. A script that reads the file and chunk counts asks for
+  `{ status { index { files chunks } } }`, which needs no token either.
+
+## Upgrading to 7.0
+
+- **The settings saved in the web UI move** from `.ragdown-server.json` in the docs directory to
+  the database in the data directory. The first start imports the file and renames it to
+  `.ragdown-server.json.imported`. In a docs directory it cannot write to, the file stays and is not
+  read again.
+- **The data directory is no longer only an index.** If yours is not on a volume, or you delete it
+  now and then, the saved settings go with it. Mount one at `/data` first. See
+  [Your data](#your-data).
+- **Two `serve` processes on one data directory** need `DATABASE_URL`. The second refuses to start
+  without it.
+- **To go back** to 6.x, stop the server and rename `.ragdown-server.json.imported` back to
+  `.ragdown-server.json`. Settings changed since the upgrade are lost, and those
+  changed on 6.x are not imported when 7.0 runs on the same data directory again.
 
 ## Upgrading from 4.x
 
@@ -712,7 +807,8 @@ A file's chunks are replaced with one delete and one add. Syncs never overlap: c
 during a sync share one follow-up. The watcher debounces for 750 ms and falls back to polling
 every 60 s where recursive `fs.watch` fails.
 
-**One primary per index.** Several Claude Code windows on the same folder must not all index it.
+**One primary per index.** Several Claude Code windows on the same folder must not all index it, and
+neither must two `serve` processes that share a data directory and a Postgres.
 The process that binds `<data dir>/primary.sock` is the primary: it indexes and watches. The others
 are readers. They search the same LanceDB table (which sees the primary's commits) and forward syncs to the primary. Holding the socket *is* the lock. A crashed primary
 leaves a socket nobody listens on, and the next process takes it over; readers retry every 30 s.
@@ -745,7 +841,7 @@ For faster indexing, switch the embedder to a GPU-backed `openai:<model>` endpoi
 ```bash
 npm run typecheck && npm run lint && npm test
 npm run build            # the web UI, into web/dist
-npm run dev:web          # Vite on :5173, proxying /api to a `serve` on :3000
+npm run dev:web          # Vite on :5173, proxying /api and /graphql to a `serve` on :3000
 ```
 
 The server is in `server/`, in one folder per concept, and its tests are in the same folders of

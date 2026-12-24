@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * The bearer token for `/api`, and whether the server has asked for one. The API client flips
- * `needsAuth` on any 401; the token gate watches it and swaps in the token form.
+ * The bearer token for `/api` and `/graphql`, and whether the server has asked for one. The API
+ * clients flip `needsAuth` when a request is refused for want of it; the token gate watches it and
+ * swaps in the token form.
  */
 const KEY = "ragdown.token";
 
@@ -39,7 +40,7 @@ export function clearToken() {
   }
 }
 
-/** Called by the API client whenever a request comes back 401. */
+/** Called by the API clients whenever a request is refused for want of the token. */
 export function requireAuth() {
   if (needsAuth) return;
   needsAuth = true;

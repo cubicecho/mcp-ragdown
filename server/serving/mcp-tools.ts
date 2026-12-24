@@ -60,7 +60,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?
 /** A date and time with no zone, which `parseDate` reads as UTC. */
 const NO_ZONE = /T[\d:.]+$/;
 
-/** The name the MCP server and `/api/status` give for themselves. */
+/** The name the server gives for itself, over MCP and in its status. */
 export const SERVER_NAME = "ragdown";
 /** The package's own version: semantic-release bumps `package.json`, which ships beside `server/`. */
 export const VERSION: string = (

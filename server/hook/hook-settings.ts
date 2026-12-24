@@ -52,7 +52,7 @@ export function hookValueError(key: keyof HookOverrides, value: unknown): string
   if (key === "min_ratio") {
     return value < 0 || value > 1 ? `${key} must be between 0 and 1` : undefined;
   }
-  return Number.isInteger(value) && value >= 0
+  return Number.isSafeInteger(value) && value >= 0
     ? undefined
     : `${key} must be a non-negative integer`;
 }

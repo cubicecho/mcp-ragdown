@@ -10,7 +10,6 @@ import {
   getDoc,
   getFile,
   getQueryLog,
-  getStatus,
   listDocs,
   listFolders,
   moveDoc,
@@ -18,9 +17,9 @@ import {
   saveDoc,
   searchDocs,
   updateFolder,
-  updateSettings,
   uploadDoc,
 } from "@/lib/api";
+import { getSettings, getStatus, saveSettings } from "@/lib/server-api";
 
 /**
  * Polled, because the index follows the folder on its own: a file saved in an editor shows up
@@ -31,13 +30,21 @@ export const useStatus = () =>
     queryKey: ["status"],
     queryFn: getStatus,
     refetchInterval: (query) =>
-      query.state.data?.syncing || query.state.data?.ready === false ? 2_000 : 15_000,
+      query.state.data?.index?.syncing || query.state.data?.ready === false ? 2_000 : 15_000,
   });
+
+/**
+ * The server settings, polled so that a change made in another tab shows up.
+ *
+ * @returns The query, holding the settings in effect, the saved ones and the environment's.
+ */
+export const useSettings = () =>
+  useQuery({ queryKey: ["settings"], queryFn: getSettings, refetchInterval: 15_000 });
 
 /** Whether the server takes writes: creating, uploading, editing and deleting are offered only then. */
 export function useWritable(): boolean {
   const status = useStatus();
-  return status.data?.ready === true && status.data.read_only === false;
+  return status.data?.index?.readOnly === false;
 }
 
 /** Polled like the docs, so a folder made on disk shows up in the sidebar by itself. */
@@ -168,10 +175,22 @@ export const useDeleteFolder = () => {
   return useMutation({ mutationFn: deleteFolder, onSettled: () => invalidate() });
 };
 
-/** Save server settings. The status holds them, and a new embedder changes every folder's counts. */
-export const useUpdateSettings = () => {
+/**
+ * Saves server settings.
+ *
+ * @returns The mutation, which takes the changed settings and answers with those now in effect.
+ *
+ * @remarks
+ * A new embedder changes the status and every folder's counts, so those are fetched again.
+ */
+export const useSaveSettings = () => {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidateDocs();
-  return useMutation({ mutationFn: updateSettings, onSettled: () => invalidate() });
+  return useMutation({
+    mutationFn: saveSettings,
+    onSuccess: (settings) => queryClient.setQueryData(["settings"], settings),
+    onSettled: () => invalidate(),
+  });
 };
 
 export const useDeleteLooseFile = () => {
