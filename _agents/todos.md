@@ -32,6 +32,13 @@ The canonical way this codebase does things. New code and refactors follow these
 **Hits:** about 125 leading `!` by grep; null guards are not hits and are not yet separated
 out, so the real count is lower. Each logic check gets a positively named const.
 
+### R18 [consistency] — Rename `Root` and what the code calls "the root" to all
+
+**Files:** `server/documents/root.ts`, `server/serving/mcp-door.ts`, `server/serving/mcp-tools.ts`,
+`server/serving/discovery.ts`, and the prose in `README.md`, `AGENTS.md`, `site/src/docs.njk` and the web
+UI. Decided: "all" is the endpoint over every folder, and "root" only a top directory. The setting and
+the variable are A5.
+
 ## Features
 
 None filed.
@@ -48,6 +55,12 @@ renamed. Ask: assert through `store.search` instead, or keep it with a comment s
 ---
 
 ## Docs
+
+### D1 — "section" is written where a chunk is meant
+
+**Files:** `README.md`, `server/serving/mcp-tools.ts` (descriptions), `site/src/`, `web/src/`, and
+comments in `server/`. Decided: what a search returns is a **chunk**, and a **section** is a heading and
+the text under it. Not every use is wrong: `ragdown_write` really does append to a section.
 
 ## Bugs
 
@@ -66,6 +79,19 @@ Links and moves never cross folders, and `ragdown_remember` refuses such a path.
 it must not be possible. The fix must also cover the values existing indexes already hold (filter at
 search, or bump `INDEX_VERSION`), and leave `stdio` alone, where the docs dir is the one folder.
 
+### B3 — `ragdown_read_doc` reads files that are not documents, and through symlinks
+
+**File:** `server/documents/scope.ts` (`Scope.readDocument`). It only checks the text of the path. So it
+follows a symlink out of the docs dir, and opens attachments and hidden files such as `.ragdown.json`.
+Reproduced; decided: it reads documents only, inside the folder only, and refuses symlinks and paths
+outside it. `resolvePath`, which writes go through, already holds a path to those rules.
+
+### B4 — `ragdown_remember` does not hold its path to the rules other writes do
+
+**File:** `server/documents/remember.ts` (`writeRemembered`). A `name` such as `.hidden/x` writes a
+document the index never sees, and a symlinked notes folder is written through, outside the docs dir.
+Both answer as if they worked. Reproduced; decided: it uses the same path rules (`resolvePath`).
+
 ## API changes (need a decision)
 
 ### A3 — "note" remains where changing it changes an interface or is out of scope
@@ -79,6 +105,12 @@ for anyone who set one or has documents in the other.
 **File:** `server/serving/api-documents.ts`. `ragdown_delete` now refuses a document that changed
 since it was read (A1); the route the web UI calls still deletes whatever is there. Passing the
 hash needs a web change, which was out of scope.
+
+### A5 — `root_mcp` and `RAGDOWN_ROOT_MCP` name "all" by its old word
+
+**Files:** `server/core/config.ts`, `server/core/server-settings.ts`, `server/graphql/settings.ts`,
+`server/db/schema.ts`. The endpoint over every folder is called **all**; "root" is the top directory of
+a folder, a scope or the server. Renaming the variable and the `rootMcp` field breaks whoever uses them.
 
 ## Low value
 
