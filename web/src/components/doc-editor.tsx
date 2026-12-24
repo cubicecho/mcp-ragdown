@@ -10,10 +10,11 @@ import { TriangleAlert } from "@/components/ui/icons";
 import { SegmentedButton, SegmentedGroup } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { ApiError, type Doc } from "@/lib/api";
+import type { Doc } from "@/lib/documents-api";
 import { withinFolder } from "@/lib/folders";
+import { ConflictReason, isConflict } from "@/lib/graphql";
 import { splitFrontmatter } from "@/lib/markdown";
-import { useSaveDoc, useUploadDoc } from "@/lib/queries";
+import { useWriteDoc } from "@/lib/queries";
 import { pageWidthOf, type ReadingWidth, textClassOf } from "@/lib/reading-width";
 
 /** CodeMirror is most of the editor's weight: it loads the first time someone presses Edit. */
@@ -51,8 +52,8 @@ export function DocEditor({
   const [view, setView] = useState<View>("write");
   const [conflict, setConflict] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const save = useSaveDoc();
-  const overwrite = useUploadDoc();
+  const save = useWriteDoc();
+  const overwrite = useWriteDoc();
   const toast = useToast();
   const dirty = draft !== saved.text;
   const busy = save.isPending || overwrite.isPending;
@@ -71,15 +72,15 @@ export function DocEditor({
     const { dirty, draft, saved, busy } = state.current;
     if (!dirty || busy) return;
     save.mutate(
-      { path, text: draft, base_hash: saved.hash },
+      { path, text: draft, baseHash: saved.hash },
       {
         onSuccess: (result) => {
-          setSaved({ text: draft, hash: result.hash ?? saved.hash });
+          setSaved({ text: draft, hash: result.hash });
           setConflict(null);
           toast("Saved", "positive");
         },
         onError: (error) => {
-          if (error instanceof ApiError && error.code === "changed") setConflict(error.message);
+          if (isConflict(error, ConflictReason.Changed)) setConflict(error.message);
           else toast(error instanceof Error ? error.message : String(error), "negative");
         },
       },
@@ -92,7 +93,7 @@ export function DocEditor({
       { path, text, overwrite: true },
       {
         onSuccess: (result) => {
-          setSaved({ text, hash: result.hash ?? "" });
+          setSaved({ text, hash: result.hash });
           setConflict(null);
           toast("Saved over the version on disk", "positive");
         },

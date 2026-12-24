@@ -56,7 +56,10 @@ function run(command: "serve" | "stdio", env: Record<string, string>) {
 async function olderInstall() {
   const t = await tempSetup({}, "folders");
   closers.push(t.cleanup);
-  await t.write("work/.ragdown.json", JSON.stringify({ title: "Work", mcp: true }));
+  await t.write(
+    "work/.ragdown.json",
+    JSON.stringify({ title: "Work", mcp: true, hook: { min_score: 0.1 } }),
+  );
   await t.write("work/runbooks/backups.md", "# Backups\n\n## Restore\n\nRun pg_restore twice.");
   await t.write("people/ada.md", "---\ntags: [team]\n---\n# Ada\n\nLikes tea.");
   await t.write("loose.md", "# Loose");
@@ -101,8 +104,10 @@ async function serve(env: Record<string, string>) {
       }`,
       { variables: { changes } },
     );
+  const folders = async () =>
+    (await (await fetch(`${url}/api/folders`)).json()).folders as Record<string, unknown>[];
   const dbLines = () => server.out.stderr.split("\n").filter((line) => line.startsWith("[db]"));
-  return { ...server, url, status, settings, save, dbLines };
+  return { ...server, url, status, settings, save, folders, dbLines };
 }
 
 describe("serve", () => {
@@ -117,7 +122,13 @@ describe("serve", () => {
       textLimit: 500,
       hook: { topK: 2 },
     });
-    expect(first.dbLines()).toEqual([expect.stringContaining("imported 3 server settings")]);
+    expect(first.dbLines()).toEqual([
+      expect.stringContaining("imported 3 server settings"),
+      expect.stringContaining("imported the settings of 1 folder(s)"),
+    ]);
+    const work = { name: "work", title: "Work", mcp: true, hook: { min_score: 0.1 } };
+    expect(await first.folders()).toMatchObject([{ name: "people", mcp: false }, work]);
+    expect(await readdir(join(t.docsDir, "work"))).toEqual([".ragdown.json.imported", "runbooks"]);
     const names = await readdir(t.docsDir);
     expect(names).toContain(".ragdown-server.json.imported");
     expect(names).not.toContain(".ragdown-server.json");
@@ -128,6 +139,7 @@ describe("serve", () => {
 
     const second = await serve(t.env);
     expect((await second.settings()).textLimit).toBe(700);
+    expect(await second.folders()).toMatchObject([{ name: "people", mcp: false }, work]);
     expect(second.dbLines()).toEqual([]);
   });
 
@@ -138,16 +150,29 @@ describe("serve", () => {
     },
     async () => {
       const t = await olderInstall();
-      await chmod(t.docsDir, 0o555);
-      closers.push(() => chmod(t.docsDir, 0o755));
+      for (const dir of [t.docsDir, join(t.docsDir, "work")]) {
+        await chmod(dir, 0o555);
+        closers.push(() => chmod(dir, 0o755));
+      }
 
       const first = await serve(t.env);
-      expect(first.dbLines()).toEqual([expect.stringContaining("stays where it is")]);
+      expect(first.dbLines()).toEqual([
+        expect.stringContaining("stays where it is"),
+        expect.stringMatching(/imported the settings of 1 folder\(s\) .*not read again: work/),
+      ]);
       await first.save({ textLimit: 700 });
+      // Settings are not documents: they can be changed whatever the docs dir allows.
+      const off = await fetch(`${first.url}/api/folders/work`, {
+        method: "PATCH",
+        body: JSON.stringify({ mcp: false }),
+      });
+      expect(off.status).toBe(200);
       await first.stop();
 
       const second = await serve(t.env);
       expect((await second.settings()).textLimit).toBe(700);
+      expect(second.dbLines()).toEqual([]);
+      expect((await second.folders())[1]).toMatchObject({ name: "work", mcp: false });
       await second.save({ textLimit: null, rootMcp: null, hook: { topK: null } });
       await second.stop();
 
@@ -252,5 +277,54 @@ describe("stdio", () => {
 
     expect((await server.status()).ready).toBe(true);
     expect((await fetch(`${server.url}/healthz`)).status).toBe(200);
+  });
+
+  it("takes the title and the hook defaults from the folder's .ragdown.json", {
+    timeout: 60_000,
+  }, async () => {
+    const t = await tempSetup();
+    closers.push(t.cleanup);
+    await t.write("backups.md", "# Backups\n\n## Restore\n\nRestore postgres from the dump twice.");
+    const settings = (hook: Record<string, unknown>) =>
+      t.write(".ragdown.json", JSON.stringify({ title: "Operations", hook }));
+    await settings({ min_score: 2 });
+    const stdio = run("stdio", {
+      RAGDOWN_DOCS_DIR: t.docsDir,
+      RAGDOWN_DATA_DIR: t.config.dataDir,
+      RAGDOWN_HOOK_MIN_SCORE: "0.1",
+      RAGDOWN_HOOK_MIN_RATIO: "0",
+    });
+    const send = (message: Record<string, unknown>) =>
+      stdio.child.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    /** Calls a tool and returns the text it answers. */
+    const call = async (id: number, name: string, args: Record<string, unknown>) => {
+      send({ id, method: "tools/call", params: { name, arguments: args } });
+      const answer = () =>
+        stdio.out.stdout
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+          .find((message) => message.id === id);
+      await eventually(async () => answer() !== undefined, START_TIMEOUT_MS);
+      return answer().result.content[0]?.text as string;
+    };
+    send({
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1" },
+      },
+    });
+    send({ method: "notifications/initialized" });
+    await call(2, "ragdown_reindex", {});
+    expect(stdio.out.stdout).toContain('the \\"Operations\\" folder');
+
+    const prompt = "how do I restore postgres from the dump?";
+    // No similarity reaches 2, so the folder's own floor silences the hook; read on every call.
+    expect(await call(3, "ragdown_context", { prompt })).toBe("");
+    await settings({ min_score: "high" });
+    expect(await call(4, "ragdown_context", { prompt })).toContain("backups.md");
   });
 });

@@ -3,11 +3,11 @@
 mcp-ragdown is an MCP server over folders of Markdown files. It chunks the
 files by heading, embeds the chunks into a local LanceDB index (granite-small on ONNX Runtime by
 default), keeps that index in sync with the files, and serves hybrid search. Under `serve`, each
-top-level directory is a folder with its own `/mcp/<folder>` server, human-only until its
-`.ragdown.json` says `"mcp": true`, and with `RAGDOWN_ROOT_MCP` bare `/mcp` serves all of those at
+top-level directory is a folder with its own `/mcp/<folder>` server, human-only until MCP
+is turned on for it, and with `RAGDOWN_ROOT_MCP` bare `/mcp` serves all of those at
 once, each tool taking a `folder`; `stdio` serves the docs dir as one folder. The Markdown files
 are the source of truth; the index is derived and disposable. The server's own state (the settings
-saved in the web UI) is in a database, which is neither: documents never go into it. Agents and hooks
+saved in the web UI, each folder's included) is in a database, which is neither: documents never go into it. Agents and hooks
 reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); `/graphql`
 and the `/api` routes serve the web UI alone.
 
@@ -90,8 +90,12 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `settings-store.ts`: the one row of server settings; null is "the variable applies".
   - `import-settings-file.ts`: the one import of `.ragdown-server.json`, only while there is no row.
     A later table decides on its own whether it needs an import; never test for an empty database.
+  - `folder-store.ts`: a row per folder, by name, and the record of the imports that have run.
+  - `import-folder-settings.ts`: the one import of every folder's `.ragdown.json`. A docs dir that
+    shows no folders may be an unmounted volume, so that is neither imported nor recorded.
 - `server/graphql/`: the API at `/graphql`, for the web UI. The schema is generated from the Drizzle
-  tables; only what CRUD cannot express is written by hand. A client branches on `extensions.code`.
+  tables; only what CRUD cannot express is written by hand. A client branches on `extensions.code`,
+  and on `extensions.reason` (`RefusalReason`) where one code covers several.
   - `schema.ts`: `createSchema(client)`, the generated schema, the hand-written fields and the
     permissions over both. `write-schema.ts` prints it for the web UI's codegen, with no database.
   - `permissions.ts`: who may call what. Every query but `status` needs the token; mutations are a
@@ -103,10 +107,17 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `withRefusals`; anything else it throws is masked and logged. `useInputErrorCode` codes what
     graphql-js refuses itself, such as a variable of the wrong type.
   - `status.ts`: the `status` query, which is public: nothing secret, and no waiting for the engine.
+  - `documents.ts`: listing, reading, searching, linking, writing, moving and deleting documents, over
+    `Scope`. Every path goes through `assertInFolder` and every write through `assertWritable` first.
   - `settings.ts`: `effectiveServerSettings` and `saveServerSettings`, over
     `server/serving/change-settings.ts`, which makes one change at a time.
-- `server/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
-  deleting them and their `.ragdown.json` settings.
+- `server/folders/`: the top-level directories of the docs dir.
+  - `folders.ts`: `Folders`, the folders `serve` serves: finding, listing, creating, renaming and
+    deleting them, each directory in step with its row. `serve` only: `stdio` must never import it. It
+    holds no state, and the directories decide which folders exist: a missing row means MCP off.
+  - `folder-directories.ts`: what is on disk, with no settings: names, `hasFolder`, the loose files.
+    A path check needs only this, and no query.
+  - `folder-settings.ts`: the settings' types, and `.ragdown.json`, which `stdio` and the import read.
 - `server/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the
   hook's settings (call, folder, server, environment); `hook-context.ts` builds the block;
   `session-memory.ts` remembers what a session was already given.
@@ -120,7 +131,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     exist. A folder endpoint's schemas must not change when the root's do. `tool-results.ts` is the
     text the document tools answer with: an agent pays for every character, so not JSON.
   - `mcp-resources.ts`: the documents as resources (`ragdown://{folder}/{+path}`, read by
-    `/api/doc`'s rules) and the `resource_link` the write tools put after their text. The URI
+    the `document` query's rules) and the `resource_link` the write tools put after their text. The URI
     names the folder and the folder's path on every endpoint, so it means one document anywhere.
   - `app.ts`: `createApp(deps)`, the Express 5 app: no listen, no side effects. Route order is
     `/healthz`, `/graphql`, `/mcp`, `/api` behind the token, the web UI. Never mount a body parser:
@@ -130,9 +141,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `mcp-door.ts`: `/mcp/<folder>[/<sub...>]` and bare `/mcp` when `root_mcp` is on, and the
     `McpDoor` they are served through, which the caller of `createApp` closes on shutdown.
   - One handler per `/api` resource: `api-folders.ts` (`/api/folders`, `/api/loose`),
-    `api-documents.ts` (`/api/docs`, `/api/doc`, `/api/move`, `/api/search`, `/api/resolve`,
-    `/api/backlinks`, `/api/file`) and `api-query-log.ts` (`/api/query-log`). `http-io.ts` is what
-    they share; `web-ui.ts` serves the built UI for every other `GET`.
+    `api-file.ts` (`/api/file`, a folder's attachments) and `api-query-log.ts` (`/api/query-log`).
+    `http-io.ts` is what they share; `web-ui.ts` serves the built UI for every other `GET`.
   - `discovery.ts`: the MCP endpoints announced on the LAN, each folder with MCP on (and the root
     while it is served), and `createLanAnnouncer`, which keeps the announcements in step with them.
 - `server/core/`: what every concept uses.

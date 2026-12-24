@@ -11,7 +11,7 @@ import { useBacklinks } from "@/lib/queries";
  */
 export function Backlinks({ folder, path }: { folder: string; path: string }) {
   const backlinks = useBacklinks(path);
-  const linking = backlinks.data?.backlinks ?? [];
+  const linking = backlinks.data ?? [];
   if (linking.length === 0) return null;
   return (
     <Section

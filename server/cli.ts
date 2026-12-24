@@ -62,7 +62,9 @@ async function stdio(config: Config): Promise<void> {
       import("./serving/mcp-tools.ts"),
       import("./folders/folder-settings.ts"),
     ]);
-  const ready = Ragdown.start(config);
+  const name = basename(config.docsDir);
+  const settings = () => readSettings(config.docsDir, name);
+  const ready = Ragdown.start(config, async () => (await settings()).hook);
   // Logged here; each tool call awaits the same promise and reports the failure as its result.
   ready.catch((error: unknown) =>
     console.error(`[ragdown] startup failed: ${errorMessage(error)}`),
@@ -70,8 +72,7 @@ async function stdio(config: Config): Promise<void> {
   const scope = ready.then((rag) => new Scope(rag));
   scope.catch(() => undefined);
   // Served whatever its `.ragdown.json` says: running this on a folder is the opt-in.
-  const name = basename(config.docsDir);
-  const { title } = await readSettings(config.docsDir, name);
+  const { title } = await settings();
   const handle = serveStdio(mcpServerFactory(scope, config, { name, title }), {
     // stderr: stdout is the protocol.
     onerror: (error) => console.error(`[ragdown] stdio: ${errorMessage(error)}`),

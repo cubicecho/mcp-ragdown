@@ -3,22 +3,23 @@ import { useEffect, useState } from "react";
 import {
   clearQueryLog,
   createFolder,
-  deleteDoc,
   deleteFolder,
   deleteLooseFile,
-  getBacklinks,
-  getDoc,
   getFile,
   getQueryLog,
-  listDocs,
   listFolders,
+  updateFolder,
+} from "@/lib/api";
+import {
+  deleteDoc,
+  getBacklinks,
+  getDoc,
+  listDocs,
   moveDoc,
   resolveLink,
-  saveDoc,
   searchDocs,
-  updateFolder,
-  uploadDoc,
-} from "@/lib/api";
+  writeDoc,
+} from "@/lib/documents-api";
 import { getSettings, getStatus, saveSettings } from "@/lib/server-api";
 
 /**
@@ -74,11 +75,14 @@ export const useBacklinks = (path: string) =>
     refetchInterval: 15_000,
   });
 
+/** Hits a search shows. */
+const SEARCH_HITS = 20;
+
 /** Hybrid recall in one folder. Nothing is asked until there is a query. */
 export const useSearch = (folder: string, q: string, tag: string | undefined) =>
   useQuery({
     queryKey: ["search", folder, q, tag],
-    queryFn: () => searchDocs({ folder, q, tag, top_k: 20 }),
+    queryFn: () => searchDocs({ folder, query: q, tag, topK: SEARCH_HITS }),
     enabled: q.trim() !== "",
     placeholderData: (previous) => previous,
   });
@@ -137,14 +141,9 @@ function useInvalidateDocs() {
     );
 }
 
-export const useUploadDoc = () => {
+export const useWriteDoc = () => {
   const invalidate = useInvalidateDocs();
-  return useMutation({ mutationFn: uploadDoc, onSettled: () => invalidate() });
-};
-
-export const useSaveDoc = () => {
-  const invalidate = useInvalidateDocs();
-  return useMutation({ mutationFn: saveDoc, onSettled: () => invalidate() });
+  return useMutation({ mutationFn: writeDoc, onSettled: () => invalidate() });
 };
 
 export const useMoveDoc = () => {

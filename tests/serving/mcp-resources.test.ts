@@ -2,19 +2,27 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type CallToolResult, createMcpHttpHandler } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Root } from "../../server/documents/root.ts";
 import { openScope, Scope } from "../../server/documents/scope.ts";
+import { Folders } from "../../server/folders/folders.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
 import type { ResourceLink } from "../../server/serving/mcp-resources.ts";
 import { mcpServerFactory } from "../../server/serving/mcp-tools.ts";
-import { tempSetup } from "../helpers.ts";
+import { type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
+
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+});
+afterAll(() => database.close());
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
+  await database.empty();
 });
 
 /**
@@ -31,7 +39,8 @@ async function connectOn(
 ) {
   const t = await tempSetup({ RAGDOWN_ROOT_MCP: "true", ...env }, "folders");
   closers.push(t.cleanup);
-  await t.write("ops/.ragdown.json", JSON.stringify({ title: "Operations", mcp: true }));
+  const folders = new Folders(t.docsDir, database.client);
+  await folders.create("ops", { title: "Operations", mcp: true });
   await t.write("ops/backups.md", "# Backups\n\nRun pg_restore twice.");
   await t.write("ops/runbooks/restore.md", "# Restore\n\nStop the app first.");
   await t.write("ops/stray.txt", "not a document");
@@ -42,7 +51,7 @@ async function connectOn(
 
   const target =
     endpoint === "root"
-      ? new Root(rag)
+      ? new Root(rag, folders)
       : Promise.resolve((await openScope(rag, endpoint)) as Scope);
   const mcp = createMcpHttpHandler(
     mcpServerFactory(target, t.config, { name: "ops", title: "Operations" }),

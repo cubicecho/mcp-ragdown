@@ -1,5 +1,6 @@
 import { Refusal } from "../core/refusal.ts";
-import { createFolder, type Folder, getFolder, listFolders } from "../folders/folder-settings.ts";
+import type { Folder } from "../folders/folder-settings.ts";
+import type { Folders } from "../folders/folders.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
 import type { Hit } from "../indexing/store.ts";
@@ -21,13 +22,16 @@ const CREATED_BY = "ragdown_create_folder";
 export class Root {
   readonly rag: Ragdown;
   private readonly onFolderMade: () => void;
+  private readonly allFolders: Folders;
 
   /**
    * @param rag - The engine.
+   * @param folders - The folders of the docs dir, human-only ones included.
    * @param [onFolderMade] - Told when `createFolder` has made one.
    */
-  constructor(rag: Ragdown, onFolderMade: () => void = () => undefined) {
+  constructor(rag: Ragdown, folders: Folders, onFolderMade: () => void = () => undefined) {
     this.rag = rag;
+    this.allFolders = folders;
     this.onFolderMade = onFolderMade;
   }
 
@@ -42,7 +46,7 @@ export class Root {
    *   the other away.
    */
   async scope(name: string): Promise<Scope> {
-    const folder = await getFolder(this.config.docsDir, name);
+    const folder = await this.allFolders.find(name);
     const scope = folder?.mcp ? await openScope(this.rag, name, true) : undefined;
     if (!scope) {
       throw new Refusal(
@@ -161,7 +165,7 @@ export class Root {
    * @throws with `status: 400` for a bad name, `409` when something by that name exists.
    */
   async createFolder(name: string, title?: string): Promise<Folder> {
-    const folder = await createFolder(this.config.docsDir, name, {
+    const folder = await this.allFolders.create(name, {
       mcp: true,
       createdBy: CREATED_BY,
       ...(title ? { title } : {}),
@@ -183,7 +187,7 @@ export class Root {
 
   /** The folders with MCP on: all the root shows of the docs dir. */
   private async visible(): Promise<Folder[]> {
-    return (await listFolders(this.config.docsDir)).filter((folder) => folder.mcp);
+    return (await this.allFolders.list()).filter((folder) => folder.mcp);
   }
 }
 

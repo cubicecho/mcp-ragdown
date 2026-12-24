@@ -88,7 +88,7 @@ jobs:
           fi
 
       - name: Database tests
-        run: npx vitest run tests/db tests/graphql tests/serving/http.test.ts
+        run: npx vitest run tests/db tests/folders tests/graphql tests/serving/http.test.ts
 
   # The image is only pushed from main, so without this a broken Dockerfile
   # would first be noticed by a release. Builds, does not push. Once per

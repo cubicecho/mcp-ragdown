@@ -3,6 +3,7 @@ import { buildSchema } from "@vantreeseba/drizzle-graphql";
 import { applyPermissions } from "@vantreeseba/graphql-casl";
 import type { GraphQLSchema } from "graphql";
 import type { DatabaseClient } from "../db/client.ts";
+import { applyDocumentsExtension } from "./documents.ts";
 import { permissions } from "./permissions.ts";
 import { applySettingsExtension } from "./settings.ts";
 import { applyStatusExtension } from "./status.ts";
@@ -19,6 +20,8 @@ export function createSchema(client: DatabaseClient): GraphQLSchema {
     prefixes: { insert: "create", update: "update", delete: "delete" },
     typeNameMapper: "singularize",
     features: { nestedWrites: false },
+    // The folders are served by `/api/folders`, and the imports are the server's own.
+    exclude: { tables: ["folderSettings", "completedImports"] },
     limits: {
       defaultLimit: OPERATION_LIMIT_DEFAULTS.defaultPageSize,
       maxLimit: OPERATION_LIMIT_DEFAULTS.maxPageSize,
@@ -26,6 +29,6 @@ export function createSchema(client: DatabaseClient): GraphQLSchema {
     // Each field's cost, which the operation limits add up.
     complexity: true,
   });
-  const extended = applySettingsExtension(applyStatusExtension(generated));
+  const extended = applyDocumentsExtension(applySettingsExtension(applyStatusExtension(generated)));
   return applyPermissions(extended, permissions, { fallbackError: refuseField });
 }

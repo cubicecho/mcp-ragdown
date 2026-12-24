@@ -21,7 +21,7 @@ The canonical way this codebase does things. New code and refactors follow these
   registry.
 - ESM with `.ts` import extensions, no enums, no parameter properties, no namespaces.
 - Public surface, never changed by an `R` item: MCP tool names and arguments, `/api` routes and
-  their JSON keys, `.ragdown.json` and `.ragdown-server.json` keys, environment variables,
+  their JSON keys, the GraphQL fields, `.ragdown.json` and `.ragdown-server.json` keys, environment variables,
   embedder names, `INDEX_VERSION`, `CHUNKER_VERSION`, the `server/cli.ts` entry
   path and `src/cli.ts`, which forwards to it.
 
@@ -100,11 +100,10 @@ Both answer as if they worked. Reproduced; decided: it uses the same path rules 
 it: everything else says "document". Renaming the variable or the default directory is breaking
 for anyone who set one or has documents in the other.
 
-### A4 — `DELETE /api/doc` takes no `base_hash`
+### A4 — `deleteDocument` takes no `baseHash`
 
-**File:** `server/serving/api-documents.ts`. `ragdown_delete` now refuses a document that changed
-since it was read (A1); the route the web UI calls still deletes whatever is there. Passing the
-hash needs a web change, which was out of scope.
+**File:** `server/graphql/documents.ts`. `ragdown_delete` refuses a document that changed since it was
+read; the mutation the web UI calls deletes whatever is there. Passing the hash needs a web change.
 
 ### A5 — `root_mcp` and `RAGDOWN_ROOT_MCP` name "all" by its old word
 

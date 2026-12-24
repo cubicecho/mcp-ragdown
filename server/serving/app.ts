@@ -9,8 +9,9 @@ import type { Config } from "../core/config.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
 import { type Database, databaseReason } from "../db/client.ts";
+import { Folders } from "../folders/folders.ts";
 import { createGraphQLHandler, GRAPHQL_PATH } from "../graphql/handler.ts";
-import { handleDocuments } from "./api-documents.ts";
+import { handleFile } from "./api-file.ts";
 import { handleFolders } from "./api-folders.ts";
 import { handleQueryLog } from "./api-query-log.ts";
 import { isAuthorized } from "./bearer-auth.ts";
@@ -57,17 +58,6 @@ const FOLDER_PATHS = /^\/api\/folders\/.*$/;
 const API_PATHS = /^\/api\/.*$/;
 const ANY_PATH = /.*/;
 
-/** The routes `handleDocuments` answers. */
-const DOCUMENT_PATHS = [
-  "/api/docs",
-  "/api/doc",
-  "/api/search",
-  "/api/resolve",
-  "/api/backlinks",
-  "/api/move",
-  "/api/file",
-];
-
 /**
  * Builds the HTTP face of the server: `/mcp/<folder>` (and `/mcp`, when the root is served) for
  * agents and hooks, `/graphql` and `/api` for the web UI, `/healthz`, and the built UI for every
@@ -97,13 +87,17 @@ export function createApp({
 
   app.get("/healthz", healthCheck(database));
 
+  const folders = new Folders(config.docsDir, database.client);
   const changeSettings = createSettingsChanger(config, database.client, onEndpointsChange);
   app.all(
     GRAPHQL_PATH,
     createGraphQLHandler({ ready, config, changeSettings, client: database.client }),
   );
 
-  app.all(MCP_PATHS, mcpEndpoints(ready, config, mcp, onEndpointsChange));
+  app.all(
+    MCP_PATHS,
+    mcpEndpoints({ ready, config, folders, door: mcp, onFolderMade: onEndpointsChange }),
+  );
 
   const api = (handler: (request: ApiRequest) => Promise<void>): RequestHandler[] => [
     requireToken(config),
@@ -111,10 +105,10 @@ export function createApp({
   ];
   app.all(
     ["/api/folders", FOLDER_PATHS, "/api/loose"],
-    api((request) => handleFolders(request, onEndpointsChange)),
+    api((request) => handleFolders(request, folders, onEndpointsChange)),
   );
   app.all("/api/query-log", api(handleQueryLog));
-  app.all(DOCUMENT_PATHS, api(handleDocuments));
+  app.all("/api/file", api(handleFile));
   app.all(API_PATHS, notFound);
 
   // The UI's static files need no token: they hold no documents.
@@ -158,7 +152,7 @@ const notFound: RequestHandler = (_req, res) => {
   json(res, 404, { error: "Not found" });
 };
 
-/** Answers a failure as JSON: a `Refusal` with its status and code, anything else as a 500. */
+/** Answers a failure as JSON: a `Refusal` with its status, anything else as a 500. */
 const sendError: ErrorRequestHandler = (error: unknown, req, res: Response, _next) => {
   const status = error instanceof Refusal ? error.status : 500;
   if (status >= 500) {
@@ -168,11 +162,7 @@ const sendError: ErrorRequestHandler = (error: unknown, req, res: Response, _nex
     res.end();
     return;
   }
-  const hasErrorCode = error instanceof Refusal && error.code !== undefined;
-  json(res, status, {
-    error: errorMessage(error),
-    ...(hasErrorCode ? { code: error.code } : {}),
-  });
+  json(res, status, { error: errorMessage(error) });
 };
 
 /**
