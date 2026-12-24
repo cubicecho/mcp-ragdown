@@ -22,7 +22,7 @@ npm run format           # biome check --write .
 npm test                 # vitest run — real LanceDB, hash embedder, no model download
 npm run test:coverage    # the same, with v8 coverage of server/ into coverage/
 npm run codegen          # the web UI's GraphQL types; typecheck, build and dev:web run it first
-npm run build            # web UI into web/dist; npm run dev:web for Vite with an /api proxy
+npm run build            # web UI into web/dist; npm run dev:web for Vite, proxying /api and /graphql
 npm start                # stdio MCP server (needs RAGDOWN_DOCS_DIR)
 node server/cli.ts serve # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
 npm run db:generate      # write a migration into drizzle/ after a change to server/db/schema.ts
@@ -94,7 +94,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `handler.ts`: the door. JSON `POST` only and no CORS headers, which is what keeps a page on
     another origin out under `SECURE_LOCAL_NET`; the operation limits; introspection with the token.
   - `errors.ts`: a `Refusal` as a coded error. Wrap a hand-written resolver that can refuse in
-    `withRefusals`; anything else it throws is masked and logged.
+    `withRefusals`; anything else it throws is masked and logged. `useInputErrorCode` codes what
+    graphql-js refuses itself, such as a variable of the wrong type.
   - `status.ts`: the `status` query, which is public: nothing secret, and no waiting for the engine.
   - `settings.ts`: `effectiveServerSettings` and `saveServerSettings`, over
     `server/serving/change-settings.ts`, which makes one change at a time.

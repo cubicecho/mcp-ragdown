@@ -12,7 +12,7 @@ import { Refusal } from "../core/refusal.ts";
 import type { DatabaseClient } from "../db/client.ts";
 import { json, readJson } from "../serving/http-io.ts";
 import { type Context, type ContextDeps, createContextFactory } from "./context.ts";
-import { refusalError } from "./errors.ts";
+import { refusalError, useInputErrorCode } from "./errors.ts";
 import { createSchema } from "./schema.ts";
 
 /** Where the API is served. */
@@ -56,6 +56,7 @@ export function createGraphQLHandler(
     plugins: [
       useOperationLimits(limits),
       useIntrospectionGate({ allow: (request) => contextFor(request.headers).isAuthorized }),
+      useInputErrorCode(),
     ],
     context: ({ request }) => contextFor(request.headers),
   });

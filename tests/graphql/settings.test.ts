@@ -233,9 +233,13 @@ describe("saveServerSettings", () => {
     expect(applied).toBe(0);
   });
 
-  it("refuses a value of another type", async () => {
+  it.each([
+    { changes: { watch: "no" }, what: "a value of another type" },
+    { changes: { noSuchSetting: 1 }, what: "a setting there is not" },
+    { changes: undefined, what: "no changes at all" },
+  ])("refuses $what", async ({ changes }) => {
     const t = await serve();
-    expect((await t.save({ watch: "no" })).errors).toHaveLength(1);
+    expect(codeOf(await t.save(changes))).toBe(ErrorCode.BadUserInput);
     expect(await findSavedSettings(database.client)).toBeUndefined();
   });
 
@@ -306,6 +310,9 @@ describe("saveServerSettings", () => {
       headers: { authorization: `Bearer ${TOKEN}` },
     });
     expect(JSON.stringify(await search.json())).toContain("ops/backups.md");
+  });
+    expect(await index()).toMatchObject({ embedder: "hash-384" });
+    await eventually(async () => (await index()).chunks === 1);
   });
 
   it("makes one change at a time, so neither is lost", async () => {
