@@ -32,14 +32,17 @@ flowchart LR
   changed document with `server/documents/chunk.ts::chunkMarkdown`, embeds the chunks and gives them
   to `server/indexing/store.ts::Store`.
 - **Searching.** A query goes to the index, never to the files, and does not wait for a sync.
-- **Reading.** A read goes to the file, never to the index, so it is current during a sync.
-  `ragdown_read_doc` also opens files that are not documents, which is a bug (B3).
+- **Reading.** The text always comes from the file, never from the index, so it is current during a
+  sync. The web UI and the MCP resources open only documents the index holds, so a new file is not
+  there until a sync has indexed it. `ragdown_read_doc` opens a path whether or not the index holds it,
+  and uses the index only to resolve a wikilink and to say what supersedes the document. It also opens
+  files that are not documents, which is a bug (B3).
 - **Writing.** A write changes the file, then waits for a sync before it answers.
 - **Settings.** The server settings are neither files nor index. They are in the database, and only
   `serve` has one.
 
-A call to an endpoint goes through a scope, or through the all endpoint, to the engine. The engine knows one index
-and one docs dir; which folder a caller sees is decided above it.
+A call to an endpoint goes through a scope, or through the all endpoint, to the engine. The engine
+knows one index and one docs dir; which folder a caller sees is decided above it.
 
 ## Actors
 
@@ -51,15 +54,17 @@ Who can change things, and through what. A row says what the code allows, read f
 | Person in the web UI | Anyone with the token, or anyone at all under `SECURE_LOCAL_NET` | `/api` and `/graphql` | Documents, folders and their settings, loose files (delete only), the server settings, the query log (clear only) |
 | Person in the web UI, on a read-only server | The same | The same | A folder's title, MCP switch and hook defaults, and the query log. No document, no server setting, and no making, renaming or deleting of a folder |
 | Person or tool editing files | An editor, Obsidian, `git pull` | The disk | Any file. The index follows at the next sync |
-| Agent on a folder | An MCP client at `/mcp/<folder>`, at a subfolder of it, or over `stdio` | The MCP tools | Documents and subfolders in its scope, and the index (reindex). On a read-only server, none of them |
-| Agent on the all endpoint | An MCP client at `/mcp`, while it is served | The MCP tools, each naming a folder | The same, in every folder with MCP on. It may also make a folder, but not rename, delete or configure one |
+| Agent on a folder | An MCP client at `/mcp/<folder>`, at a subfolder of it, or over `stdio` | The MCP tools, and the documents as resources (`ragdown://`), which only read | Documents and subfolders in its scope, and the index (reindex). On a read-only server, none of them |
+| Agent on the all endpoint | An MCP client at `/mcp`, while it is served | The same. A call that reads or changes one document names its folder. A search, a listing, a context call and the stats cover every folder with MCP on unless one is named, and a reindex always covers them all | The same, in every folder with MCP on. It may also make a folder, but not rename, delete or configure one |
 | Hook | A client's script that runs before each turn | `ragdown_context` | Its session's memory |
 | Primary | The process that owns the index | The files and the index | The index |
 | Reader | Another process on the same index | The primary's socket | The files, for its own clients. It asks the primary to sync the index |
-| Caller without the token | Anyone who can reach the port | `/healthz`, the `status` query, the web UI's static files, and `server/discover` at a folder's endpoint or the all endpoint | Nothing |
+| Caller without the token | Anyone who can reach the port of a server that requires the token | `/healthz`, the `status` query, the web UI's static files, and `server/discover` at a folder's endpoint or the all endpoint | Nothing |
 
 - While the query log is on, every search, hook call and `ragdown_read_doc` adds to it. Opening a
-  document in the web UI does not.
+  document in the web UI, or as a resource, does not.
+- Under `SECURE_LOCAL_NET` a server does not require the token, even when one is set: every caller
+  counts as having it, on the MCP endpoints too.
 - One token opens every endpoint. A folder's endpoint keeps an agent focused; it does not keep out an
   agent that holds the token.
 
@@ -142,9 +147,10 @@ stateDiagram-v2
   RunningWithOneQueued --> Running: finished, and the queued one starts
 ```
 
-A sync is asked for by a start, a file change, a write, a folder deleted or renamed in the web UI, a
-reindex or a reader. Everyone who asks during one sync shares the one that follows it
-(`server/indexing/indexer.ts::Indexer.sync`).
+A sync is asked for by a start, a takeover, a file change (or a timer, where the files cannot be
+watched), a write, a folder deleted or renamed in the web UI, a change of the embedder there, a reindex
+or a reader. The change of embedder refills the whole index. Everyone who asks during one sync shares
+the one that follows it (`server/indexing/indexer.ts::Indexer.sync`).
 
 ### Session memory
 
@@ -157,8 +163,7 @@ stateDiagram-v2
   Remembered --> [*]: process stopped
 ```
 
-Memory is kept for each session in each scope, and separately for the
-all endpoint
+Memory is kept for each session in each scope, and separately for the all endpoint
 (`server/documents/scope.ts::sessionKey`). It is never saved to disk.
 
 ### Server settings
@@ -210,7 +215,7 @@ What always holds, and the code that enforces it. A rule no code enforces is not
 | If neither a token nor `SECURE_LOCAL_NET` is set, then `serve` shall not start. | `server/serving/bearer-auth.ts::assertAuthConfigured`. Tests: `tests/index.test.ts`. |
 | If a caller names a human-only folder, then an MCP endpoint shall answer as it does for a missing one. | `server/serving/mcp-door.ts::mcpEndpoints` and `server/documents/root.ts::Root.scope`. Tests: `tests/serving/http.test.ts`, `tests/serving/mcp-tools.test.ts`. |
 | The all endpoint shall never search, list or count a human-only folder. | `server/documents/root.ts::Root`, through its list of visible folders. Tests: `tests/serving/mcp-tools.test.ts`. |
-| If a caller has no token, then an MCP endpoint shall answer `server/discover` and nothing else. | `server/serving/mcp-door.ts::mcpEndpoints`. Tests: `tests/serving/http.test.ts`. |
+| If the server requires the token and a caller does not have it, then an MCP endpoint shall answer `server/discover` and nothing else. | `server/serving/mcp-door.ts::mcpEndpoints`, by `server/serving/bearer-auth.ts::isAuthorized`. Tests: `tests/serving/http.test.ts`. |
 | While a session is remembered, the hook shall never give it the same chunk twice. | `server/hook/hook-context.ts::hookContext`. Tests: `tests/serving/engine.test.ts`. |
 | While the query log is off, the server shall record no query. | `server/usage/query-log.ts::QueryLog`. Tests: `tests/usage/query-log.test.ts`. |
 
@@ -248,8 +253,8 @@ docs folder.
 
 A top-level directory of the docs dir, with its own settings and its own address for agents. Links and
 moves stay inside one. A server started for one folder alone has that folder as its docs dir. Owner:
-`server/folders/folder-settings.ts::Folder`; the second case is `single` mode. In `server/documents/move.ts`, `isFolder` is true for a
-subfolder.
+`server/folders/folder-settings.ts::Folder`; the second case is `single` mode. In
+`server/documents/move.ts`, `isFolder` is true for a subfolder.
 
 #### Subfolder
 
@@ -258,8 +263,9 @@ Owner: none of its own; `server/documents/scope.ts::openScope` opens one as a sc
 
 #### Loose file
 
-A Markdown file directly in the docs dir, outside every folder. It is not searched. The web UI lists it, so
-that you can delete it there or move it into a folder yourself. Owner: `server/folders/folder-settings.ts::looseFiles`.
+A Markdown file directly in the docs dir, outside every folder. It is not searched. The web UI lists
+it, so that you can delete it there or move it into a folder yourself. Owner:
+`server/folders/folder-settings.ts::looseFiles`.
 
 #### Human-only
 
@@ -333,7 +339,8 @@ One chunk that a search returned, with where it is and how similar it is to the 
 #### Endpoint
 
 An address an agent connects to: one for each folder with MCP on, one for each of its subfolders, and
-one for all of them together, while that is turned on. Owner: `server/serving/mcp-door.ts::mcpEndpoints`.
+one for all of them together, while that is turned on. Owner:
+`server/serving/mcp-door.ts::mcpEndpoints`.
 
 #### Scope
 
@@ -342,9 +349,10 @@ Owner: `server/documents/scope.ts::Scope`. The web UI's routes also open one ove
 
 #### All
 
-The one endpoint over every folder with MCP on, off unless you turn it on. There an agent names the
-folder it means, and can make a new one. Owner: `server/documents/root.ts::Root`. The code calls it the
-root (R18), and so do its setting and variable, `root_mcp` and `RAGDOWN_ROOT_MCP` (A5).
+The one endpoint over every folder with MCP on, off unless you turn it on. There an agent searches all
+of them at once, or names one. It names the folder of a document it reads or changes, and it can make a
+new folder. Owner: `server/documents/root.ts::Root`. The code calls it the root (R18), and so do its
+setting and variable, `root_mcp` and `RAGDOWN_ROOT_MCP` (A5).
 
 #### Root
 
@@ -438,9 +446,9 @@ own fault. Owner: `server/core/refusal.ts::Refusal`.
 
 A person keeps documents in the folders of the docs dir. A sync by the primary splits each document
 into chunks and puts them in the index, using the embedder. A person searches every folder in the web
-UI. An agent connects to an endpoint, which shows it one scope, or to the all endpoint, which shows it every
-folder that is not human-only. It searches the index for hits, reads the document around one, and
-writes a new version of it, which the next sync indexes. A document that supersedes another takes its
-place in searches. Before each turn, a hook sends the prompt and gets a context block, without the
-chunks its session was already given. The server settings are in the database; the documents never
-are, and the index can always be rebuilt from them.
+UI. An agent connects to an endpoint, which shows it one scope, or to the all endpoint, which shows
+it every folder that is not human-only. It searches the index for hits, reads the document around
+one, and writes a new version of it, which the next sync indexes. A document that supersedes another
+takes its place in searches. Before each turn, a hook sends the prompt and gets a context block,
+without the chunks its session was already given. The server settings are in the database; the
+documents never are, and the index can always be rebuilt from them.
