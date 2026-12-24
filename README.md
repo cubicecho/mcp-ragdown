@@ -557,6 +557,17 @@ mDNS needs multicast, which Docker's default bridge network drops: in a containe
 announcement to reach the LAN. With host networking the `ports:` mapping no longer applies and the
 server listens on `PORT` (3000) on the host itself.
 
+## Upgrading to 8.1
+
+- **The query log moves** from `query-log.jsonl` and `query-log.jsonl.1` in the data directory into
+  the database. The first `serve` imports the newest 10,000 records, whether or not the log is on,
+  and renames the files to `query-log.jsonl.imported` and `query-log.jsonl.1.imported`. A script
+  that reads the file under `serve` finds nothing new in it.
+- **The renamed files still hold the old queries.** Clearing the log under **Settings → Usage** does
+  not touch them: delete them once you do not need them.
+- **`stdio` keeps its file.** When it shares a data directory with `serve`, its searches no longer
+  show under **Settings → Usage**.
+
 ## Upgrading to 8.0
 
 - **The AI Catalog and the Server Cards are gone** (`/.well-known/ai-catalog.json`,
@@ -567,14 +578,6 @@ server listens on `PORT` (3000) on the host itself.
 - **`GET /api/status` and `PATCH /api/settings` are gone**, for [`/graphql`](#graphql). Point an uptime
   monitor at `GET /healthz`. A script that reads the file and chunk counts asks for
   `{ status { index { files chunks } } }`, which needs no token either.
-- **The query log moves** from `query-log.jsonl` and `query-log.jsonl.1` in the data directory into
-  the database. The first `serve` imports the newest 10,000 records, whether or not the log is on,
-  and renames the files to `query-log.jsonl.imported` and `query-log.jsonl.1.imported`. A script
-  that reads the file under `serve` finds nothing new in it.
-- **The renamed files still hold the old queries.** Clearing the log under **Settings → Usage** does
-  not touch them: delete them once you do not need them.
-- **`stdio` keeps its file.** When it shares a data directory with `serve`, its searches no longer
-  show under **Settings → Usage**.
 
 ## Upgrading to 7.0
 
