@@ -11,11 +11,11 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Code } from "@/components/ui/code";
 import { useToast } from "@/components/ui/toast";
-import type { Status } from "@/lib/api";
 import { hookValueError } from "@/lib/folders";
 import { errorMessage } from "@/lib/form-errors";
-import { useUpdateSettings } from "@/lib/queries";
-import { defaultMinScore, settingsForm, settingsPatch } from "@/lib/settings";
+import { useSaveSettings } from "@/lib/queries";
+import type { Settings } from "@/lib/server-api";
+import { defaultMinScore, embedderOption, settingsChanges, settingsForm } from "@/lib/settings";
 
 const countError = (value: number | null) =>
   value === null || (Number.isInteger(value) && value >= 0)
@@ -44,16 +44,16 @@ export function EditServerSettings({
   settings,
   onClose,
 }: {
-  settings: Status["settings"];
+  settings: Settings;
   onClose: () => void;
 }) {
-  const update = useUpdateSettings();
+  const save = useSaveSettings();
   const toast = useToast();
   const form = useAppForm({
     defaultValues: settingsForm(settings),
     onSubmit: async ({ value }) => {
       try {
-        await update.mutateAsync(settingsPatch(settings, value));
+        await save.mutateAsync(settingsChanges(settings, value));
         toast(
           value.embedder === settings.embedder
             ? "Saved the server settings"
@@ -66,7 +66,7 @@ export function EditServerSettings({
       }
     },
   });
-  const changed = () => Object.keys(settingsPatch(settings, form.state.values)).length > 0;
+  const changed = () => Object.keys(settingsChanges(settings, form.state.values)).length > 0;
   const env = settings.env;
 
   return (
@@ -76,12 +76,7 @@ export function EditServerSettings({
         if (!open) onClose();
       }}
       title="Edit server settings"
-      description={
-        <>
-          Kept in <Code>.ragdown-server.json</Code> in the docs directory. A value saved here wins
-          over its environment variable.
-        </>
-      }
+      description="Kept in the server's database. A value saved here wins over its environment variable."
       hasUnsavedChanges={changed}
       contentSlot={
         <form
@@ -97,7 +92,7 @@ export function EditServerSettings({
             name="embedder"
             label="Embedder"
             description={`The environment says ${env.embedder}.`}
-            options={Object.keys(settings.embedders).map((name) => ({ label: name, value: name }))}
+            options={settings.embedders.map(({ name }) => ({ label: name, value: name }))}
           />
           <form.Subscribe selector={(state) => state.values.embedder}>
             {(embedder) =>
@@ -118,28 +113,28 @@ export function EditServerSettings({
           />
           <SwitchField
             form={form}
-            name="root_mcp"
+            name="rootMcp"
             label="Serve every folder at /mcp"
             description="One MCP server over every folder with MCP on, where an agent names the folder in each call and can make new folders. Off, each folder has only its own address."
           />
           <SwitchField
             form={form}
-            name="query_log"
+            name="queryLog"
             label="Log searches"
             description="Each search, hook call and document read is saved in the server's database, for the Usage tab. Nothing is sent anywhere."
           />
           <SwitchField
             form={form}
-            name="lan_advertise"
+            name="lanAdvertise"
             label="Advertise on the local network"
-            description="Announces this server over mDNS, so tools on the same network, such as mcp-router, can find it without being given its address."
+            description="Announces each MCP endpoint over mDNS, so tools on the same network, such as mcp-router, can find them without being given each address."
           />
           <InputField
             form={form}
-            name="public_url"
+            name="publicUrl"
             label="Public address"
             description="Where a browser reaches this page. A document an agent writes over MCP is linked to it here, for a host to open; empty, the link has no web address."
-            placeholder={env.public_url ?? "http://ragdown.lan:8080"}
+            placeholder={env.publicUrl ?? "http://ragdown.lan:8080"}
             validators={{ onChange: ({ value }) => publicUrlError(value) }}
           />
           <Section
@@ -155,29 +150,29 @@ export function EditServerSettings({
               <div className="grid gap-4 sm:grid-cols-2">
                 <NumberField
                   form={form}
-                  name="top_k"
+                  name="topK"
                   label="Sections per prompt"
                   min={0}
                   step={1}
-                  placeholder={String(env.hook.top_k)}
+                  placeholder={String(env.hook.topK)}
                   validators={{ onChange: ({ value }) => hookValueError("top_k", value) }}
                 />
                 <NumberField
                   form={form}
-                  name="max_chars"
+                  name="maxChars"
                   label="Characters per prompt"
                   min={0}
                   step={500}
-                  placeholder={String(env.hook.max_chars)}
+                  placeholder={String(env.hook.maxChars)}
                   validators={{ onChange: ({ value }) => hookValueError("max_chars", value) }}
                 />
                 <form.Subscribe selector={(state) => state.values.embedder}>
                   {(embedder) => {
-                    const unrelated = settings.embedders[embedder]?.unrelated_score;
+                    const unrelated = embedderOption(settings, embedder)?.unrelatedScore;
                     return (
                       <NumberField
                         form={form}
-                        name="min_score"
+                        name="minScore"
                         label="Minimum score"
                         description={
                           typeof unrelated === "number"
@@ -192,43 +187,43 @@ export function EditServerSettings({
                 </form.Subscribe>
                 <NumberField
                   form={form}
-                  name="min_ratio"
+                  name="minRatio"
                   label="Share of the best hit"
                   description="The least a hit may score against the best one; 0 turns it off."
                   min={0}
                   max={1}
                   step={0.05}
-                  placeholder={String(env.hook.min_ratio)}
+                  placeholder={String(env.hook.minRatio)}
                   validators={{ onChange: ({ value }) => hookValueError("min_ratio", value) }}
                 />
                 <NumberField
                   form={form}
-                  name="text_limit"
+                  name="textLimit"
                   label="Characters per hit"
                   description="Longer sections are clipped in search results."
                   min={0}
                   step={500}
-                  placeholder={String(env.text_limit)}
+                  placeholder={String(env.textLimit)}
                   validators={{ onChange: ({ value }) => countError(value) }}
                 />
                 <NumberField
                   form={form}
-                  name="max_per_document"
+                  name="maxPerDocument"
                   label="Sections per document"
                   description="The most sections of one document a search or a prompt gets; 0 is no cap."
                   min={0}
                   step={1}
-                  placeholder={String(env.max_per_document)}
+                  placeholder={String(env.maxPerDocument)}
                   validators={{ onChange: ({ value }) => countError(value) }}
                 />
                 <NumberField
                   form={form}
-                  name="follow_links"
+                  name="followLinks"
                   label="Hits that follow links"
                   description="How many of a search's best hits bring in the documents their section links; 0 is none."
                   min={0}
                   step={1}
-                  placeholder={String(env.follow_links)}
+                  placeholder={String(env.followLinks)}
                   validators={{ onChange: ({ value }) => countError(value) }}
                 />
               </div>
@@ -241,7 +236,9 @@ export function EditServerSettings({
           <Button variant="outline" onClick={close} content="Cancel" />
           <form.AppForm>
             <form.Subscribe
-              selector={(state) => Object.keys(settingsPatch(settings, state.values)).length === 0}
+              selector={(state) =>
+                Object.keys(settingsChanges(settings, state.values)).length === 0
+              }
             >
               {(unchanged) => (
                 <form.SubmitButton

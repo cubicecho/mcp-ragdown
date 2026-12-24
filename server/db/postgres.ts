@@ -6,6 +6,7 @@ import { defaults } from "../core/defaults.ts";
 import { errorMessage } from "../core/errors.ts";
 import { isRecord } from "../core/json.ts";
 import { createPing, type Database, databaseReason, MIGRATIONS_DIR } from "./client.ts";
+import { relations } from "./relations.ts";
 
 /** The first Postgres with `uuidv7()` built in. */
 const MIN_POSTGRES_MAJOR = 18;
@@ -57,7 +58,7 @@ export async function openPostgres(
     throw error;
   }
 
-  const client = drizzle({ client: sql });
+  const client = drizzle({ client: sql, relations });
   return {
     client,
     ping: createPing(async () => sql`select 1`),

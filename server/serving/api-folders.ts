@@ -22,8 +22,13 @@ import {
   required,
 } from "./http-io.ts";
 
-/** `/api/folders`, `/api/folders/<name>` and `/api/loose`: the folders and what sits beside them. */
-export async function handleFolders(request: ApiRequest): Promise<void> {
+/**
+ * `/api/folders`, `/api/folders/<name>` and `/api/loose`: the folders and what sits beside them.
+ *
+ * @param request - The authorized request.
+ * @param onChange - Told once a folder is made, changed or deleted.
+ */
+export async function handleFolders(request: ApiRequest, onChange: () => void): Promise<void> {
   const { rag, config, path, method, params, req, res } = request;
 
   if (path === "/api/folders") {
@@ -43,6 +48,7 @@ export async function handleFolders(request: ApiRequest): Promise<void> {
       return;
     }
     const folder = await createFolder(config.docsDir, body.name, settingsFrom(body));
+    onChange();
     json(res, 201, { folder: await folderSummary(rag, folder) });
     return;
   }
@@ -64,6 +70,7 @@ export async function handleFolders(request: ApiRequest): Promise<void> {
         return;
       }
       await deleteFolder(config.docsDir, name);
+      onChange();
       json(res, 200, { name, sync: await rag.sync(false) });
       return;
     }
@@ -80,6 +87,7 @@ export async function handleFolders(request: ApiRequest): Promise<void> {
       ...settingsFrom(body),
       ...(rename !== undefined ? { rename } : {}),
     });
+    onChange();
     // Every path in the folder changed: the index answers for the new ones before this returns.
     if (renamed) {
       await rag.sync(false);

@@ -41,6 +41,9 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts && npm cache clean --force
+# The UI's GraphQL types are generated from the server's schema.
+COPY codegen.ts ./
+COPY server ./server
 COPY web ./web
 RUN npm run build
 

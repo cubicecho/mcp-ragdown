@@ -8,7 +8,8 @@ top-level directory is a folder with its own `/mcp/<folder>` server, human-only 
 once, each tool taking a `folder`; `stdio` serves the docs dir as one folder. The Markdown files
 are the source of truth; the index is derived and disposable. The server's own state (the settings
 saved in the web UI, the query log) is in a database, which is neither: documents never go into it. Agents and hooks
-reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); the `/api` routes serve the web UI alone.
+reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); `/graphql`
+and the `/api` routes serve the web UI alone.
 
 Read [`README.md`](README.md) first — it holds the design decisions this file only summarises.
 
@@ -20,7 +21,8 @@ npm run lint             # biome check .
 npm run format           # biome check --write .
 npm test                 # vitest run — real LanceDB, hash embedder, no model download
 npm run test:coverage    # the same, with v8 coverage of server/ into coverage/
-npm run build            # web UI into web/dist; npm run dev:web for Vite with an /api proxy
+npm run codegen          # the web UI's GraphQL types; typecheck, build and dev:web run it first
+npm run build            # web UI into web/dist; npm run dev:web for Vite, proxying /api and /graphql
 npm start                # stdio MCP server (needs RAGDOWN_DOCS_DIR)
 node server/cli.ts serve # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
 npm run db:generate      # write a migration into drizzle/ after a change to server/db/schema.ts
@@ -88,6 +90,23 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `import-query-log.ts`: the one import of `query-log.jsonl`, recorded in `data_imports`, where a
     later table's import can be recorded too; never test for an empty database. `set-aside.ts` renames
     an imported file.
+- `server/graphql/`: the API at `/graphql`, for the web UI. The schema is generated from the Drizzle
+  tables; only what CRUD cannot express is written by hand. A client branches on `extensions.code`.
+  - `schema.ts`: `createSchema(client)`, the generated schema, the hand-written fields and the
+    permissions over both. A new table gets generated queries unless `exclude` names it, as it does
+    `queryLog` and `dataImports`. `write-schema.ts` prints it for the web UI's codegen, with no
+    database.
+  - `permissions.ts`: who may call what. Every query but `status` needs the token; mutations are a
+    whitelist, so a new table's generated writes are denied until one is listed.
+  - `context.ts`: what a resolver is given. The factory takes only headers, so any door can use it.
+  - `handler.ts`: the door. JSON `POST` only and no CORS headers, which is what keeps a page on
+    another origin out under `SECURE_LOCAL_NET`; the operation limits; introspection with the token.
+  - `errors.ts`: a `Refusal` as a coded error. Wrap a hand-written resolver that can refuse in
+    `withRefusals`; anything else it throws is masked and logged. `useInputErrorCode` codes what
+    graphql-js refuses itself, such as a variable of the wrong type.
+  - `status.ts`: the `status` query, which is public: nothing secret, and no waiting for the engine.
+  - `settings.ts`: `effectiveServerSettings` and `saveServerSettings`, over
+    `server/serving/change-settings.ts`, which makes one change at a time.
 - `server/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
   deleting them and their `.ragdown.json` settings.
 - `server/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the
@@ -108,19 +127,18 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `/api/doc`'s rules) and the `resource_link` the write tools put after their text. The URI
     names the folder and the folder's path on every endpoint, so it means one document anywhere.
   - `app.ts`: `createApp(deps)`, the Express 5 app: no listen, no side effects. Route order is
-    discovery, `/healthz`, `/api/status`, `/mcp`, `/api` behind the token, the web UI. Never mount a
-    body parser: each route reads its own body up to its own cap. A route with a variable tail is a
-    pattern without capture groups, since Express answers a malformed `%` in one itself.
+    `/healthz`, `/graphql`, `/mcp`, `/api` behind the token, the web UI. Never mount a body parser:
+    each route reads its own body up to its own cap. A route with a variable tail is a pattern
+    without capture groups, since Express answers a malformed `%` in one itself.
     `http.ts` is the Node server around the app (keep-alive), `bearer-auth.ts` the token check.
   - `mcp-door.ts`: `/mcp/<folder>[/<sub...>]` and bare `/mcp` when `root_mcp` is on, and the
     `McpDoor` they are served through, which the caller of `createApp` closes on shutdown.
   - One handler per `/api` resource: `api-folders.ts` (`/api/folders`, `/api/loose`),
     `api-documents.ts` (`/api/docs`, `/api/doc`, `/api/move`, `/api/search`, `/api/resolve`,
-    `/api/backlinks`, `/api/file`), `api-settings.ts` (`/api/settings`) and `api-query-log.ts`
-    (`/api/query-log`). `http-io.ts` is what
+    `/api/backlinks`, `/api/file`) and `api-query-log.ts` (`/api/query-log`). `http-io.ts` is what
     they share; `web-ui.ts` serves the built UI for every other `GET`.
-  - `discovery.ts`: the MCP Server Card of each folder with MCP on (and of the root while it is
-    served), which `app.ts` serves with the AI Catalog through `@cubicecho/mcp-discovery`.
+  - `discovery.ts`: the MCP endpoints announced on the LAN, each folder with MCP on (and the root
+    while it is served), and `createLanAnnouncer`, which keeps the announcements in step with them.
 - `server/core/`: what every concept uses.
   - `config.ts`: the only reader of `process.env`. `mode` is `folders` (`serve`) or `single`
     (`stdio`).
@@ -135,6 +153,10 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   Postgres in `DATABASE_URL` when it is set. `serve-app.ts` serves the real app on a free port.
 - `web/`: the web UI (React, TanStack Query/Router, Tailwind, cubeui/shadcn). Its own tsconfig;
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
+  - `src/__generated__/`: the GraphQL schema and the types of the UI's operations, written by
+    `npm run codegen` and not committed.
+  - `src/lib/graphql.ts` sends an operation, `server-api.ts` holds them, and `api.ts` is the `/api`
+    routes. Either opens the token form when the server asks for the token.
 - `integrations/`: client packaging of the hook, outside the server and the image.
   - `claude-code/ragdown/`: a Claude Code plugin with no script: `.mcp.json` (the endpoint from the
     install form's `url` and `token`) and `hooks/hooks.json`, README's `mcp_tool` hooks with the
@@ -149,17 +171,17 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
 
 ## Network discovery
 
-`serve` is discoverable: `app.ts` answers `/.well-known/ai-catalog.json` and each endpoint's
-`<path>/server-card` (built in `discovery.ts`) **before the auth check**, because the documents are
-public. They never carry the token; a card only says `Authorization` is required when auth is on.
-A key-less 2026-07-28 `server/discover` POST (mcp-host's `isKeylessDiscover`) is also served, at
+There is no discovery document: a client asks an endpoint what it is.
+A key-less 2026-07-28 `server/discover` POST (mcp-host's `isKeylessDiscover`) is served, at
 bare `/mcp` while the root is on and at `/mcp/<folder>` for a folder with MCP on only:
 `keylessDiscoverFactory` reads the body (capped at `defaults.maxKeylessBodyBytes`) onto `req.body`,
 and every other key-less request or path is the same 401.
 The mDNS announcement (`_mcp._tcp`) is opt-in: `RAGDOWN_LAN_ADVERTISE`, or `lan_advertise` saved from
-the web UI, default false. `index.ts` holds the `createAdvertiser` (from
-`@cubicecho/mcp-discovery/mdns`), syncs it after `listen` and after every settings change
-(`createApp`'s `onSettingsChange`), and closes it first on shutdown so the goodbye goes out.
+the web UI, default false. It is one announcement per endpoint, naming the `Authorization` header when
+auth is on and never the token. `index.ts` holds the `createLanAnnouncer` (`discovery.ts`), syncs it
+after `listen` and after every change to the settings or the folders (`createApp`'s
+`onEndpointsChange`; whatever changes a folder must call it), and closes it first on shutdown so the
+goodbye goes out.
 The library needs zod 4, which is why the MCP tool schemas are zod 4 too.
 
 ## Conventions

@@ -20,9 +20,15 @@ const CREATED_BY = "ragdown_create_folder";
  */
 export class Root {
   readonly rag: Ragdown;
+  private readonly onFolderMade: () => void;
 
-  constructor(rag: Ragdown) {
+  /**
+   * @param rag - The engine.
+   * @param [onFolderMade] - Told when `createFolder` has made one.
+   */
+  constructor(rag: Ragdown, onFolderMade: () => void = () => undefined) {
     this.rag = rag;
+    this.onFolderMade = onFolderMade;
   }
 
   get config() {
@@ -155,11 +161,13 @@ export class Root {
    * @throws with `status: 400` for a bad name, `409` when something by that name exists.
    */
   async createFolder(name: string, title?: string): Promise<Folder> {
-    return createFolder(this.config.docsDir, name, {
+    const folder = await createFolder(this.config.docsDir, name, {
       mcp: true,
       createdBy: CREATED_BY,
       ...(title ? { title } : {}),
     });
+    this.onFolderMade();
+    return folder;
   }
 
   /**

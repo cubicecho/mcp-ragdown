@@ -1,9 +1,11 @@
 // `serve` and `stdio` as the processes they are: what they do to a data dir, and to each other.
+
 import { type ChildProcess, spawn } from "node:child_process";
 import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { askGraphQL } from "./ask-graphql.ts";
 import { eventually, freePort, tempSetup } from "./helpers.ts";
 
 const CLI = join(import.meta.dirname, "../server/cli.ts");
@@ -77,10 +79,14 @@ async function serve(env: Record<string, string>) {
   const server = run("serve", { ...env, PORT: String(port) });
   const url = `http://127.0.0.1:${port}`;
   const status = async () =>
-    (await (await fetch(`${url}/api/status`)).json()) as {
-      ready: boolean;
-      settings: { text_limit: number; saved: Record<string, unknown> };
-    };
+    (await askGraphQL(url, "{ status { ready } }")).data.status as { ready: boolean };
+  const settings = async () =>
+    (
+      await askGraphQL(
+        url,
+        "{ effectiveServerSettings { textLimit saved { textLimit rootMcp hook { topK } } } }",
+      )
+    ).data.effectiveServerSettings;
   await eventually(async () => {
     if (server.child.exitCode !== null) {
       throw new Error(`serve ended: ${server.out.stderr}`);
@@ -90,10 +96,16 @@ async function serve(env: Record<string, string>) {
       () => false,
     );
   }, START_TIMEOUT_MS);
-  const patch = (body: unknown) =>
-    fetch(`${url}/api/settings`, { method: "PATCH", body: JSON.stringify(body) });
+  const save = (changes: Record<string, unknown>) =>
+    askGraphQL(
+      url,
+      `mutation ($changes: ServerSettingsChanges!) {
+        saveServerSettings(changes: $changes) { embedder }
+      }`,
+      { variables: { changes } },
+    );
   const dbLines = () => server.out.stderr.split("\n").filter((line) => line.startsWith("[db]"));
-  return { ...server, url, status, patch, dbLines };
+  return { ...server, url, status, settings, save, dbLines };
 }
 
 describe("serve", () => {
@@ -103,10 +115,10 @@ describe("serve", () => {
     const t = await olderInstall();
 
     const first = await serve(t.env);
-    expect((await first.status()).settings.saved).toEqual({
-      root_mcp: true,
-      text_limit: 500,
-      hook: { top_k: 2 },
+    expect((await first.settings()).saved).toEqual({
+      rootMcp: true,
+      textLimit: 500,
+      hook: { topK: 2 },
     });
     expect(first.dbLines()).toEqual([
       expect.stringContaining("imported 3 server settings"),
@@ -116,14 +128,14 @@ describe("serve", () => {
     expect(names).toContain(".ragdown-server.json.imported");
     expect(names).not.toContain(".ragdown-server.json");
     expect((await fetch(`${first.url}/healthz`)).status).toBe(200);
-    await first.patch({ text_limit: 700, query_log: true });
+    await first.save({ textLimit: 700, queryLog: true });
     await fetch(`${first.url}/api/search?folder=work&q=restore`);
     // Stopped before the search's record is due to be saved.
     expect(await first.stop()).toBe(0);
     expect(await readdir(t.config.dataDir)).not.toContain("pg.lock");
 
     const second = await serve(t.env);
-    expect((await second.status()).settings.text_limit).toBe(700);
+    expect((await second.settings()).textLimit).toBe(700);
     expect(await (await fetch(`${second.url}/api/query-log`)).json()).toMatchObject({
       enabled: true,
       summary: { since: "2026-01-01T00:00:00.000Z", searches: 1, reads: { total: 1 } },
@@ -146,16 +158,20 @@ describe("serve", () => {
         expect.stringMatching(/server settings.*stays where it is/),
         expect.stringContaining("imported 1 query log records"),
       ]);
-      await first.patch({ text_limit: 700 });
+      await first.save({ textLimit: 700 });
       await first.stop();
 
       const second = await serve(t.env);
-      expect((await second.status()).settings.text_limit).toBe(700);
-      await second.patch({ text_limit: null, root_mcp: null, hook: { top_k: null } });
+      expect((await second.settings()).textLimit).toBe(700);
+      await second.save({ textLimit: null, rootMcp: null, hook: { topK: null } });
       await second.stop();
 
       const third = await serve(t.env);
-      expect((await third.status()).settings.saved).toEqual({});
+      expect((await third.settings()).saved).toEqual({
+        textLimit: null,
+        rootMcp: null,
+        hook: { topK: null },
+      });
     },
   );
 
@@ -173,7 +189,7 @@ describe("serve", () => {
     await first.stop("SIGKILL");
     expect(await readdir(t.config.dataDir)).toContain("pg.lock");
     const third = await serve(t.env);
-    expect((await third.status()).settings.text_limit).toBe(500);
+    expect((await third.settings()).textLimit).toBe(500);
   });
 
   it("stops at once while it waits for Postgres", { timeout: 60_000 }, async () => {

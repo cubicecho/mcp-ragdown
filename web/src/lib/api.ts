@@ -1,94 +1,5 @@
 import { getToken, requireAuth } from "@/lib/auth";
 
-/** The server-wide settings a save can hold. */
-export interface ServerSettings {
-  embedder?: string;
-  watch?: boolean;
-  root_mcp?: boolean;
-  text_limit?: number;
-  max_per_document?: number;
-  follow_links?: number;
-  query_log?: boolean;
-  lan_advertise?: boolean;
-  public_url?: string;
-  hook?: HookOverrides;
-}
-
-/** A change to them: a `null` gives the value back to its environment variable. */
-export interface ServerSettingsPatch {
-  embedder?: string | null;
-  watch?: boolean | null;
-  root_mcp?: boolean | null;
-  text_limit?: number | null;
-  max_per_document?: number | null;
-  follow_links?: number | null;
-  query_log?: boolean | null;
-  lan_advertise?: boolean | null;
-  public_url?: string | null;
-  hook?: { [K in keyof HookOverrides]?: number | null };
-}
-
-/** `GET /api/status`: open, and answering before the model has loaded. */
-export interface Status {
-  name: string;
-  version: string;
-  ready: boolean;
-  auth_required: boolean;
-  /** The server-wide settings in effect; nothing secret. */
-  settings: {
-    /** The embedder's name as a setting takes it (`granite-small`), not the model's. */
-    embedder: string;
-    watch: boolean;
-    /** On, `/mcp` serves every folder with MCP on as one server. */
-    root_mcp: boolean;
-    text_limit: number;
-    /** The most sections of one document a search returns; 0 is no cap. */
-    max_per_document: number;
-    /** How many of a search's best hits bring in the documents their sections link; 0 is none. */
-    follow_links: number;
-    /** On, searches and reads are logged in the server's database for the Usage tab. */
-    query_log: boolean;
-    /** On, the server announces itself on the local network over mDNS. */
-    lan_advertise: boolean;
-    /** Where a person's browser reaches this UI, for the web links on MCP write results; or null. */
-    public_url: string | null;
-    /** `ragdown_context`'s defaults, which a hook's own arguments override. */
-    hook: {
-      top_k: number;
-      min_score: number;
-      min_ratio: number;
-      max_chars: number;
-      /** The most an unrelated prompt scores on this embedder; null for one nobody measured. */
-      unrelated_score: number | null;
-    };
-    /** What was saved from this page (`PATCH /api/settings`): each wins over its variable. */
-    saved: ServerSettings;
-    /** What applies to a value nothing is saved for. A null minimum score is the embedder's own. */
-    env: {
-      embedder: string;
-      watch: boolean;
-      root_mcp: boolean;
-      text_limit: number;
-      max_per_document: number;
-      follow_links: number;
-      query_log: boolean;
-      lan_advertise: boolean;
-      public_url: string | null;
-      hook: { top_k: number; min_score: number | null; min_ratio: number; max_chars: number };
-    };
-    /** The embedders a form can offer, with each one's own floor and unrelated score. */
-    embedders: Record<string, { min_score: number | null; unrelated_score: number | null }>;
-  };
-  docs_dir?: string;
-  role?: "primary" | "reader";
-  embedder?: string;
-  read_only?: boolean;
-  files?: number;
-  chunks?: number;
-  syncing?: boolean | null;
-  last_sync?: { at: string; added: number; updated: number; removed: number } | null;
-}
-
 /**
  * A top-level directory of the docs directory, from `GET /api/folders`. `name` is the directory
  * and the URL segment; `title` comes from its `.ragdown.json`, else the name.
@@ -278,8 +189,6 @@ function query(params: Record<string, string | number | undefined>): string {
   return text ? `?${text}` : "";
 }
 
-export const getStatus = () => request<Status>("/api/status");
-
 export const listFolders = () => request<Folders>("/api/folders");
 
 /** Create a folder: the directory and its `.ragdown.json`. 409 if it exists, 400 for a bad name. */
@@ -301,15 +210,6 @@ export const deleteFolder = (name: string) =>
     `/api/folders/${encodeURIComponent(name)}${query({ confirm: name })}`,
     { method: "DELETE" },
   );
-
-/** Save server-wide settings. They apply at once; a new embedder rebuilds the index. */
-export const updateSettings = async (patch: ServerSettingsPatch) =>
-  (
-    await request<{ settings: Status["settings"] }>("/api/settings", {
-      method: "PATCH",
-      body: patch,
-    })
-  ).settings;
 
 export const getQueryLog = () => request<QueryLogSummary>("/api/query-log");
 

@@ -83,6 +83,7 @@ const NO_ROOT = "Pick a folder: /mcp/<folder>";
  * @param ready - The engine, once it has started.
  * @param config - The running config.
  * @param door - The MCP door.
+ * @param onFolderMade - Told when a tool makes a folder.
  * @returns The handler of every method at `/mcp` and under it, its token check included.
  *
  * @remarks
@@ -95,6 +96,7 @@ export function mcpEndpoints(
   ready: Promise<Ragdown>,
   config: Config,
   door: McpDoor,
+  onFolderMade: () => void,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
     const path = urlOf(req).pathname;
@@ -121,7 +123,7 @@ export function mcpEndpoints(
     // DELETE to end a session, and the door answers those itself rather than with a 404.
     const factory = name
       ? await folderFactory(rag, config, dir, name)
-      : mcpServerFactory(new Root(rag), config);
+      : mcpServerFactory(new Root(rag, onFolderMade), config);
     if (!factory) {
       json(res, 404, { error: NO_MCP_FOLDER });
       return;

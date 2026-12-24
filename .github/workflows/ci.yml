@@ -88,7 +88,7 @@ jobs:
           fi
 
       - name: Database tests
-        run: npx vitest run tests/db tests/serving/http.test.ts
+        run: npx vitest run tests/db tests/graphql tests/serving/http.test.ts
 
   # The image is only pushed from main, so without this a broken Dockerfile
   # would first be noticed by a release. Builds, does not push. Once per
@@ -117,7 +117,7 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
 
-      # Boots on a one-file folder and waits for `ready: true`, which checks that
+      # Boots on a one-file folder and waits for its one section, which checks that
       # the baked-in model loads offline, that LanceDB's native binary runs, and
       # that the unprivileged `node` user can write the index and the database to /data.
       - name: The container boots, indexes and answers
@@ -129,10 +129,14 @@ jobs:
             -e RAGDOWN_READ_ONLY=true \
             -e SECURE_LOCAL_NET=true \
             mcp-ragdown:ci
+          index_status() {
+            curl -fsS localhost:3000/graphql -H 'content-type: application/json' \
+              -d '{"query":"{ status { version ready index { embedder files chunks } } }"}'
+          }
           for _ in $(seq 1 60); do
-            if curl -fsS localhost:3000/api/status | grep -q '"chunks":1'; then
+            if index_status | grep -q '"chunks":1'; then
               echo 'server indexed and answered'
-              curl -fsS localhost:3000/api/status
+              index_status
               curl -fsS localhost:3000/healthz
               exit 0
             fi

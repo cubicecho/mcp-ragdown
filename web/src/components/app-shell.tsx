@@ -41,18 +41,19 @@ function IndexStatus() {
   if (status.isPending) return <Skeleton className="h-8 w-full" />;
   if (!data) return <p className="text-destructive text-xs">Server unreachable</p>;
 
-  const line = !data.ready
+  const { index } = data;
+  const line = !index
     ? "Loading the model…"
-    : data.syncing
+    : index.syncing
       ? "Indexing…"
-      : data.last_sync
-        ? `Synced ${formatAgo(Date.parse(data.last_sync.at))}`
-        : data.role === "reader"
+      : index.lastSync
+        ? `Synced ${formatAgo(Date.parse(index.lastSync.at))}`
+        : index.role === "reader"
           ? "Reading another process's index"
           : "Idle";
 
   // Loading the model or indexing: the dot turns amber and pulses until the index is ready again.
-  const isBusy = !data.ready || data.syncing === true;
+  const isBusy = !index || index.syncing === true;
 
   return (
     <div className="flex flex-col gap-0.5 text-xs">
@@ -60,15 +61,15 @@ function IndexStatus() {
         <Badge variant={isBusy ? "warning" : "positive"} pulse={isBusy} />
         {line}
       </p>
-      {data.ready ? (
-        <p className="text-muted-foreground">
-          {formatCount(data.files ?? 0, "file")} · {formatCount(data.chunks ?? 0, "chunk")}
-        </p>
-      ) : null}
-      {data.embedder ? (
-        <p className="truncate text-muted-foreground" title={data.docs_dir}>
-          {data.embedder}
-        </p>
+      {index ? (
+        <>
+          <p className="text-muted-foreground">
+            {formatCount(index.files, "file")} · {formatCount(index.chunks, "chunk")}
+          </p>
+          <p className="truncate text-muted-foreground" title={index.docsDir}>
+            {index.embedder}
+          </p>
+        </>
       ) : null}
     </div>
   );
@@ -76,7 +77,7 @@ function IndexStatus() {
 
 function LockButton() {
   const status = useStatus();
-  if (!status.data?.auth_required) return null;
+  if (!status.data?.authRequired) return null;
   return (
     <Button
       variant="outline"

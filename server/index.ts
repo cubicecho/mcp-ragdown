@@ -1,4 +1,3 @@
-import { hostname } from "node:os";
 import { type Config, loadConfig } from "./core/config.ts";
 import { errorMessage } from "./core/errors.ts";
 
@@ -30,7 +29,7 @@ export async function serve(config: Config): Promise<void> {
     { startDatabase },
     { QueryLogTable },
     { QueryLog },
-    { createAdvertiser },
+    { createLanAnnouncer },
   ] = await Promise.all([
     import("./serving/engine.ts"),
     import("./serving/app.ts"),
@@ -41,7 +40,7 @@ export async function serve(config: Config): Promise<void> {
     import("./db/start-database.ts"),
     import("./db/query-log-table.ts"),
     import("./usage/query-log.ts"),
-    import("@cubicecho/mcp-discovery/mdns"),
+    import("./serving/discovery.ts"),
   ]);
   assertAuthConfigured(config);
   const onLost = (error: Error) => {
@@ -71,18 +70,14 @@ export async function serve(config: Config): Promise<void> {
     ready.catch(abandon);
     // Follows `config.lanAdvertise`, which a settings change updates in place; the HTTP server
     // listens on every interface, so an announcement always names an address the LAN can reach.
-    const advertiser = createAdvertiser({
-      isWanted: () => config.lanAdvertise,
-      options: () => ({ name: `MCP Ragdown on ${hostname()}`, port: config.http.port }),
-      log: (message) => console.error(`[ragdown] ${message}`),
-    });
+    const announcer = createLanAnnouncer(config);
     const mcp = createMcpDoor();
     const app = createApp({
       ready,
       config,
       database,
       mcp,
-      onSettingsChange: () => void advertiser.sync(),
+      onEndpointsChange: () => void announcer.sync(),
     });
     const server = createHttpServer(app, config);
     let isStopping = false;
@@ -93,7 +88,7 @@ export async function serve(config: Config): Promise<void> {
       isStopping = true;
       try {
         // First, so the goodbye goes out while the server can still answer.
-        await advertiser.close();
+        await announcer.close();
         server.close();
         await mcp.close();
         await (await ready.catch(() => undefined))?.close();
@@ -109,7 +104,7 @@ export async function serve(config: Config): Promise<void> {
     };
     stop = () => void shutdown();
 
-    // Listening before the model loads: /api/status answers `ready: false` rather than refusing.
+    // Listening before the model loads: the status says `ready: false` rather than refusing.
     await new Promise<void>((done, fail) => {
       server.once("error", fail);
       server.listen(config.http.port, done);
@@ -120,8 +115,8 @@ export async function serve(config: Config): Promise<void> {
     if (isStopping) {
       return;
     }
-    // After listen, so a watcher that hears the announcement can already read the catalog.
-    void advertiser.sync();
+    // After listen, so a watcher that hears the announcement can already ask the endpoint what it is.
+    void announcer.sync();
   } catch (error) {
     await abandon(error);
   }
