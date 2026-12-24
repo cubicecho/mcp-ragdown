@@ -108,7 +108,7 @@ async function serve(env: Record<string, string>) {
       { variables: { changes } },
     );
   const folders = async () =>
-    (await (await fetch(`${url}/api/folders`)).json()).folders as Record<string, unknown>[];
+    (await askGraphQL(url, "{ folders { name title mcp hook { minScore } } }")).data.folders;
   const dbLines = () => server.out.stderr.split("\n").filter((line) => line.startsWith("[db]"));
   return { ...server, url, status, settings, save, folders, dbLines };
 }
@@ -130,7 +130,7 @@ describe("serve", () => {
       expect.stringContaining("imported the settings of 1 folder(s)"),
       expect.stringContaining("imported 1 query log records"),
     ]);
-    const work = { name: "work", title: "Work", mcp: true, hook: { min_score: 0.1 } };
+    const work = { name: "work", title: "Work", mcp: true, hook: { minScore: 0.1 } };
     expect(await first.folders()).toMatchObject([{ name: "people", mcp: false }, work]);
     expect(await readdir(join(t.docsDir, "work"))).toEqual([".ragdown.json.imported", "runbooks"]);
     const names = await readdir(t.docsDir);
@@ -146,9 +146,15 @@ describe("serve", () => {
     const second = await serve(t.env);
     expect((await second.settings()).textLimit).toBe(700);
     expect(await second.folders()).toMatchObject([{ name: "people", mcp: false }, work]);
-    expect(await (await fetch(`${second.url}/api/query-log`)).json()).toMatchObject({
+    const logged = await askGraphQL(
+      second.url,
+      "{ usage { enabled since searches reads { total } } }",
+    );
+    expect(logged.data.usage).toEqual({
       enabled: true,
-      summary: { since: "2026-01-01T00:00:00.000Z", searches: 1, reads: { total: 1 } },
+      since: "2026-01-01T00:00:00.000Z",
+      searches: 1,
+      reads: { total: 1 },
     });
     expect(second.dbLines()).toEqual([]);
   });
@@ -173,11 +179,11 @@ describe("serve", () => {
       ]);
       await first.save({ textLimit: 700 });
       // Settings are not documents: they can be changed whatever the docs dir allows.
-      const off = await fetch(`${first.url}/api/folders/work`, {
-        method: "PATCH",
-        body: JSON.stringify({ mcp: false }),
-      });
-      expect(off.status).toBe(200);
+      const off = await askGraphQL(
+        first.url,
+        'mutation { updateFolder(name: "work", changes: { mcp: false }) { mcp } }',
+      );
+      expect(off.data).toEqual({ updateFolder: { mcp: false } });
       await first.stop();
 
       const second = await serve(t.env);

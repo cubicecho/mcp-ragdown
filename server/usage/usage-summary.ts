@@ -13,7 +13,7 @@ export interface Gap {
   last: string;
 }
 
-/** What `GET /api/query-log` answers: what the log says about search on real queries. */
+/** What the query log says about search on real queries. */
 export interface UsageSummary {
   /** The oldest record's time; null for an empty log. */
   since: string | null;

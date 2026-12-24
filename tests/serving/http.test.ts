@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, symlink, writeFile } from "node:fs/promises";
 import { type IncomingHttpHeaders, request } from "node:http";
 import { join } from "node:path";
 import { discoverServer } from "@cubicecho/mcp-discovery";
@@ -8,19 +8,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import pkg from "../../package.json" with { type: "json" };
 import { defaults } from "../../server/core/defaults.ts";
 import type { DatabaseClient } from "../../server/db/client.ts";
-import { insertRecords } from "../../server/db/query-log-rows.ts";
 import { QueryLogTable } from "../../server/db/query-log-table.ts";
 import { queryLog as queryLogTable } from "../../server/db/schema.ts";
 import { Folders } from "../../server/folders/folders.ts";
 import type { AppDeps } from "../../server/serving/app.ts";
 import { assertAuthConfigured } from "../../server/serving/bearer-auth.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
-import {
-  type LoggedHit,
-  QueryLog,
-  type QueryLogStore,
-  type QueryRecord,
-} from "../../server/usage/query-log.ts";
+import { QueryLog, type QueryLogStore } from "../../server/usage/query-log.ts";
 import { askGraphQL } from "../ask-graphql.ts";
 import { type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
 import { serveApp } from "../serve-app.ts";
@@ -66,74 +60,6 @@ async function serve(
   return { ...t, rag, folders, url: app.url };
 }
 
-/** A document as the query log keeps it in a search's hits. */
-const loggedDocument = (path: string, similarity: number): LoggedHit => ({
-  path,
-  lines: [1, 5],
-  similarity,
-  score: 0.0164,
-  sources: ["dense", "lexical"],
-});
-
-/** What the gates of a logged hook call dropped: nothing. */
-const NOTHING_DROPPED = {
-  min_score: 0.5,
-  seen: 0,
-  below_min_score: 0,
-  below_ratio: 0,
-  over_top_k: 0,
-  over_budget: 0,
-};
-
-/** A log with one of everything the summary counts, oldest first. */
-const LOGGED_RECORDS: QueryRecord[] = [
-  {
-    kind: "search",
-    time: "2026-01-01T00:00:00.000Z",
-    endpoint: "ragdown_recall",
-    scope: "*",
-    query: "Rotate keys",
-    filters: { folder: "ops", tag: "db" },
-    hits: [],
-    ms: 3,
-  },
-  {
-    kind: "search",
-    time: "2026-01-01T00:01:00.000Z",
-    endpoint: "ragdown_context",
-    scope: "ops",
-    query: "how do I restore postgres?",
-    hits: [loggedDocument("ops/backups.md", 0.9), loggedDocument("ops/keys.md", 0.4)],
-    ms: 12,
-    hook: {
-      ...NOTHING_DROPPED,
-      below_min_score: 1,
-      injected: [loggedDocument("ops/backups.md", 0.9)],
-    },
-  },
-  {
-    kind: "search",
-    time: "2026-01-01T00:01:30.000Z",
-    endpoint: "ragdown_context",
-    scope: "ops",
-    query: "ok",
-    hits: [],
-    ms: 0,
-    hook: { ...NOTHING_DROPPED, skipped: "short", injected: [] },
-  },
-  {
-    kind: "search",
-    time: "2026-01-01T00:02:00.000Z",
-    endpoint: "/api/search",
-    scope: "ops",
-    query: "rotate keys",
-    hits: [loggedDocument("ops/keys.md", 0.1)],
-    ms: 2,
-  },
-  { kind: "read", time: "2026-01-01T00:03:00.000Z", scope: "ops", path: "ops/backups.md" },
-  { kind: "read", time: "2026-01-01T00:04:00.000Z", scope: "ops", path: "ops/other.md" },
-];
-
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
 /** Saves server settings, as the web UI does. */
@@ -142,6 +68,15 @@ async function saveSettings(url: string, changes: Record<string, unknown>, token
     saveServerSettings(changes: $changes) { embedder }
   }`;
   const answer = await askGraphQL(url, save, { variables: { changes }, token });
+  expect(answer.errors).toBeUndefined();
+}
+
+/** Changes a folder's settings, as the web UI does. */
+async function updateFolder(url: string, name: string, changes: Record<string, unknown>) {
+  const update = `mutation ($name: String!, $changes: FolderChanges!) {
+    updateFolder(name: $name, changes: $changes) { name }
+  }`;
+  const answer = await askGraphQL(url, update, { variables: { name, changes } });
   expect(answer.errors).toBeUndefined();
 }
 
@@ -213,33 +148,6 @@ describe("HTTP server", () => {
     expect((await fetch(`${t.url}/api/nope`)).status).toBe(404);
   });
 
-  it("refuses to change folders and loose files when read-only", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true", RAGDOWN_READ_ONLY: "true" });
-    const create = await fetch(`${t.url}/api/folders`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "new" }),
-    });
-    expect(create.status).toBe(403);
-    // A folder's settings are not documents: a read-only server can still turn MCP on and off.
-    const toggle = await fetch(`${t.url}/api/folders/ops`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mcp: false }),
-    });
-    expect(toggle.status).toBe(200);
-    const rename = await fetch(`${t.url}/api/folders/ops`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "operations" }),
-    });
-    expect(rename.status).toBe(403);
-    await t.write("loose.md", "# Loose");
-    const removeLoose = await fetch(`${t.url}/api/loose?name=loose.md`, { method: "DELETE" });
-    expect(removeLoose.status).toBe(403);
-    expect(await readFile(join(t.docsDir, "loose.md"), "utf8")).toBe("# Loose");
-  });
-
   it("serves the web UI, falling back to index.html for app routes", async () => {
     const t = await serve({ SECURE_LOCAL_NET: "true" });
     const asset = await fetch(`${t.url}/assets/app-1.js`);
@@ -309,12 +217,7 @@ describe("HTTP server", () => {
         expect((await post(path)).status, path).toBe(404);
       }
 
-      const toggle = await fetch(`${t.url}/api/folders/private`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mcp: true }),
-      });
-      expect(toggle.status).toBe(200);
+      await updateFolder(t.url, "private", { mcp: true });
       expect(await recall("/mcp/private")).toEqual(["kafka.md"]);
     },
   );
@@ -366,114 +269,15 @@ describe("HTTP server", () => {
     },
   );
 
-  it("lists, creates, renames and deletes folders, and never indexes loose files", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true" });
-    await t.write("loose.md", "# Loose\n\nAt the top, in no folder.");
-    await t.write("human/one.md", "# One");
-    await t.rag.sync(false);
-    const call = async (method: string, path: string, body?: unknown) => {
-      const res = await fetch(`${t.url}${path}`, {
-        method,
-        headers: { "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-    };
-
-    expect((await call("GET", "/api/folders")).body).toEqual({
-      folders: [
-        {
-          name: "human",
-          title: "human",
-          mcp: false,
-          hook: {},
-          mcp_path: "/mcp/human",
-          files: 1,
-          chunks: 1,
-        },
-        {
-          name: "ops",
-          title: "Operations",
-          mcp: true,
-          hook: {},
-          mcp_path: "/mcp/ops",
-          files: 1,
-          chunks: 1,
-        },
-      ],
-      loose_files: ["loose.md"],
-    });
-    const docs = (await t.rag.documents()).map((doc) => doc.path);
-    expect(docs).toEqual(["human/one.md", "ops/backups.md"]);
-
-    const created = await call("POST", "/api/folders", { name: "Work notes", title: "Work" });
-    expect(created).toEqual({
-      status: 201,
-      body: {
-        folder: {
-          name: "Work notes",
-          title: "Work",
-          mcp: false,
-          hook: {},
-          mcp_path: "/mcp/Work%20notes",
-          files: 0,
-          chunks: 0,
-        },
-      },
-    });
-    expect((await call("POST", "/api/folders", { name: "ops" })).status).toBe(409);
-    for (const name of [".hidden", "-dash", "a/b", "..", "", "node_modules"]) {
-      expect((await call("POST", "/api/folders", { name })).status, name).toBe(400);
-    }
-
-    // A settings file is not read, and none is written.
-    await t.write("human/.ragdown.json", JSON.stringify({ title: "From the file", mcp: true }));
-    const renamed = await call("PATCH", "/api/folders/human", {
-      name: "people",
-      title: "People",
-      mcp: true,
-    });
-    expect(renamed.body).toMatchObject({
-      folder: { name: "people", title: "People", mcp: true, files: 1 },
-    });
-    expect(await readdir(join(t.docsDir, "Work notes"))).toEqual([]);
-    expect(await t.folders.find("people")).toMatchObject({ title: "People", mcp: true });
-    expect((await call("PATCH", "/api/folders/people", { name: "ops" })).status).toBe(409);
-    expect((await call("PATCH", "/api/folders/nope", { mcp: true })).status).toBe(404);
-    expect((await call("PATCH", "/api/folders/people", { mcp: "yes" })).status).toBe(400);
-
-    // A folder's own hook defaults: set, kept beside the rest, and taken away with null.
-    const tuned = await call("PATCH", "/api/folders/people", {
-      hook: { top_k: 6, min_score: 0.5 },
-    });
-    expect(tuned.body).toMatchObject({ folder: { hook: { top_k: 6, min_score: 0.5 } } });
-    const cleared = await call("PATCH", "/api/folders/people", { hook: { top_k: null } });
-    expect(cleared.body).toMatchObject({ folder: { hook: { min_score: 0.5 } } });
-    const emptied = await call("PATCH", "/api/folders/people", { hook: { min_score: null } });
-    expect(emptied.body).toMatchObject({ folder: { title: "People", mcp: true, hook: {} } });
-    for (const hook of [{ top_k: 1.5 }, { min_ratio: 2 }, { max_chars: "many" }, 4]) {
-      expect((await call("PATCH", "/api/folders/people", { hook })).status).toBe(400);
-    }
-
-    expect((await call("DELETE", "/api/folders/people")).status).toBe(400);
-    expect((await call("DELETE", "/api/folders/people?confirm=People")).status).toBe(400);
-    const deleted = await call("DELETE", "/api/folders/people?confirm=people");
-    expect(deleted).toMatchObject({ status: 200, body: { name: "people", sync: { removed: 1 } } });
-    expect((await call("DELETE", "/api/folders/people?confirm=people")).status).toBe(404);
-    const names = ((await call("GET", "/api/folders")).body.folders as { name: string }[]).map(
-      (folder) => folder.name,
-    );
-    expect(names).toEqual(["ops", "Work notes"]);
-  });
-
   it("gives a folder that reuses a deleted one's name nothing of its settings", async () => {
     const t = await serve({ SECURE_LOCAL_NET: "true" });
-    const send = (method: string, path: string, body?: unknown) =>
-      fetch(`${t.url}/api/folders${path}`, { method, body: JSON.stringify(body) });
     expect((await fetch(`${t.url}/mcp/ops`, { method: "GET" })).status).not.toBe(404);
 
-    await fetch(`${t.url}/api/folders/ops?confirm=ops`, { method: "DELETE" });
-    await send("POST", "", { name: "ops" });
+    const { errors } = await askGraphQL(
+      t.url,
+      'mutation { deleteFolder(name: "ops", confirm: "ops") createFolder(name: "ops") { name } }',
+    );
+    expect(errors).toBeUndefined();
 
     expect((await fetch(`${t.url}/mcp/ops`, { method: "GET" })).status).toBe(404);
     expect(await t.folders.find("ops")).toMatchObject({ title: "ops", mcp: false });
@@ -495,53 +299,6 @@ describe("HTTP server", () => {
     const answer = await fetch(`${app.url}/mcp/ops`, { method: "POST", body: "{}" });
     expect(answer.status).toBe(401);
     expect(await answer.json()).toEqual({ error: "Unauthorized" });
-  });
-
-  it("deletes a loose file, and nothing else, through /api/loose", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    await t.write("loose.md", "# Loose\n\nAt the top, in no folder.");
-    await t.write("keep.txt", "not markdown");
-    const remove = (name: string, token = "secret") =>
-      fetch(`${t.url}/api/loose?name=${encodeURIComponent(name)}`, {
-        method: "DELETE",
-        headers: { authorization: `Bearer ${token}` },
-      });
-    const loose = async () =>
-      (
-        (await (
-          await fetch(`${t.url}/api/folders`, { headers: { authorization: "Bearer secret" } })
-        ).json()) as { loose_files: string[] }
-      ).loose_files;
-
-    expect(await loose()).toEqual(["loose.md"]);
-    expect((await remove("loose.md", "wrong")).status).toBe(401);
-    // Only a name the listing gives: not a document in a folder, a folder, a path out or another file.
-    for (const name of ["ops/backups.md", "ops", "../loose.md", "keep.txt", "missing.md"]) {
-      expect((await remove(name)).status).toBe(404);
-    }
-    expect(
-      (
-        await fetch(`${t.url}/api/loose`, {
-          method: "DELETE",
-          headers: { authorization: "Bearer secret" },
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await fetch(`${t.url}/api/loose?name=loose.md`, {
-          headers: { authorization: "Bearer secret" },
-        })
-      ).status,
-    ).toBe(405);
-
-    const removed = await remove("loose.md");
-    expect(removed.status).toBe(200);
-    expect(await removed.json()).toEqual({ name: "loose.md" });
-    expect(await loose()).toEqual([]);
-    expect((await remove("loose.md")).status).toBe(404);
-    expect(await readFile(join(t.docsDir, "ops/backups.md"), "utf8")).toContain("pg_restore");
-    expect(await readFile(join(t.docsDir, "keep.txt"), "utf8")).toBe("not markdown");
   });
 
   it("serves the files of a folder, and nothing outside one", async () => {
@@ -597,12 +354,9 @@ describe("HTTP server", () => {
     "logs searches, hook calls and reads once the query log is on, and clears it, %s era",
     async (_era, via) => {
       const t = await serve({ RAGDOWN_TOKEN: "secret" });
-      const headers = { ...auth("secret"), "content-type": "application/json" };
-      const usage = async (method = "GET") =>
-        (await (await fetch(`${t.url}/api/query-log`, { method, headers })).json()) as {
-          enabled: boolean;
-          summary: { searches: number; hook: { calls: number }; reads: Record<string, number> };
-        };
+      const USAGE = "enabled searches hook { calls } reads { total afterSearch }";
+      const usage = async () =>
+        (await askGraphQL(t.url, `{ usage { ${USAGE} } }`, { token: "secret" })).data.usage;
       const client = await mcpClient(via, `${t.url}/mcp/ops`, auth("secret"));
       const useTools = async (session: string) => {
         await client.callTool({ name: "ragdown_recall", arguments: { query: "pg_restore" } });
@@ -615,17 +369,18 @@ describe("HTTP server", () => {
         await askGraphQL(t.url, search, { token: "secret" });
       };
 
-      expect((await fetch(`${t.url}/api/query-log`)).status).toBe(401);
       // Off by default: nothing is written.
       await useTools("log:off");
-      expect(await usage()).toMatchObject({ enabled: false, summary: { searches: 0 } });
+      expect(await usage()).toMatchObject({ enabled: false, searches: 0 });
 
       await saveSettings(t.url, { queryLog: true }, "secret");
       await useTools("log:on");
       const on = await usage();
       expect(on).toMatchObject({
         enabled: true,
-        summary: { searches: 3, hook: { calls: 1 }, reads: { total: 1, after_search: 1 } },
+        searches: 3,
+        hook: { calls: 1 },
+        reads: { total: 1, afterSearch: 1 },
       });
       const rows = await database.client
         .select()
@@ -646,8 +401,9 @@ describe("HTTP server", () => {
       expect(JSON.stringify(rows)).not.toContain("twice on postgres");
       expect(await readdir(t.config.dataDir)).not.toContain("query-log.jsonl");
 
-      expect(await usage("DELETE")).toMatchObject({ enabled: true, summary: { searches: 0 } });
-      expect((await fetch(`${t.url}/api/query-log`, { method: "PUT", headers })).status).toBe(405);
+      const clear = `mutation { clearQueryLog { ${USAGE} } }`;
+      const cleared = await askGraphQL(t.url, clear, { token: "secret" });
+      expect(cleared.data.clearQueryLog).toMatchObject({ enabled: true, searches: 0 });
     },
   );
 
@@ -686,56 +442,6 @@ describe("HTTP server", () => {
       expect(complaints).toHaveLength(1);
     },
   );
-
-  it("sums a log up, and clears it on a read-only server", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret", RAGDOWN_READ_ONLY: "true" });
-    await insertRecords(database.client, LOGGED_RECORDS);
-    const usage = async (method: string) => {
-      const response = await fetch(`${t.url}/api/query-log`, { method, headers: auth("secret") });
-      return { status: response.status, body: await response.json() };
-    };
-
-    expect(await usage("GET")).toEqual({
-      status: 200,
-      body: {
-        enabled: false,
-        summary: {
-          since: "2026-01-01T00:00:00.000Z",
-          searches: 4,
-          gaps: [
-            {
-              query: "rotate keys",
-              endpoint: "/api/search",
-              scope: "ops",
-              best: 0.1,
-              count: 2,
-              last: "2026-01-01T00:02:00.000Z",
-            },
-          ],
-          hook: { calls: 1, injected: 1, chunks_per_call: 1, skipped: 1 },
-          reads: { total: 2, after_search: 1 },
-          documents: [
-            { path: "ops/backups.md", reads: 1, returned: 1 },
-            { path: "ops/other.md", reads: 1, returned: 0 },
-          ],
-        },
-      },
-    });
-    expect(await usage("DELETE")).toEqual({
-      status: 200,
-      body: {
-        enabled: false,
-        summary: {
-          since: null,
-          searches: 0,
-          gaps: [],
-          hook: { calls: 0, injected: 0, chunks_per_call: 0, skipped: 0 },
-          reads: { total: 0, after_search: 0 },
-          documents: [],
-        },
-      },
-    });
-  });
 });
 
 describe("GET /healthz", () => {
@@ -801,13 +507,15 @@ describe("routing edges", () => {
     { method: "GET", path: "/api/search", status: 404, type: JSON_TYPE },
     { method: "GET", path: "/api/resolve", status: 404, type: JSON_TYPE },
     { method: "GET", path: "/api/backlinks", status: 404, type: JSON_TYPE },
+    { method: "GET", path: "/api/folders", status: 404, type: JSON_TYPE },
+    { method: "PATCH", path: "/api/folders/ops", status: 404, type: JSON_TYPE },
+    { method: "DELETE", path: "/api/folders/ops?confirm=ops", status: 404, type: JSON_TYPE },
+    { method: "DELETE", path: "/api/loose?name=loose.md", status: 404, type: JSON_TYPE },
+    { method: "DELETE", path: "/api/query-log", status: 404, type: JSON_TYPE },
     { method: "GET", path: "/api/file/", status: 404, type: JSON_TYPE },
     { method: "GET", path: "/api/%", status: 404, type: JSON_TYPE },
     { method: "OPTIONS", path: "/api/file", status: 401, type: JSON_TYPE },
     { method: "HEAD", path: "/api/file", status: 401, type: JSON_TYPE },
-    { method: "GET", path: "/api/folders/", status: 401, type: JSON_TYPE },
-    { method: "GET", path: "/api/folders/%", status: 401, type: JSON_TYPE },
-    { method: "GET", path: "/api/folders/a/b", status: 401, type: JSON_TYPE },
     { method: "OPTIONS", path: "/mcp/ops", status: 401, type: JSON_TYPE },
     { method: "PUT", path: "/mcp/nope", status: 401, type: JSON_TYPE },
     { method: "GET", path: "/mcp/", status: 401, type: JSON_TYPE },
@@ -831,8 +539,8 @@ describe("routing edges", () => {
 
   it.each([
     { method: "GET", path: "/mcp/", status: 404, error: "Pick a folder: /mcp/<folder>" },
-    { method: "GET", path: "/api/folders/", status: 405, error: "Method not allowed" },
-    { method: "GET", path: "/api/folders/%", status: 405, error: "Method not allowed" },
+    { method: "GET", path: "/api/folders", status: 404, error: "Not found" },
+    { method: "GET", path: "/api/query-log", status: 404, error: "Not found" },
     { method: "OPTIONS", path: "/api/file", status: 405, error: "Method not allowed" },
     { method: "GET", path: "/mcp/ops/../../api/nope", status: 404, error: "Not found" },
   ])("answers $method $path with the token with $status", async (expected) => {
@@ -860,19 +568,14 @@ describe("routing edges", () => {
     expect(await names("/")).toEqual(["cache-control", ...always]);
   });
 
-  it("refuses a body past each route's cap with a 413", async () => {
+  it("refuses an MCP body past the cap with a 413", async () => {
     const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    const post = (path: string, padBytes: number) =>
-      fetch(`${t.url}${path}`, {
-        method: "POST",
-        headers: { ...auth("secret"), "content-type": "application/json" },
-        body: JSON.stringify({ pad: "x".repeat(padBytes) }),
-      });
-
-    const folder = await post("/api/folders", defaults.maxBodyBytes);
-    expect(folder.status).toBe(413);
-    expect(await folder.json()).toEqual({ error: "Body too large" });
-    expect((await post("/mcp/ops", defaults.maxBodyBytes)).status).toBe(413);
+    const answer = await fetch(`${t.url}/mcp/ops`, {
+      method: "POST",
+      headers: { ...auth("secret"), "content-type": "application/json" },
+      body: JSON.stringify({ pad: "x".repeat(defaults.maxBodyBytes) }),
+    });
+    expect(answer.status).toBe(413);
   });
 });
 
@@ -1028,7 +731,7 @@ describe("network discovery", () => {
     expect(JSON.stringify(found)).not.toContain("secret");
   });
 
-  it("says when a folder is made, changed, renamed or deleted, by a person or an agent", async () => {
+  it("says when an agent makes a folder", async () => {
     let changes = 0;
     const t = await serve(
       { SECURE_LOCAL_NET: "true", RAGDOWN_ROOT_MCP: "true" },
@@ -1038,23 +741,9 @@ describe("network discovery", () => {
         },
       },
     );
-    const send = (method: string, path: string, body?: unknown) =>
-      fetch(`${t.url}/api/folders${path}`, { method, body: JSON.stringify(body) });
-
-    await send("POST", "", { name: "notes" });
-    expect(changes).toBe(1);
-    await send("PATCH", "/notes", { mcp: true });
-    expect(changes).toBe(2);
-    await send("PATCH", "/notes", { name: "journal" });
-    expect(changes).toBe(3);
-    await fetch(`${t.url}/api/folders/journal?confirm=journal`, { method: "DELETE" });
-    expect(changes).toBe(4);
-    expect((await send("PATCH", "/gone", { mcp: true })).status).toBe(404);
-    expect(changes).toBe(4);
-
     const [, connect] = BOTH_ERAS[0];
     const client = await mcpClient(connect, `${t.url}/mcp`);
     await client.callTool({ name: "ragdown_create_folder", arguments: { name: "agents" } });
-    expect(changes).toBe(5);
+    expect(changes).toBe(1);
   });
 });

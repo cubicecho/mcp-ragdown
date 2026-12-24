@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
-import { isRecord } from "../core/json.ts";
 import { Refusal } from "../core/refusal.ts";
 import type { Ragdown } from "./engine.ts";
 
@@ -9,8 +8,6 @@ import type { Ragdown } from "./engine.ts";
 export interface ApiRequest {
   rag: Ragdown;
   config: Config;
-  /** The URL's path, undecoded. */
-  path: string;
   method: string;
   params: URLSearchParams;
   req: IncomingMessage;
@@ -89,18 +86,6 @@ export async function readJson(
   } catch {
     throw new Refusal(400, "Body is not valid JSON");
   }
-}
-
-/**
- * A request's JSON body where a route takes an object. Anything else — an array, a string, `null`
- * — reads as an object with no keys, so the route answers as it does for a missing field.
- */
-export async function readJsonObject(
-  req: IncomingMessage,
-  limit: number = defaults.maxBodyBytes,
-): Promise<Record<string, unknown>> {
-  const body = await readJson(req, limit);
-  return isRecord(body) ? body : {};
 }
 
 /** Answer with a JSON body. */

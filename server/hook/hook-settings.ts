@@ -73,7 +73,7 @@ export function readHookOverrides(raw: unknown): HookOverrides {
 }
 
 /**
- * Check the `hook` of a request body, or of a settings file, value by value.
+ * Check a change to the hook defaults, from a client or a settings file, value by value.
  *
  * @throws A `Refusal` (400) naming the first value that cannot be what its key holds.
  */
