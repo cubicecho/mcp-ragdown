@@ -6,6 +6,7 @@ import { assertWritable } from "../serving/http-io.ts";
 import type { Context } from "./context.ts";
 import { withRefusals } from "./errors.ts";
 import { fieldOf } from "./field-of.ts";
+import { type SettingsInput, savedKeys, settingField } from "./setting-fields.ts";
 
 const SETTINGS_SDL = parse(`
   "What ragdown_context injects before a prompt, when neither the call nor the folder says."
@@ -138,28 +139,6 @@ const SETTINGS_SDL = parse(`
   }
 `);
 
-/** The hook's part of a `saveServerSettings` argument. */
-interface HookInput {
-  topK?: number | null;
-  minScore?: number | null;
-  minRatio?: number | null;
-  maxChars?: number | null;
-}
-
-/** The argument of `saveServerSettings`. */
-interface SettingsInput {
-  embedder?: string | null;
-  watch?: boolean | null;
-  rootMcp?: boolean | null;
-  textLimit?: number | null;
-  maxPerDocument?: number | null;
-  followLinks?: number | null;
-  queryLog?: boolean | null;
-  lanAdvertise?: boolean | null;
-  publicUrl?: string | null;
-  hook?: HookInput | null;
-}
-
 /**
  * Adds the `effectiveServerSettings` query and the `saveServerSettings` mutation.
  *
@@ -175,7 +154,7 @@ export function applySettingsExtension(schema: GraphQLSchema): GraphQLSchema {
       const { changes } = args as { changes: SettingsInput };
       const { ready, config, changeSettings } = context as Context;
       assertWritable(config);
-      const parsed = parseChanges(savedKeys(changes));
+      const parsed = parseChanges(savedKeys(changes), settingField);
       await changeSettings(await ready, parsed);
       return effectiveSettings(config);
     },
@@ -226,31 +205,5 @@ function effectiveSettings(config: Config) {
       minScore: scoreScale(name)?.minScore,
       unrelatedScore: scoreScale(name)?.unrelated,
     })),
-  };
-}
-
-/**
- * A change under the names the settings are saved by.
- *
- * @param changes - The mutation's argument.
- * @returns The change, for `parseChanges` to check. What was left out is undefined.
- */
-function savedKeys({ hook, ...changes }: SettingsInput): Record<string, unknown> {
-  return {
-    embedder: changes.embedder,
-    watch: changes.watch,
-    root_mcp: changes.rootMcp,
-    text_limit: changes.textLimit,
-    max_per_document: changes.maxPerDocument,
-    follow_links: changes.followLinks,
-    query_log: changes.queryLog,
-    lan_advertise: changes.lanAdvertise,
-    public_url: changes.publicUrl,
-    hook: hook && {
-      top_k: hook.topK,
-      min_score: hook.minScore,
-      min_ratio: hook.minRatio,
-      max_chars: hook.maxChars,
-    },
   };
 }

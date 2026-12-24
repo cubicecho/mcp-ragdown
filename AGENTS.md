@@ -113,6 +113,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `Scope`. Every path goes through `assertInFolder` and every write through `assertWritable` first.
   - `settings.ts`: `effectiveServerSettings` and `saveServerSettings`, over
     `server/serving/change-settings.ts`, which makes one change at a time.
+  - `setting-fields.ts`: the GraphQL field of each stored setting, in one table: a change is read by
+    it, and a refusal names a setting by it.
 - `server/folders/`: the top-level directories of the docs dir.
   - `folders.ts`: `Folders`, the folders `serve` serves: finding, listing, creating, renaming and
     deleting them, each directory in step with its row. `serve` only: `stdio` must never import it. It

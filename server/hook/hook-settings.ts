@@ -38,23 +38,46 @@ export function embedderMinScore(embedder: string): number {
 }
 
 /**
+ * What a refusal calls the setting stored under a key.
+ *
+ * @typeParam K - The stored keys it can name.
+ */
+export type SettingName<K extends string> = (key: K) => string;
+
+/**
+ * Names a setting by its stored key.
+ *
+ * @param key - The stored key.
+ * @returns The same key.
+ */
+export const storedKey: SettingName<string> = (key) => key;
+
+/**
  * Why `value` cannot be the hook default `key`, held to what `RAGDOWN_HOOK_*` accepts.
  *
+ * @param key - The hook default's stored key.
+ * @param value - The value to check.
+ * @param [nameOf] - What the reason calls the setting.
  * @returns The reason, or undefined when the value is fine.
  */
-export function hookValueError(key: keyof HookOverrides, value: unknown): string | undefined {
+export function hookValueError(
+  key: keyof HookOverrides,
+  value: unknown,
+  nameOf: SettingName<keyof HookOverrides> = storedKey,
+): string | undefined {
+  const name = nameOf(key);
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    return `${key} must be a number`;
+    return `${name} must be a number`;
   }
   if (key === "min_score") {
     return undefined;
   }
   if (key === "min_ratio") {
-    return value < 0 || value > 1 ? `${key} must be between 0 and 1` : undefined;
+    return value < 0 || value > 1 ? `${name} must be between 0 and 1` : undefined;
   }
   return Number.isSafeInteger(value) && value >= 0
     ? undefined
-    : `${key} must be a non-negative integer`;
+    : `${name} must be a non-negative integer`;
 }
 
 /** The overrides in a settings file that are valid; a bad one is skipped, so the default applies. */
@@ -75,9 +98,15 @@ export function readHookOverrides(raw: unknown): HookOverrides {
 /**
  * Check the `hook` of a request body, or of a settings file, value by value.
  *
+ * @param raw - The `hook`, under its stored keys.
+ * @param [nameOf] - What a refusal calls a setting.
+ * @returns The change.
  * @throws A `Refusal` (400) naming the first value that cannot be what its key holds.
  */
-export function parseHookChanges(raw: unknown): HookChanges {
+export function parseHookChanges(
+  raw: unknown,
+  nameOf: SettingName<keyof HookOverrides> = storedKey,
+): HookChanges {
   if (!isRecord(raw)) {
     throw new Refusal(400, "hook must be an object");
   }
@@ -88,9 +117,9 @@ export function parseHookChanges(raw: unknown): HookChanges {
       continue;
     }
     if (value !== null && typeof value !== "number") {
-      throw new Refusal(400, `${key} must be a number`);
+      throw new Refusal(400, `${nameOf(key)} must be a number`);
     }
-    const error = value === null ? undefined : hookValueError(key, value);
+    const error = value === null ? undefined : hookValueError(key, value, nameOf);
     if (error) {
       throw new Refusal(400, error);
     }

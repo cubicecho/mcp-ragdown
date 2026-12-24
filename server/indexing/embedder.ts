@@ -17,9 +17,31 @@ export interface Embedder {
   embed(texts: string[], kind: "query" | "document"): Promise<Float32Array[]>;
 }
 
+/** The embedder's name is not one this server knows. */
+export class UnknownEmbedderError extends Error {
+  override readonly name = "UnknownEmbedderError";
+  /** What the name must be, and what it was, for a message to put after the setting's name. */
+  readonly expected: string;
+
+  /** @param embedder - The unknown name. */
+  constructor(embedder: string) {
+    const names = Object.keys(LOCAL_MODELS).join(", ");
+    const expected = `must be ${names}, hash or openai:<model>, got "${embedder}"`;
+    super(`RAGDOWN_EMBEDDER ${expected}`);
+    this.expected = expected;
+  }
+}
+
 /**
- * Build the embedder named by `RAGDOWN_EMBEDDER`. Loading is eager: a missing model or an
- * unreachable endpoint fails here, at startup, rather than on the first search.
+ * Build the embedder named by `RAGDOWN_EMBEDDER`.
+ *
+ * @param config - The embedder's name, and what loading it needs.
+ * @returns The embedder, loaded.
+ * @throws {@link UnknownEmbedderError} If no embedder has that name.
+ *
+ * @remarks
+ * Loading is eager: a missing model or an unreachable endpoint fails here, at startup, rather than
+ * on the first search.
  */
 export async function createEmbedder(config: Config): Promise<Embedder> {
   const spec = config.embedder;
@@ -33,9 +55,7 @@ export async function createEmbedder(config: Config): Promise<Embedder> {
   if (spec.startsWith("openai:")) {
     return OpenAiEmbedder.probe(config.embeddingUrl, spec.slice(7), config.embeddingApiKey);
   }
-  throw new Error(
-    `RAGDOWN_EMBEDDER must be ${Object.keys(LOCAL_MODELS).join(", ")}, hash or openai:<model>, got "${spec}"`,
-  );
+  throw new UnknownEmbedderError(spec);
 }
 
 /** The names `RAGDOWN_EMBEDDER` takes for a local model, the default first. */

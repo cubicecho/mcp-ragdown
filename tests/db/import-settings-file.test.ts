@@ -70,14 +70,20 @@ describe("importSettingsFile", () => {
 
   it("skips each value that is not valid, and says which", async () => {
     const t = await setup(
-      JSON.stringify({ watch: "no", text_limit: 500, hook: { top_k: 1.5, max_chars: 100 } }),
+      JSON.stringify({
+        watch: "no",
+        text_limit: -1,
+        follow_links: 2,
+        hook: { top_k: 1.5, max_chars: 100 },
+      }),
     );
 
     await t.run();
 
-    expect(await t.saved()).toEqual({ text_limit: 500, hook: { max_chars: 100 } });
+    expect(await t.saved()).toEqual({ follow_links: 2, hook: { max_chars: 100 } });
     expect(t.lines).toEqual([
       expect.stringMatching(/^\[ragdown\] skipping .*watch/),
+      expect.stringMatching(/^\[ragdown\] skipping .*text_limit/),
       expect.stringMatching(/^\[ragdown\] skipping .*top_k/),
       expect.stringMatching(/^\[db\] imported 2 /),
     ]);

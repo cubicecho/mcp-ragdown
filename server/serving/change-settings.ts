@@ -4,7 +4,7 @@ import { Refusal } from "../core/refusal.ts";
 import { applyChanges, applySettings, type SettingsChanges } from "../core/server-settings.ts";
 import type { DatabaseClient } from "../db/client.ts";
 import { saveSettings } from "../db/settings-store.ts";
-import { createEmbedder } from "../indexing/embedder.ts";
+import { createEmbedder, UnknownEmbedderError } from "../indexing/embedder.ts";
 import type { Ragdown } from "./engine.ts";
 
 /**
@@ -72,7 +72,8 @@ async function changeSettings(
       );
     }
     const loaded = await createEmbedder({ ...config, embedder }).catch((error: unknown) => {
-      throw new Refusal(400, errorMessage(error));
+      const isUnknown = error instanceof UnknownEmbedderError;
+      throw new Refusal(400, isUnknown ? `embedder ${error.expected}` : errorMessage(error));
     });
     await saveSettings(client, saved);
     applySettings(config, saved);
