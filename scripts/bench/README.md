@@ -402,3 +402,20 @@ protocol, and its own time is in every number. Each call is a new session's firs
 for, or gains from, sections the session already has. `hash` runs with the hook's gates relaxed,
 since its cosines sit below the default ones. The temp dir follows `TMPDIR`. Compare a change with
 a fresh run of both versions on one machine; these absolute numbers only hold for this one.
+
+The query log's move from a file to the database, against 7.1.0 (`8ead94f`), which writes the file.
+Same machine and settings as above, two runs of each version in alternation, each started with the
+machine quiet:
+
+```
+                             7.1.0, log in a file            log in the database
+embedder         query log   median ms     p95 ms            median ms     p95 ms
+hash             off         12.53, 12.52  15.50, 15.47      12.56, 12.51  15.63, 15.54
+hash             on          12.65, 12.37  15.74, 15.41      12.49, 12.46  15.61, 15.91
+granite-small    off         23.36, 23.42  32.34, 31.21      22.71, 22.36  32.43, 33.89
+granite-small    on          23.15, 23.65  30.95, 30.93      22.59, 22.28  31.84, 33.26
+```
+
+With the log in the database, turning it on moves a median by 0.12 ms at most. `granite-small`'s p95
+is up to 2.7 ms higher than 7.1.0's, but with the log off as much as with it on, so the log's writes
+are not the cause.
