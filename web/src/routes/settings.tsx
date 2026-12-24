@@ -573,7 +573,8 @@ function IndexSettingsCard({ status, loading }: { status: Status | undefined; lo
                         name="RAGDOWN_QUERY_LOG"
                         saved={status.settings.saved.query_log !== undefined}
                       />
-                      . On, searches and reads are logged in the data directory for the Usage tab.
+                      . On, searches and reads are logged in the server's database for the Usage
+                      tab.
                     </>
                   }
                 />,

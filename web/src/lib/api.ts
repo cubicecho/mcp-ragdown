@@ -46,7 +46,7 @@ export interface Status {
     max_per_document: number;
     /** How many of a search's best hits bring in the documents their sections link; 0 is none. */
     follow_links: number;
-    /** On, searches and reads are logged in the data dir for the Usage tab. */
+    /** On, searches and reads are logged in the server's database for the Usage tab. */
     query_log: boolean;
     /** On, the server announces itself on the local network over mDNS. */
     lan_advertise: boolean;

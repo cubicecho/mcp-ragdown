@@ -126,7 +126,7 @@ export function EditServerSettings({
             form={form}
             name="query_log"
             label="Log searches"
-            description="Each search, hook call and document read is written to a file in the data directory, for the Usage tab. Nothing is sent anywhere."
+            description="Each search, hook call and document read is saved in the server's database, for the Usage tab. Nothing is sent anywhere."
           />
           <SwitchField
             form={form}
