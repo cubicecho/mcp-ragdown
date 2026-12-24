@@ -91,7 +91,14 @@ export function createApp({
   const changeSettings = createSettingsChanger(config, database.client, onEndpointsChange);
   app.all(
     GRAPHQL_PATH,
-    createGraphQLHandler({ ready, config, changeSettings, client: database.client }),
+    createGraphQLHandler({
+      ready,
+      config,
+      changeSettings,
+      folders,
+      onEndpointsChange,
+      client: database.client,
+    }),
   );
 
   app.all(

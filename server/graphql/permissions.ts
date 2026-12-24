@@ -28,5 +28,9 @@ export const permissions: PermissionsMap = {
     writeDocument: hasToken,
     deleteDocument: hasToken,
     moveDocument: hasToken,
+    createFolder: hasToken,
+    updateFolder: hasToken,
+    deleteFolder: hasToken,
+    deleteLooseFile: hasToken,
   },
 };

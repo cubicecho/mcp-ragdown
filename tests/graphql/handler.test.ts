@@ -5,6 +5,7 @@ import { ErrorCode, OPERATION_LIMIT_DEFAULTS } from "@cubicecho/server-kit/graph
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { defaults } from "../../server/core/defaults.ts";
+import { Folders } from "../../server/folders/folders.ts";
 import { createGraphQLHandler } from "../../server/graphql/handler.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
 import { askGraphQL, codeOf } from "../ask-graphql.ts";
@@ -159,6 +160,8 @@ describe("limits", () => {
         ready: new Promise(() => undefined),
         config: t.config,
         changeSettings: async () => undefined,
+        folders: new Folders(t.docsDir, database.client),
+        onEndpointsChange: () => undefined,
         client: database.client,
       },
       { maxDepth: 2 },

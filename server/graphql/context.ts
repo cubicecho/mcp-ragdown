@@ -1,4 +1,5 @@
 import type { Config } from "../core/config.ts";
+import type { Folders } from "../folders/folders.ts";
 import { isAuthorized } from "../serving/bearer-auth.ts";
 import type { ChangeSettings } from "../serving/change-settings.ts";
 import type { Ragdown } from "../serving/engine.ts";
@@ -11,6 +12,10 @@ export interface ContextDeps {
   config: Config;
   /** Saves and applies a change to the server settings. */
   changeSettings: ChangeSettings;
+  /** The folders the server serves. */
+  folders: Folders;
+  /** Called once a folder is made, changed or deleted. */
+  onEndpointsChange: () => void;
 }
 
 /** What a resolver is given beside its arguments. */

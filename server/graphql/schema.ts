@@ -4,6 +4,7 @@ import { applyPermissions } from "@vantreeseba/graphql-casl";
 import type { GraphQLSchema } from "graphql";
 import type { DatabaseClient } from "../db/client.ts";
 import { applyDocumentsExtension } from "./documents.ts";
+import { applyFoldersExtension } from "./folders.ts";
 import { permissions } from "./permissions.ts";
 import { applySettingsExtension } from "./settings.ts";
 import { applyStatusExtension } from "./status.ts";
@@ -30,6 +31,8 @@ export function createSchema(client: DatabaseClient): GraphQLSchema {
     // Each field's cost, which the operation limits add up.
     complexity: true,
   });
-  const extended = applyDocumentsExtension(applySettingsExtension(applyStatusExtension(generated)));
+  const extended = applyFoldersExtension(
+    applyDocumentsExtension(applySettingsExtension(applyStatusExtension(generated))),
+  );
   return applyPermissions(extended, permissions, { fallbackError: refuseField });
 }
