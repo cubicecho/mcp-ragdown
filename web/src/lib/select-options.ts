@@ -111,9 +111,7 @@ export function isNote<T extends object>(entry: T): entry is T & SelectNoteEntry
 
 /** One run of the list as a menu draws it: a rule, a note, or the options under one heading. */
 export type SelectBlock =
-  | SelectSeparatorEntry
-  | SelectNoteEntry
-  | { group?: string | undefined; options: SelectOption[] };
+  SelectSeparatorEntry | SelectNoteEntry | { group?: string | undefined; options: SelectOption[] };
 
 /**
  * Walks the flat list into the runs a menu draws.
