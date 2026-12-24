@@ -68,7 +68,10 @@ async function olderInstall() {
     JSON.stringify({ root_mcp: true, text_limit: 500, hook: { top_k: 2 } }),
   );
   await mkdir(t.config.dataDir, { recursive: true });
-  await writeFile(join(t.config.dataDir, "query-log.jsonl"), "");
+  await writeFile(
+    join(t.config.dataDir, "query-log.jsonl"),
+    '{"kind":"read","time":"2026-01-01T00:00:00.000Z","scope":"work","path":"work/a.md"}\n',
+  );
   const env = { RAGDOWN_DOCS_DIR: t.docsDir, RAGDOWN_DATA_DIR: t.config.dataDir };
   return { ...t, env };
 }
@@ -110,17 +113,26 @@ describe("serve", () => {
       text_limit: 500,
       hook: { top_k: 2 },
     });
-    expect(first.dbLines()).toEqual([expect.stringContaining("imported 3 server settings")]);
+    expect(first.dbLines()).toEqual([
+      expect.stringContaining("imported 3 server settings"),
+      expect.stringContaining("imported 1 query log records"),
+    ]);
     const names = await readdir(t.docsDir);
     expect(names).toContain(".ragdown-server.json.imported");
     expect(names).not.toContain(".ragdown-server.json");
     expect((await fetch(`${first.url}/healthz`)).status).toBe(200);
-    await first.patch({ text_limit: 700 });
+    await first.patch({ text_limit: 700, query_log: true });
+    await fetch(`${first.url}/api/search?folder=work&q=restore`);
+    // Stopped before the search's record is due to be saved.
     expect(await first.stop()).toBe(0);
     expect(await readdir(t.config.dataDir)).not.toContain("pg.lock");
 
     const second = await serve(t.env);
     expect((await second.status()).settings.text_limit).toBe(700);
+    expect(await (await fetch(`${second.url}/api/query-log`)).json()).toMatchObject({
+      enabled: true,
+      summary: { since: "2026-01-01T00:00:00.000Z", searches: 1, reads: { total: 1 } },
+    });
     expect(second.dbLines()).toEqual([]);
   });
 
@@ -135,7 +147,10 @@ describe("serve", () => {
       closers.push(() => chmod(t.docsDir, 0o755));
 
       const first = await serve(t.env);
-      expect(first.dbLines()).toEqual([expect.stringContaining("stays where it is")]);
+      expect(first.dbLines()).toEqual([
+        expect.stringMatching(/server settings.*stays where it is/),
+        expect.stringContaining("imported 1 query log records"),
+      ]);
       await first.patch({ text_limit: 700 });
       await first.stop();
 

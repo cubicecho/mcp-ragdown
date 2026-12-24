@@ -11,6 +11,7 @@ import {
   MIGRATIONS_DIR,
   openDatabase,
 } from "./client.ts";
+import { importQueryLog } from "./import-query-log.ts";
 import { importSettingsFile } from "./import-settings-file.ts";
 import { pruneRecords } from "./query-log-rows.ts";
 import { findSavedSettings } from "./settings-store.ts";
@@ -28,7 +29,7 @@ export interface StartedDatabase {
 }
 
 /**
- * Opens the database, migrates it, and imports an older version's settings file once.
+ * Opens the database, migrates it, and imports what an older version kept in files once.
  *
  * @param config - Read for `databaseUrl`, `dataDir` and `docsDir`.
  * @param onLost - Called if another process takes the PGlite dir over: stop writing at once.
@@ -48,6 +49,7 @@ export async function startDatabase(
       await refuseNewerDatabase(database.client);
       await database.migrate();
       await importSettingsFile(database.client, config.docsDir);
+      await importQueryLog(database.client, config.dataDir);
       await pruneRecords(database.client, defaults.queryLogRows);
     }, signal);
     const saved = (await findSavedSettings(database.client)) ?? {};

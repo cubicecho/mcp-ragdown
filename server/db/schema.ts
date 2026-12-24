@@ -83,3 +83,14 @@ export const queryLog = pgTable(
     ),
   ],
 );
+
+/** The one-time imports of files an older version kept that this database has had. */
+export const dataImports = pgTable(
+  "data_imports",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    name: text("name").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("uq_data_imports_name").on(table.name)],
+);
