@@ -3,18 +3,23 @@ import { useEffect, useState } from "react";
 import {
   clearQueryLog,
   createFolder,
-  deleteDoc,
   deleteFolder,
   deleteLooseFile,
   getFile,
   getQueryLog,
   listFolders,
-  moveDoc,
-  saveDoc,
   updateFolder,
-  uploadDoc,
 } from "@/lib/api";
-import { getBacklinks, getDoc, listDocs, resolveLink, searchDocs } from "@/lib/documents-api";
+import {
+  deleteDoc,
+  getBacklinks,
+  getDoc,
+  listDocs,
+  moveDoc,
+  resolveLink,
+  searchDocs,
+  writeDoc,
+} from "@/lib/documents-api";
 import { getSettings, getStatus, saveSettings } from "@/lib/server-api";
 
 /**
@@ -136,14 +141,9 @@ function useInvalidateDocs() {
     );
 }
 
-export const useUploadDoc = () => {
+export const useWriteDoc = () => {
   const invalidate = useInvalidateDocs();
-  return useMutation({ mutationFn: uploadDoc, onSettled: () => invalidate() });
-};
-
-export const useSaveDoc = () => {
-  const invalidate = useInvalidateDocs();
-  return useMutation({ mutationFn: saveDoc, onSettled: () => invalidate() });
+  return useMutation({ mutationFn: writeDoc, onSettled: () => invalidate() });
 };
 
 export const useMoveDoc = () => {

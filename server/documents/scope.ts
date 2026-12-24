@@ -12,7 +12,7 @@ import {
 import { join, posix, relative, resolve } from "node:path";
 import { checkBaseHash, contentHash, isVersion, shortHash } from "../core/content-hash.ts";
 import { hasCode } from "../core/errors.ts";
-import { Refusal } from "../core/refusal.ts";
+import { Refusal, RefusalReason } from "../core/refusal.ts";
 import { writeAtomic } from "../core/write-atomic.ts";
 import { readSettings } from "../folders/folder-settings.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
@@ -375,7 +375,7 @@ export class Scope {
    *   must still be exactly that, so an edit never silently replaces what an agent or another tab
    *   wrote meanwhile, and it keeps that version's CRLF line endings if it had them.
    * @throws with `status: 400` for a path the indexer would not index (see `resolvePath`), and
-   *   `409` for an existing file without `overwrite`, a folder where the file would go, or a file
+   *   `409` for an existing file without `overwrite` (with `code: "exists"`), a folder where the file would go, or a file
    *   that is no longer `baseHash` (with `code: "changed"`); `400` too for a `baseHash` that is
    *   not a hash at all (see `checkBaseHash`).
    */
@@ -392,7 +392,7 @@ export class Scope {
       throw new Refusal(409, `not a file: ${path}`);
     }
     if (existing && !overwrite && baseHash === undefined) {
-      throw new Refusal(409, `already exists: ${path}`);
+      throw new Refusal(409, `already exists: ${path}`, RefusalReason.Exists);
     }
     if (baseHash !== undefined) {
       const current = existing ? await readFile(full) : undefined;
@@ -400,7 +400,7 @@ export class Scope {
         const what = current
           ? `changed on disk since it was opened: base_hash ${shortHash(baseHash)} is the hash of an earlier version, so nothing was written`
           : "deleted since it was opened, so nothing was written";
-        throw new Refusal(409, `${path} was ${what}`, "changed");
+        throw new Refusal(409, `${path} was ${what}`, RefusalReason.Changed);
       }
       if (current.includes("\r\n")) {
         text = text.replace(/\r?\n/g, "\r\n");
@@ -416,7 +416,7 @@ export class Scope {
         if (!hasCode(error, "EEXIST")) {
           throw error;
         }
-        throw new Refusal(409, `already exists: ${path}`);
+        throw new Refusal(409, `already exists: ${path}`, RefusalReason.Exists);
       }
     }
     return {
@@ -543,7 +543,7 @@ export class Scope {
       throw new Refusal(
         409,
         `${relPath} was changed on disk since it was opened: base_hash ${shortHash(baseHash)} is the hash of an earlier version, so nothing was written`,
-        "changed",
+        RefusalReason.Changed,
       );
     }
     return { relPath, lines: current.toString("utf8").split(/\r?\n/), hash };
@@ -643,7 +643,7 @@ export class Scope {
       throw new Refusal(
         409,
         `${relPath} changed since it was read (base_hash ${shortHash(baseHash)} is of an earlier version), so it was not deleted: read it again and decide on what it says now`,
-        "changed",
+        RefusalReason.Changed,
       );
     }
     await unlink(full);

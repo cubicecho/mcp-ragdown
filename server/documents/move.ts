@@ -1,7 +1,7 @@
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, posix, relative, resolve } from "node:path";
 import { hasCode } from "../core/errors.ts";
-import { Refusal } from "../core/refusal.ts";
+import { Refusal, RefusalReason } from "../core/refusal.ts";
 import { writeAtomic } from "../core/write-atomic.ts";
 import { listAttachments } from "./attachments.ts";
 import { isInside, MARKDOWN, toPosix } from "./document-paths.ts";
@@ -54,7 +54,7 @@ export async function moveInFolder({
   // A case-only rename on a case-insensitive disk finds the source itself at `to`: that is fine.
   const occupied = await lstat(dest.full).catch(() => undefined);
   if (occupied && (occupied.ino !== info.ino || occupied.dev !== info.dev)) {
-    throw new Refusal(409, `already exists: ${to}`);
+    throw new Refusal(409, `already exists: ${to}`, RefusalReason.Exists);
   }
 
   const prefix = folder ? `${folder}/` : "";
@@ -134,7 +134,7 @@ export async function moveInFolder({
         if (!hasCode(error, "EEXIST")) {
           throw error;
         }
-        throw new Refusal(409, `already exists: ${to}`);
+        throw new Refusal(409, `already exists: ${to}`, RefusalReason.Exists);
       }
       await unlink(source.full);
     }

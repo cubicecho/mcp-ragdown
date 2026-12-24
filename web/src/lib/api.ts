@@ -44,25 +44,12 @@ export interface Folders {
 /** A non-2xx answer, carrying the server's `{ error }` message. */
 export class ApiError extends Error {
   readonly status: number;
-  /** The server's reason, when it gives one: `changed` for an edit to a file that moved on. */
-  readonly code: string | undefined;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
-    this.code = code;
   }
-}
-
-/** What `POST /api/doc` and `DELETE /api/doc` answer, once the index has caught up. */
-export interface DocWrite {
-  path: string;
-  /** Upload only: false when an existing file was overwritten. */
-  created?: boolean;
-  /** Write only: the new file's `hash`, which the next save of an edit is made against. */
-  hash?: string;
-  sync: { added: number; updated: number; removed: number; unchanged: number; chunks: number };
 }
 
 /** A search no hit answered well: its best similarity was under the floor, or nothing came back. */
@@ -100,11 +87,10 @@ async function send(path: string, init: { method?: string; body?: unknown } = {}
   });
   if (response.status === 401) requireAuth();
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as { error?: unknown; code?: unknown };
+    const body = (await response.json().catch(() => ({}))) as { error?: unknown };
     throw new ApiError(
       response.status,
       typeof body.error === "string" ? body.error : `${response.status} ${response.statusText}`,
-      typeof body.code === "string" ? body.code : undefined,
     );
   }
   return response;
@@ -141,10 +127,9 @@ export const updateFolder = async ({ name, patch }: { name: string; patch: Folde
 
 /** Delete a folder and everything in it. The server refuses unless `confirm` repeats the name. */
 export const deleteFolder = (name: string) =>
-  request<{ name: string; sync: DocWrite["sync"] }>(
-    `/api/folders/${encodeURIComponent(name)}${query({ confirm: name })}`,
-    { method: "DELETE" },
-  );
+  request<{ name: string }>(`/api/folders/${encodeURIComponent(name)}${query({ confirm: name })}`, {
+    method: "DELETE",
+  });
 
 export const getQueryLog = () => request<QueryLogSummary>("/api/query-log");
 
@@ -160,31 +145,3 @@ export const deleteLooseFile = (name: string) =>
  * header, which an `<img src>` cannot send.
  */
 export const getFile = async (path: string) => (await send(`/api/file${query({ path })}`)).blob();
-
-/**
- * Write a Markdown file inside a folder. Without `overwrite`, an existing file is an `ApiError`
- * with status 409, so the caller can ask before replacing it.
- */
-export const uploadDoc = (upload: { path: string; text: string; overwrite?: boolean }) =>
-  request<DocWrite>("/api/doc", { method: "POST", body: upload });
-
-/**
- * Save an edit to an existing file. `base_hash` is the `hash` it was opened at: if the file has
- * changed or gone since, this is an `ApiError` with status 409 and code `changed`, and nothing is
- * written. Saving over it anyway is `uploadDoc` with `overwrite`.
- */
-export const saveDoc = (save: { path: string; text: string; base_hash: string }) =>
-  request<DocWrite>("/api/doc", { method: "POST", body: save });
-
-/**
- * Rename or move a document within its folder. The server rewrites the links that pointed at it and
- * answers with the documents it changed; something already at `to` is an `ApiError` with status 409.
- */
-export const moveDoc = (move: { from: string; to: string }) =>
-  request<{ from: string; to: string; updated: string[]; sync: DocWrite["sync"] }>("/api/move", {
-    method: "POST",
-    body: move,
-  });
-
-export const deleteDoc = (path: string) =>
-  request<DocWrite>(`/api/doc${query({ path })}`, { method: "DELETE" });

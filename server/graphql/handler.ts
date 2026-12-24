@@ -10,6 +10,7 @@ import { createYoga } from "graphql-yoga";
 import { defaults } from "../core/defaults.ts";
 import { Refusal } from "../core/refusal.ts";
 import type { DatabaseClient } from "../db/client.ts";
+import { isAuthorized } from "../serving/bearer-auth.ts";
 import { json, readJson } from "../serving/http-io.ts";
 import { type Context, type ContextDeps, createContextFactory } from "./context.ts";
 import { refusalError, useInputErrorCode } from "./errors.ts";
@@ -43,6 +44,7 @@ export function createGraphQLHandler(
   limits: Partial<OperationLimitSettings> = {},
 ): (req: IncomingMessage & { body?: unknown }, res: ServerResponse) => Promise<void> {
   const { client, ...contextDeps } = deps;
+  const { config } = contextDeps;
   const contextFor = createContextFactory(contextDeps);
   const yoga = createYoga<object, Context>({
     schema: createSchema(client),
@@ -64,7 +66,10 @@ export function createGraphQLHandler(
     try {
       assertJsonPost(req);
       // Yoga takes a body that is already parsed, which is what caps it.
-      req.body = await readJson(req, defaults.maxBodyBytes);
+      const maxBytes = isAuthorized(config, req.headers.authorization)
+        ? defaults.maxUploadBodyBytes
+        : defaults.maxBodyBytes;
+      req.body = await readJson(req, maxBytes);
     } catch (error) {
       if (!(error instanceof Refusal)) {
         throw error;

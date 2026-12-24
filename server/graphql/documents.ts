@@ -6,6 +6,7 @@ import { Scope } from "../documents/scope.ts";
 import { getFolder } from "../folders/folder-settings.ts";
 import { HOOK_KEYS, hookValueError } from "../hook/hook-settings.ts";
 import { supersededBy } from "../indexing/store.ts";
+import { assertWritable } from "../serving/http-io.ts";
 import { loggedHit } from "../usage/query-log.ts";
 import type { Context } from "./context.ts";
 import { withRefusals } from "./errors.ts";
@@ -91,6 +92,23 @@ const DOCUMENTS_SDL = parse(`
     lines: [LinkingLine!]!
   }
 
+  "A document that was just written."
+  type WrittenDocument {
+    path: String!
+    "False when it was there already."
+    created: Boolean!
+    "The new file's hash, which the next edit is saved against."
+    hash: String!
+  }
+
+  "A document or a subfolder that was just moved."
+  type MovedDocument {
+    from: String!
+    to: String!
+    "Paths of the other documents whose links were rewritten to follow it."
+    updated: [String!]!
+  }
+
   extend type Query {
     "Every indexed document, of one folder or of all. The list is whole: it has no pages."
     documents(folder: String): [DocumentSummary!]!
@@ -112,6 +130,20 @@ const DOCUMENTS_SDL = parse(`
     "The documents that link to one, by wikilink, alias or relative Markdown link."
     backlinks(path: String!): [Backlink!]!
   }
+
+  extend type Mutation {
+    "Writes a document, making its subfolders, and answers once it is indexed. With baseHash it saves an edit to that version: a CONFLICT whose reason is changed when the file is another by now. Without it a file already there is a CONFLICT whose reason is exists, unless overwrite is true."
+    writeDocument(
+      path: String!
+      text: String!
+      overwrite: Boolean = false
+      baseHash: String
+    ): WrittenDocument!
+    "Deletes a document, for good, and answers with its path."
+    deleteDocument(path: String!): String!
+    "Moves or renames a document or a subfolder within its folder, and rewrites the links to it. A CONFLICT whose reason is exists when something is already there."
+    moveDocument(from: String!, to: String!): MovedDocument!
+  }
 `);
 
 /** What `searchDocuments` takes. */
@@ -132,8 +164,16 @@ interface ContextArgs {
   maxChars?: number | null;
 }
 
+/** What `writeDocument` takes. */
+interface WriteArgs {
+  path: string;
+  text: string;
+  overwrite?: boolean | null;
+  baseHash?: string | null;
+}
+
 /**
- * Adds the queries that list, read, search and link documents.
+ * Adds the queries that list, read, search and link documents, and the mutations that change them.
  *
  * @param schema - The schema so far.
  * @returns The schema with them.
@@ -163,6 +203,16 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
   );
   fieldOf(extended, "Query", "backlinks").resolve = withRefusals(async (_parent, args, context) =>
     listBacklinks(context as Context, args as { path: string }),
+  );
+  fieldOf(extended, "Mutation", "writeDocument").resolve = withRefusals(
+    async (_parent, args, context) => writeDocument(context as Context, args as WriteArgs),
+  );
+  fieldOf(extended, "Mutation", "deleteDocument").resolve = withRefusals(
+    async (_parent, args, context) => deleteDocument(context as Context, args as { path: string }),
+  );
+  fieldOf(extended, "Mutation", "moveDocument").resolve = withRefusals(
+    async (_parent, args, context) =>
+      moveDocument(context as Context, args as { from: string; to: string }),
   );
   return extended;
 }
@@ -338,6 +388,72 @@ async function listBacklinks({ ready, config }: Context, { path }: { path: strin
   const scope = new Scope(await ready, folder);
   const { backlinks } = await scope.backlinks(path.slice(folder.length + 1));
   return backlinks.map((link) => ({ ...link, path: `${folder}/${link.path}` }));
+}
+
+/**
+ * Writes a document.
+ *
+ * @param context - The request's context.
+ * @param args - What to write, where, and over which version.
+ * @returns The document written.
+ * @throws {@link Refusal} If the server is read-only, or the text is past `defaults.maxUploadBytes`.
+ * @throws {@link Refusal} If the path is in no folder, or is not one the index would hold.
+ * @throws {@link Refusal} If the file is there already, or is no longer the version edited.
+ */
+async function writeDocument({ ready, config }: Context, args: WriteArgs) {
+  const { path, text, overwrite, baseHash } = args;
+  assertWritable(config);
+  await assertInFolder(config.docsDir, path);
+  const isTooLarge = Buffer.byteLength(text) > defaults.maxUploadBytes;
+  if (isTooLarge) {
+    throw new Refusal(413, `a document can be at most ${defaults.maxUploadBytes} bytes: ${path}`);
+  }
+  const root = new Scope(await ready);
+  return root.writeDocument(path, text, overwrite ?? false, baseHash ?? undefined);
+}
+
+/**
+ * Deletes a document.
+ *
+ * @param context - The request's context.
+ * @param args.path - The document.
+ * @returns Its path.
+ * @throws {@link Refusal} If the server is read-only, the path is in no folder, or nothing is there.
+ */
+async function deleteDocument({ ready, config }: Context, { path }: { path: string }) {
+  assertWritable(config);
+  await assertInFolder(config.docsDir, path);
+  const deleted = await new Scope(await ready).deleteDocument(path);
+  return deleted.path;
+}
+
+/**
+ * Moves a document or a subfolder within its folder.
+ *
+ * @param context - The request's context.
+ * @param args.from - Where it is.
+ * @param args.to - Where it goes.
+ * @returns Both paths, and the documents whose links were rewritten.
+ * @throws {@link Refusal} If the server is read-only, or a path is in no folder or in another one.
+ * @throws {@link Refusal} If nothing is at `from`, or something is at `to`.
+ */
+async function moveDocument(
+  { ready, config }: Context,
+  { from, to }: { from: string; to: string },
+) {
+  assertWritable(config);
+  const folder = await assertInFolder(config.docsDir, from);
+  const isWithinFolder = (await assertInFolder(config.docsDir, to)) === folder;
+  if (!isWithinFolder) {
+    throw new Refusal(400, "a move stays within its folder: links do not cross folders");
+  }
+  const scope = new Scope(await ready, folder);
+  const moved = await scope.move(from.slice(folder.length + 1), to.slice(folder.length + 1));
+  return {
+    from: `${folder}/${moved.from}`,
+    to: `${folder}/${moved.to}`,
+    updated: moved.updated.map((path) => `${folder}/${path}`),
+  };
 }
 
 /**

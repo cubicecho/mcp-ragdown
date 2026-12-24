@@ -1,7 +1,8 @@
-import { readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ErrorCode } from "@cubicecho/server-kit/graphql";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { defaults } from "../../server/core/defaults.ts";
 import { Scope } from "../../server/documents/scope.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
 import { askGraphQL, codeOf } from "../ask-graphql.ts";
@@ -289,5 +290,150 @@ describe("resolveLink and backlinks", () => {
       );
     }
     expect(codeOf(await t.ask(BACKLINKS, { path: "ops/none.md" }))).toBe(ErrorCode.NotFound);
+  });
+});
+
+const WRITE = `mutation ($path: String!, $text: String!, $overwrite: Boolean, $baseHash: String) {
+  writeDocument(path: $path, text: $text, overwrite: $overwrite, baseHash: $baseHash) {
+    path created hash
+  }
+}`;
+const DELETE = "mutation ($path: String!) { deleteDocument(path: $path) }";
+const MOVE =
+  "mutation ($from: String!, $to: String!) { moveDocument(from: $from, to: $to) { from to updated } }";
+
+/** The code and the reason of an answer's first error. */
+const refusalOf = (answer: Awaited<ReturnType<typeof askGraphQL>>) => {
+  const { code, reason } = answer.errors?.[0]?.extensions ?? {};
+  return { code, reason };
+};
+const CHANGED = { code: ErrorCode.Conflict, reason: "changed" };
+const EXISTS = { code: ErrorCode.Conflict, reason: "exists" };
+
+describe("writing documents", () => {
+  it("creates a document and indexes it before answering", async () => {
+    const t = await serve();
+    const { data } = await t.ask(WRITE, { path: "ops/new/deep.md", text: "# Deep\n\nkafka" });
+    expect(data.writeDocument).toEqual({
+      path: "ops/new/deep.md",
+      created: true,
+      hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    const found = await t.ask(SEARCH, { folder: "ops", query: "kafka" });
+    expect(found.data.searchDocuments[0].path).toBe("ops/new/deep.md");
+  });
+
+  it("overwrites only when told to", async () => {
+    const t = await serve();
+    const write = { path: "ops/backups.md", text: "# Replaced" };
+    expect(refusalOf(await t.ask(WRITE, write))).toEqual(EXISTS);
+    expect(await readFile(join(t.docsDir, "ops/backups.md"), "utf8")).toBe(BACKUPS);
+    const { data } = await t.ask(WRITE, { ...write, overwrite: true });
+    expect(data.writeDocument.created).toBe(false);
+    expect(await readFile(join(t.docsDir, "ops/backups.md"), "utf8")).toBe("# Replaced");
+  });
+
+  it("saves an edit only to the version it was made to", async () => {
+    const t = await serve();
+    const path = "ops/backups.md";
+    const { hash } = (await t.ask(READ, { path })).data.document;
+    const saved = (await t.ask(WRITE, { path, text: "# One", baseHash: hash })).data.writeDocument;
+    expect(saved.created).toBe(false);
+
+    await writeFile(join(t.docsDir, path), "# By an agent");
+    const stale = { path, text: "# Two", baseHash: saved.hash };
+    expect(refusalOf(await t.ask(WRITE, stale))).toEqual(CHANGED);
+    expect(await readFile(join(t.docsDir, path), "utf8")).toBe("# By an agent");
+
+    await rm(join(t.docsDir, path));
+    expect(refusalOf(await t.ask(WRITE, stale))).toEqual(CHANGED);
+    expect(codeOf(await t.ask(WRITE, { ...stale, baseHash: "nope" }))).toBe(ErrorCode.BadUserInput);
+  });
+
+  it("moves a document within its folder and rewrites the links to it", async () => {
+    const t = await serve();
+    await t.write("ops/index.md", "# Index\n\nSee [[backups]].");
+    await t.rag.sync(false);
+    const move = { from: "ops/backups.md", to: "ops/how/dumps.md" };
+    expect((await t.ask(MOVE, move)).data.moveDocument).toEqual({
+      ...move,
+      updated: ["ops/index.md"],
+    });
+    expect(refusalOf(await t.ask(MOVE, { from: "ops/how/dumps.md", to: "ops/index.md" }))).toEqual(
+      EXISTS,
+    );
+    expect(codeOf(await t.ask(MOVE, move))).toBe(ErrorCode.NotFound);
+    const across = { from: "ops/index.md", to: "human/index.md" };
+    expect(codeOf(await t.ask(MOVE, across))).toBe(ErrorCode.BadUserInput);
+  });
+
+  it("deletes a document", async () => {
+    const t = await serve();
+    const path = "ops/backups.md";
+    expect((await t.ask(DELETE, { path })).data.deleteDocument).toBe(path);
+    expect((await t.ask(PATHS, { folder: "ops" })).data.documents).toEqual([]);
+    expect(codeOf(await t.ask(DELETE, { path }))).toBe(ErrorCode.NotFound);
+  });
+
+  it("refuses a path outside a folder, or one that would not be indexed", async () => {
+    const t = await serve();
+    const outside = await tempSetup();
+    closers.push(outside.cleanup);
+    await symlink(outside.docsDir, join(t.docsDir, "ops/out"));
+    for (const path of [
+      ...PATHS_OUTSIDE,
+      "/ops/abs.md",
+      "ops/.hidden/x.md",
+      "ops/x.txt",
+      "ops/out/x.md",
+    ]) {
+      const from = "ops/backups.md";
+      expect(codeOf(await t.ask(WRITE, { path, text: "x", overwrite: true })), path).toBe(
+        ErrorCode.BadUserInput,
+      );
+      expect(codeOf(await t.ask(DELETE, { path })), path).toBe(ErrorCode.BadUserInput);
+      expect(codeOf(await t.ask(MOVE, { from, to: path })), path).toBe(ErrorCode.BadUserInput);
+      expect(codeOf(await t.ask(MOVE, { from: path, to: "ops/y.md" })), path).toBe(
+        ErrorCode.BadUserInput,
+      );
+    }
+    expect(await readdir(outside.docsDir)).toEqual([]);
+    expect(await readFile(join(t.docsDir, "loose.md"), "utf8")).toBe("# Loose");
+  });
+
+  it("refuses every write on a read-only server, and without the token", async () => {
+    const readOnly = await serve({ RAGDOWN_READ_ONLY: "true" });
+    const t = await serve();
+    for (const [query, variables] of [
+      [WRITE, { path: "ops/new.md", text: "x" }],
+      [DELETE, { path: "ops/backups.md" }],
+      [MOVE, { from: "ops/backups.md", to: "ops/b.md" }],
+    ] as const) {
+      expect(codeOf(await readOnly.ask(query, variables))).toBe(ErrorCode.Forbidden);
+      expect(codeOf(await t.ask(query, variables, "wrong"))).toBe(ErrorCode.Unauthenticated);
+    }
+    for (const { docsDir } of [readOnly, t]) {
+      expect(await readdir(join(docsDir, "ops"))).toEqual(["backups.md"]);
+    }
+  });
+});
+
+describe("the size of a document", () => {
+  // JSON doubles every character of it. One long line, so that it is a handful of chunks.
+  const largest = '"'.repeat(defaults.maxUploadBytes);
+
+  it("takes maxUploadBytes of text, and not a byte more", async () => {
+    const t = await serve();
+    const path = "ops/big.md";
+    expect(codeOf(await t.ask(WRITE, { path, text: `${largest}"` }))).toBe(ErrorCode.BadUserInput);
+    const { data } = await t.ask(WRITE, { path, text: largest });
+    expect(data.writeDocument.created).toBe(true);
+  });
+
+  it("keeps the smaller cap for a caller without the token", async () => {
+    const t = await serve();
+    const text = "x".repeat(defaults.maxBodyBytes);
+    const answer = await t.ask(WRITE, { path: "ops/big.md", text }, "wrong");
+    expect(answer.status).toBe(413);
   });
 });

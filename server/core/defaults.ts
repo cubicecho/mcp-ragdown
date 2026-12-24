@@ -65,11 +65,16 @@ export const defaults = Object.freeze({
    */
   maxKeylessBodyBytes: 64 * 1024,
   /**
-   * An upload's JSON body. A hand-written document is kilobytes and a long one well under a
-   * megabyte; JSON escaping can nearly double Markdown full of quotes and backslashes. The request
-   * waits while every chunk is embedded, so a file much past this would hold it for minutes.
+   * A document's text as the web UI saves it. A hand-written one is kilobytes and a long one well
+   * under a megabyte. The request waits while every chunk is embedded, so a file much past this
+   * would hold it for minutes.
    */
   maxUploadBytes: 4 * 1024 * 1024,
+  /**
+   * The JSON body of a GraphQL request with the token: a document of `maxUploadBytes` whose every
+   * character is a quote, a backslash or a line break, which JSON doubles, and the operation.
+   */
+  maxUploadBodyBytes: 9 * 1024 * 1024,
   /** Hits a search from the web UI gets when it does not say. */
   searchTopK: 10,
   /** The most hits one search may ask for, over MCP or GraphQL. */
