@@ -66,7 +66,7 @@ async function connectOn(
     const [first, ...rest] = result.content;
     expect(rest.length).toBeLessThanOrEqual(1);
     return {
-      isError: result.isError === true,
+      isError: result.isError ?? false,
       text: first?.type === "text" ? first.text : "",
       link: rest[0]?.type === "resource_link" ? (rest[0] as ResourceLink) : undefined,
     };

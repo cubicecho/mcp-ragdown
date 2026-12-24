@@ -2,6 +2,7 @@ import type { Dirent } from "node:fs";
 import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { isIndexedName, MARKDOWN } from "../documents/document-paths.ts";
 
 /** Names a folder may be created or renamed to. Folders already on disk are found whatever their name. */
@@ -16,7 +17,7 @@ const CREATABLE = /^[A-Za-z0-9_][A-Za-z0-9 _.-]{0,63}$/;
 export function assertCreatableName(name: string): void {
   if (!CREATABLE.test(name) || name.trim() !== name || name === "node_modules") {
     throw new Refusal(
-      400,
+      HttpStatus.BadRequest,
       `not a valid folder name: ${JSON.stringify(name)} (letters, digits, space, _ . -; up to 64; not starting with . or -)`,
     );
   }
@@ -49,7 +50,7 @@ export async function hasFolder(docsDir: string, name: string): Promise<boolean>
     return false;
   }
   const info = await lstat(join(docsDir, name)).catch(() => undefined);
-  return info?.isDirectory() === true;
+  return info?.isDirectory() ?? false;
 }
 
 /**
@@ -75,7 +76,7 @@ export async function looseFiles(docsDir: string): Promise<string[]> {
  */
 export async function deleteLooseFile(docsDir: string, name: string): Promise<void> {
   if (!(await looseFiles(docsDir)).includes(name)) {
-    throw new Refusal(404, `no such file outside a folder: ${name}`);
+    throw new Refusal(HttpStatus.NotFound, `no such file outside a folder: ${name}`);
   }
   await rm(join(docsDir, name));
 }

@@ -11,6 +11,9 @@ import { GraphQLRequestError } from "@/lib/graphql";
 import { router } from "@/router";
 import "./index.css";
 
+/** The lowest HTTP status that says the server failed, not the request. */
+const FIRST_SERVER_FAULT = 500;
+
 /**
  * Whether an error is the server's refusal, which a retry would only repeat.
  *
@@ -18,7 +21,7 @@ import "./index.css";
  * @returns false for a server fault or a request that got no answer.
  */
 const isRefusal = (error: unknown) =>
-  (error instanceof ApiError && error.status < 500) ||
+  (error instanceof ApiError && error.status < FIRST_SERVER_FAULT) ||
   (error instanceof GraphQLRequestError && error.isRefusal);
 
 const queryClient = new QueryClient({
@@ -50,7 +53,9 @@ function App() {
 }
 
 const root = document.getElementById("root");
-if (!root) throw new Error("#root is missing from index.html");
+if (!root) {
+  throw new Error("#root is missing from index.html");
+}
 
 createRoot(root).render(
   <StrictMode>

@@ -27,6 +27,9 @@ const urlTransform = (url: string) =>
 
 const decode = (url: string, scheme: string) => decodeURIComponent(url.slice(scheme.length));
 
+/** How long an opened file's blob URL lives: enough for the tab or the download to have read it. */
+const BLOB_URL_MS = 60_000;
+
 /** Run after remark-gfm, which cubeui's `Markdown` always runs first. */
 const PLUGINS = [remarkWikilinks];
 
@@ -81,13 +84,17 @@ export function MarkdownPreview({
         );
       },
       img: ({ node, src, alt, ...props }) => {
-        if (typeof src !== "string" || !src) return <Missing label={alt} />;
+        if (typeof src !== "string" || !src) {
+          return <Missing label={alt} />;
+        }
         if (src.startsWith(WIKIEMBED)) {
           return <Embed from={path} target={decode(src, WIKIEMBED)} alt={alt} />;
         }
-        if (/^(https?:|data:)/.test(src)) return <img src={src} alt={alt} {...props} />;
+        if (/^(https?:|data:)/.test(src)) {
+          return <img src={src} alt={alt} {...props} />;
+        }
         const target = resolveDocLink(path, src);
-        return target ? <FileImage path={target} alt={alt} /> : <Missing label={alt || src} />;
+        return target ? <FileImage path={target} alt={alt} /> : <Missing label={alt ? alt : src} />;
       },
     }),
     [path, known],
@@ -162,8 +169,11 @@ function WikiLink({ from, target, label }: { from: string; target: string; label
       toast(`Nothing matches [[${target}]]`);
       return;
     }
-    if (isMarkdownPath(found.path)) void navigate(docTarget(found.path, found.anchor ?? undefined));
-    else void open(found.path);
+    if (isMarkdownPath(found.path)) {
+      void navigate(docTarget(found.path, found.anchor ?? undefined));
+    } else {
+      void open(found.path);
+    }
   };
   return (
     <a href={`#${encodeURIComponent(target)}`} onClick={go}>
@@ -223,7 +233,9 @@ function useOpenAttachment() {
     const name = path.split("/").pop() ?? "file";
     const type = INLINE[name.split(".").pop()?.toLowerCase() ?? ""];
     const tab = type ? window.open("", "_blank") : null;
-    if (tab) tab.opener = null;
+    if (tab) {
+      tab.opener = null;
+    }
     try {
       const blob = await client.fetchQuery(fileQuery(path));
       const url = URL.createObjectURL(type ? new Blob([blob], { type }) : blob);
@@ -235,8 +247,7 @@ function useOpenAttachment() {
         anchor.download = name;
         anchor.click();
       }
-      // Long enough for the tab or the download to have read it.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setTimeout(() => URL.revokeObjectURL(url), BLOB_URL_MS);
     } catch (error) {
       tab?.close();
       toast(`Could not open ${path}: ${error instanceof Error ? error.message : String(error)}`);
@@ -247,30 +258,41 @@ function useOpenAttachment() {
 /** `![[target]]`: an image is drawn, a document or another file is a link to it. */
 function Embed({ from, target, alt }: { from: string; target: string; alt: string | undefined }) {
   const resolved = useResolve(from, target);
+  const label = alt ? alt : target;
   if (resolved.isError) {
-    return <Missing label={alt || target} />;
+    return <Missing label={label} />;
   }
   if (resolved.data === null) {
     return (
       <span className={BROKEN} title={`Nothing in this folder matches ![[${target}]]`}>
-        {alt || target}
+        {label}
         <span className="sr-only"> (broken embed)</span>
       </span>
     );
   }
-  if (!resolved.data) return <Missing label={alt || target} busy />;
+  if (!resolved.data) {
+    return <Missing label={label} busy />;
+  }
   const { path, anchor } = resolved.data;
-  if (isImagePath(path)) return <FileImage path={path} alt={alt} />;
-  if (isMarkdownPath(path))
-    return <DocLink path={path} anchor={anchor ?? undefined} label={alt || target} />;
-  return <AttachmentLink path={path} label={alt || target} />;
+  if (isImagePath(path)) {
+    return <FileImage path={path} alt={alt} />;
+  }
+  if (isMarkdownPath(path)) {
+    return <DocLink path={path} anchor={anchor ?? undefined} label={label} />;
+  }
+  return <AttachmentLink path={path} label={label} />;
 }
 
 /** An image from a folder, shown from a blob URL. */
 function FileImage({ path, alt }: { path: string; alt: string | undefined }) {
   const file = useFileUrl(path);
-  if (file.isError) return <Missing label={alt || path} broken />;
-  if (!file.url) return <Missing label={alt || path} busy />;
+  const label = alt ? alt : path;
+  if (file.isError) {
+    return <Missing label={label} broken />;
+  }
+  if (!file.url) {
+    return <Missing label={label} busy />;
+  }
   return <img src={file.url} alt={alt ?? ""} />;
 }
 
@@ -290,7 +312,7 @@ function Missing({
         "rounded border border-dashed px-1.5 py-0.5 text-muted-foreground text-xs",
         broken && "border-destructive/60",
       )}
-      aria-busy={busy || undefined}
+      aria-busy={busy ? true : undefined}
     >
       {broken ? "missing image" : "image"}: {label}
     </span>

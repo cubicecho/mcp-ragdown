@@ -2,7 +2,10 @@ import { chmod, mkdir, unlink } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
 import { errorMessage, hasCode } from "../core/errors.ts";
-import { isRecord } from "../core/json.ts";
+import { isRecord, isTrue } from "../core/json.ts";
+
+/** Read and write for the owner of the socket, nothing for anyone else. */
+const SOCKET_MODE = 0o600;
 
 /**
  * One process per index is the primary: it writes the index and watches the folder. Every other
@@ -80,7 +83,7 @@ export function request(
         if (!isRecord(reply)) {
           throw new Error("it is not a JSON object");
         }
-        if (reply.ok === true) {
+        if (isTrue(reply.ok)) {
           resolve(reply.result);
         } else {
           reject(
@@ -139,7 +142,7 @@ function listen(server: Server, path: string): Promise<void> {
       server.off("error", reject);
       // The socket answers with the contents of the documents; in a shared /tmp that is nobody
       // else's.
-      chmod(path, 0o600).then(resolve, reject);
+      chmod(path, SOCKET_MODE).then(resolve, reject);
     });
   });
 }

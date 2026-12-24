@@ -65,7 +65,11 @@ await store.compact();
 // ---- probes: tokens that occur in exactly one chunk ----
 const df = new Map<string, number>();
 const per = items.map((it) => new Set(tokens(it.search)));
-for (const set of per) for (const t of set) df.set(t, (df.get(t) ?? 0) + 1);
+for (const set of per) {
+  for (const t of set) {
+    df.set(t, (df.get(t) ?? 0) + 1);
+  }
+}
 
 interface Probe {
   q: string;
@@ -77,8 +81,12 @@ items.forEach((it, i) => {
   const rare = [...(per[i] as Set<string>)]
     .filter((t) => df.get(t) === 1 && /^[\p{L}]/u.test(t))
     .sort((a, b) => b.length - a.length);
-  if (rare[0]) probes.push({ q: rare[0], goldId: it.id, kind: "single" });
-  if (rare[0] && rare[1]) probes.push({ q: `${rare[0]} ${rare[1]}`, goldId: it.id, kind: "pair" });
+  if (rare[0]) {
+    probes.push({ q: rare[0], goldId: it.id, kind: "single" });
+  }
+  if (rare[0] && rare[1]) {
+    probes.push({ q: `${rare[0]} ${rare[1]}`, goldId: it.id, kind: "pair" });
+  }
 });
 
 // ---- the two retrievers, separately, exactly as store.search runs them ----
@@ -149,7 +157,9 @@ const line = (name: string, get: (r: (typeof results)[0]) => number) => {
 };
 line("dense only", (r) => r.dense);
 line("lexical only", (r) => r.lex);
-for (const k of K_VALUES) line(`fused k=${k}`, (r) => r.fused[k] as number);
+for (const k of K_VALUES) {
+  line(`fused k=${k}`, (r) => r.fused[k] as number);
+}
 
 // The specific failure: lexical nailed it, fusion lost it.
 const buried = results.filter((r) => r.lex === 0 && !top(r.fused[60] as number, 8));

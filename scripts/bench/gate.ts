@@ -68,7 +68,9 @@ interface Row {
 const rows: Row[] = [];
 for (const q of onTopic) {
   const doc = bySlug.get(q.doc);
-  if (!doc) continue;
+  if (!doc) {
+    continue;
+  }
   // A chunk's heading carries the document title; `headingPath` is the part below it.
   const want = `${doc.title} › ${headingPath(doc, q.section as string)}`;
   // The hook asks for topK*2 and keeps topK, so the candidate list is the same one it sees.
@@ -111,7 +113,9 @@ for (const ratio of RATIOS) {
     const n = trim(row.sims);
     injected += n;
     const gold = row.gold.slice(0, n).some(Boolean);
-    if (gold) found++;
+    if (gold) {
+      found++;
+    }
     noise += row.gold.slice(0, n).filter((g) => !g).length;
   }
   const off = offRows.reduce((sum, sims) => sum + trim(sims), 0);

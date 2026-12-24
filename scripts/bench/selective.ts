@@ -21,7 +21,9 @@ const parentOf = (heading: string) => heading.split(" › ").slice(0, -1).join("
 /** Chunks whose parent heading has more than one child: the siblings a query has to choose between. */
 function hasSiblings(chunk: Chunk, all: Chunk[]): boolean {
   const parent = parentOf(chunk.heading);
-  if (!parent) return false;
+  if (!parent) {
+    return false;
+  }
   const children = new Set(
     all.filter((c) => parentOf(c.heading) === parent).map((c) => leaf(c.heading)),
   );
@@ -45,7 +47,9 @@ function textFor(variant: string, chunk: Chunk, all: Chunk[], tags: string[]): s
   if ((variant === "E1" || variant === "E4") && hasSiblings(chunk, all)) {
     text = `${text}\n\n(${leaf(chunk.heading)})`;
   }
-  if (variant === "E2") text = `${text}\n\n(${chunk.heading})`;
+  if (variant === "E2") {
+    text = `${text}\n\n(${chunk.heading})`;
+  }
   return text;
 }
 
@@ -68,7 +72,9 @@ for (const variant of VARIANTS) {
   for (const d of docs) {
     const base = chunkMarkdown(renderDoc(d, "md"), `${d.slug}.md`);
     const chunks = base.map((c) => ({ ...c, text: textFor(variant, c, base, d.tags) }));
-    for (const c of chunks) tokens += (tokr.encode(embeddingText(c)) as number[]).length;
+    for (const c of chunks) {
+      tokens += (tokr.encode(embeddingText(c)) as number[]).length;
+    }
     const vectors = await embedder.embed(chunks.map(embeddingText), "document");
     updates.push({
       path: d.slug,
@@ -126,14 +132,20 @@ for (const variant of VARIANTS) {
 // exact two-sided McNemar against A, on top-1 hits
 function mcnemar(b: number, c: number) {
   const n = b + c;
-  if (!n) return 1;
+  if (!n) {
+    return 1;
+  }
   const choose = (n: number, k: number) => {
     let r = 1;
-    for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i;
+    for (let i = 1; i <= k; i++) {
+      r = (r * (n - k + i)) / i;
+    }
     return r;
   };
   let p = 0;
-  for (let i = 0; i <= Math.min(b, c); i++) p += choose(n, i) / 2 ** n;
+  for (let i = 0; i <= Math.min(b, c); i++) {
+    p += choose(n, i) / 2 ** n;
+  }
   return Math.min(1, 2 * p);
 }
 const base = outcomes.A as boolean[];
@@ -143,8 +155,12 @@ for (const v of VARIANTS.slice(1)) {
   let b = 0;
   let c = 0;
   answerable.forEach((_, i) => {
-    if (base[i] && !o[i]) b++;
-    if (!base[i] && o[i]) c++;
+    if (base[i] && !o[i]) {
+      b++;
+    }
+    if (!base[i] && o[i]) {
+      c++;
+    }
   });
   tests[v] = { aOnly: b, vOnly: c, p: Number(mcnemar(b, c).toFixed(4)) };
   console.log(`A vs ${v}: A-only ${b}, ${v}-only ${c}, p=${mcnemar(b, c).toFixed(4)}`);

@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { hasCode } from "../core/errors.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { assertInFolder } from "../documents/resolve-path.ts";
 import { Scope } from "../documents/scope.ts";
 import { type ApiRequest, allow, required } from "./http-io.ts";
@@ -49,7 +50,7 @@ export async function handleFile(request: ApiRequest): Promise<void> {
   const full = await new Scope(rag).fileFor(path);
   const type = FILE_TYPES[extname(full).toLowerCase()] ?? "application/octet-stream";
   const info = await stat(full);
-  res.writeHead(200, {
+  res.writeHead(HttpStatus.Ok, {
     "content-type": type,
     "content-length": info.size,
     "cache-control": "no-cache",

@@ -18,14 +18,7 @@ import { cn, hasSlot, INSET_FOCUS_EDGE, type SlotNode } from "@/lib/utils";
  * rungs is a call site choosing the nearer one, not a case for a ninth rung.
  */
 export type SplitWidth =
-  | "auto"
-  | "sm"
-  | "md"
-  | "lg"
-  | "fifth"
-  | "two-fifths"
-  | "half"
-  | "two-thirds";
+  "auto" | "sm" | "md" | "lg" | "fifth" | "two-fifths" | "half" | "two-thirds";
 
 /**
  * The width below which the second pane stacks under the first instead of sitting beside it: a

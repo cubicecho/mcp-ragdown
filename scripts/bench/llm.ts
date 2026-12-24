@@ -75,7 +75,9 @@ async function chat(system: string, user: string, maxTokens: number, json = fals
         }),
         signal: AbortSignal.timeout(1_800_000),
       });
-      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      if (!res.ok) {
+        throw new Error(`${res.status} ${await res.text()}`);
+      }
       const body = (await res.json()) as ChatResponse;
       return {
         text: (body.choices?.[0]?.message?.content ?? "") as string,
@@ -86,7 +88,9 @@ async function chat(system: string, user: string, maxTokens: number, json = fals
         wallMs: Date.now() - t0,
       };
     } catch (error) {
-      if (attempt >= 3) throw error;
+      if (attempt >= 3) {
+        throw error;
+      }
       console.error("retry", String(error).slice(0, 200));
       await new Promise((r) => setTimeout(r, 5000 * (attempt + 1)));
     }
@@ -102,11 +106,14 @@ const norm = (s: string) =>
     .trim();
 function gradeQA(q: (typeof questions)[0], answer: string): boolean {
   const a = norm(answer);
-  if (q.section === null) return a.includes("not found");
+  if (q.section === null) {
+    return a.includes("not found");
+  }
   return q.gold.some((g) => {
     const gg = norm(g);
-    if (q.numeric)
+    if (q.numeric) {
       return new RegExp(`(^|[^0-9])${gg}([^0-9]|$)`).test(a) && !a.includes("not found");
+    }
     // a bare first name/word is not enough for people; the full value must be there
     return a.includes(gg);
   });
@@ -117,16 +124,24 @@ const htmlBalanced = (s: string) => {
   const voids = new Set(["meta", "br", "hr", "img", "input", "link"]);
   for (const m of s.matchAll(/<\/?([a-z0-9]+)[^>]*>/gi)) {
     const tag = (m[1] as string).toLowerCase();
-    if (voids.has(tag) || m[0].startsWith("<!")) continue;
+    if (voids.has(tag) || m[0].startsWith("<!")) {
+      continue;
+    }
     if (m[0].startsWith("</")) {
-      if (stack.pop() !== tag) return false;
-    } else stack.push(tag);
+      if (stack.pop() !== tag) {
+        return false;
+      }
+    } else {
+      stack.push(tag);
+    }
   }
   return stack.length === 0;
 };
 const flat = (s: string, f: Fmt) => {
   let x = s.replace(/\s+/g, " ").trim();
-  if (f === "html") x = x.replace(/>\s+</g, "><");
+  if (f === "html") {
+    x = x.replace(/>\s+</g, "><");
+  }
   return x;
 };
 function sectionSpan(text: string, f: Fmt, path: string[]): string {
@@ -143,7 +158,9 @@ function sectionSpan(text: string, f: Fmt, path: string[]): string {
   let start = 0;
   for (const h of path) {
     start = find(h, start);
-    if (start === -1) return "";
+    if (start === -1) {
+      return "";
+    }
   }
   const rest = text.slice(start);
   const next =
@@ -177,7 +194,9 @@ for (const cond of conds) {
     if (cond === "edit") {
       for (const e of sampleEdits) {
         const key = `${model}|edit|${f}|${e.id}`;
-        if (done.has(key)) continue;
+        if (done.has(key)) {
+          continue;
+        }
         const doc = bySlug.get(e.doc) as (typeof docs)[0];
         const before = renderDoc(doc, f);
         const r = await chat(
@@ -199,7 +218,9 @@ for (const cond of conds) {
             }
             after = after.replace(ed.old_string, () => ed.new_string);
           }
-          if (!(j.edits ?? []).length) applied = false;
+          if (!(j.edits ?? []).length) {
+            applied = false;
+          }
         } catch {
           parsed = false;
           applied = false;
@@ -238,17 +259,23 @@ for (const cond of conds) {
     const haystack = cond === "closed" ? "" : docs.map((d) => file(d.slug, f)).join("\n\n");
     for (const q of cond === "hard" ? hardQuestions : sampleQs) {
       const key = `${model}|${cond}|${f}|${q.id}`;
-      if (done.has(key)) continue;
+      if (done.has(key)) {
+        continue;
+      }
       let context: string;
       // Not "answer from memory": the same instructions, with the document set empty. Changing the
       // prompt as well would make the difference a prompt effect rather than a retrieval effect.
-      if (cond === "closed") context = "(no documents were provided)";
-      else if (cond === "oracle") context = file(q.doc, f);
-      else if (cond === "haystack" || cond === "hard") context = haystack;
-      else
+      if (cond === "closed") {
+        context = "(no documents were provided)";
+      } else if (cond === "oracle") {
+        context = file(q.doc, f);
+      } else if (cond === "haystack" || cond === "hard") {
+        context = haystack;
+      } else {
         context = (retrieved[f][q.id] as { path: string; heading: string; text: string }[])
           .map((h) => `=== ${h.path}.${f} › ${h.heading} ===\n${h.text}`)
           .join("\n\n");
+      }
       const r = await chat(QA_SYSTEM, `${context}\n\nQuestion: ${q.q}`, 48);
       const correct = gradeQA(q, r.text);
       record({

@@ -1,6 +1,10 @@
 import { breadcrumb } from "../documents/chunk.ts";
 import type { Hit } from "./store.ts";
 
+/** Decimals of a hit's similarity and score in JSON. */
+const SIMILARITY_DIGITS = 4;
+const SCORE_DIGITS = 5;
+
 /**
  * One block per hit, for pasting into a prompt. A hit longer than `maxChars` is cut, and the cut
  * always names the call that returns the rest: a model handed an unmarked fragment concludes the
@@ -35,8 +39,8 @@ export function hitJson(hit: Hit) {
     heading: hit.heading,
     line_start: hit.lineStart,
     line_end: hit.lineEnd,
-    similarity: Number(hit.similarity.toFixed(4)),
-    score: Number(hit.score.toFixed(5)),
+    similarity: Number(hit.similarity.toFixed(SIMILARITY_DIGITS)),
+    score: Number(hit.score.toFixed(SCORE_DIGITS)),
     sources: hit.sources,
     tags: hit.tags,
     modified: new Date(hit.mtimeMs).toISOString(),

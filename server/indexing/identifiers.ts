@@ -1,3 +1,5 @@
+import { defaults } from "../core/defaults.ts";
+
 /**
  * Names in a query: a quoted command, a key, a path, a flag. An embedding blurs them and BM25 finds
  * them exactly, so `Store.search` leans on BM25 for a query that holds one, and the hook keeps a
@@ -44,7 +46,13 @@ export function exactNames(query: string): string[] {
     // Quoted, a command, a URL, a version or a kebab-case name is exact as a whole; a word is not.
     return /^\p{L}+$/u.test(inner) ? [] : [inner];
   });
-  return [...new Set(names.map((name) => name.toLowerCase()).filter((name) => name.length >= 3))];
+  return [
+    ...new Set(
+      names
+        .map((name) => name.toLowerCase())
+        .filter((name) => name.length >= defaults.minNameChars),
+    ),
+  ];
 }
 
 /** Whether `text` holds one of `names` as a whole name, not inside a longer one. Case-insensitive. */

@@ -81,7 +81,9 @@ export function UploadDocs({ folder, title }: { folder: string; title: string })
     }
     setFiles((prev) => prev.filter((file) => file.state !== "done"));
 
-    if (uploaded.length > 0) toast(`Uploaded ${formatCount(uploaded.length, "file")}`, "positive");
+    if (uploaded.length > 0) {
+      toast(`Uploaded ${formatCount(uploaded.length, "file")}`, "positive");
+    }
     // Everything picked is in: close, and show the file when there is only one to show.
     if (uploaded.length === files.length) {
       reset(false);
@@ -491,8 +493,12 @@ export function RenameDoc({ path }: { path: string }) {
                 validators={{
                   onChange: ({ value: typed }) => {
                     const to = movedTo(typed);
-                    if (!to) return "A document needs a path.";
-                    if (to === current) return "That is where it is now.";
+                    if (!to) {
+                      return "A document needs a path.";
+                    }
+                    if (to === current) {
+                      return "That is where it is now.";
+                    }
                     return undefined;
                   },
                 }}

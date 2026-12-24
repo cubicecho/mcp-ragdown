@@ -9,6 +9,7 @@ import {
 import { createYoga } from "graphql-yoga";
 import { defaults } from "../core/defaults.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import type { DatabaseClient } from "../db/client.ts";
 import { isAuthorized } from "../serving/bearer-auth.ts";
 import { json, readJson } from "../serving/http-io.ts";
@@ -71,11 +72,11 @@ export function createGraphQLHandler(
         : defaults.maxBodyBytes;
       req.body = await readJson(req, maxBytes);
     } catch (error) {
-      if (!(error instanceof Refusal)) {
-        throw error;
+      if (error instanceof Refusal) {
+        json(res, error.status, { errors: [refusalError(error)] });
+        return;
       }
-      json(res, error.status, { errors: [refusalError(error)] });
-      return;
+      throw error;
     }
     await yoga(req, res);
   };
@@ -89,11 +90,11 @@ export function createGraphQLHandler(
  */
 function assertJsonPost(req: IncomingMessage): void {
   if (req.method !== "POST") {
-    throw new Refusal(405, "GraphQL is served over POST only");
+    throw new Refusal(HttpStatus.MethodNotAllowed, "GraphQL is served over POST only");
   }
   const [mediaType = ""] = (req.headers["content-type"] ?? "").split(";");
   const isJson = mediaType.trim().toLowerCase() === JSON_TYPE;
   if (!isJson) {
-    throw new Refusal(415, `The body must be ${JSON_TYPE}`);
+    throw new Refusal(HttpStatus.UnsupportedMediaType, `The body must be ${JSON_TYPE}`);
   }
 }

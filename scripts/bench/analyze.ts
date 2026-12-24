@@ -12,15 +12,21 @@ const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
 // exact two-sided McNemar on discordant pairs
 function mcnemar(b: number, c: number) {
   const n = b + c;
-  if (n === 0) return 1;
+  if (n === 0) {
+    return 1;
+  }
   const k = Math.min(b, c);
   let p = 0;
   const choose = (n: number, k: number) => {
     let r = 1;
-    for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i;
+    for (let i = 1; i <= k; i++) {
+      r = (r * (n - k + i)) / i;
+    }
     return r;
   };
-  for (let i = 0; i <= k; i++) p += choose(n, i) / 2 ** n;
+  for (let i = 0; i <= k; i++) {
+    p += choose(n, i) / 2 ** n;
+  }
   return Math.min(1, 2 * p);
 }
 
@@ -29,7 +35,9 @@ const models = [...new Set(rows.map((r) => r.model))];
 for (const model of models) {
   for (const cond of ["oracle", "retrieved", "haystack", "edit"]) {
     const sub = rows.filter((r) => r.model === model && r.cond === cond);
-    if (!sub.length) continue;
+    if (!sub.length) {
+      continue;
+    }
     const byF: Record<string, typeof sub> = {};
     for (const r of sub) {
       const group = byF[r.f] ?? [];
@@ -69,9 +77,15 @@ for (const model of models) {
       let b = 0,
         c = 0;
       for (const r of byF[other] ?? []) {
-        if (!a.has(r.id)) continue;
-        if (a.get(r.id) && !ok(r)) b++;
-        if (!a.get(r.id) && ok(r)) c++;
+        if (!a.has(r.id)) {
+          continue;
+        }
+        if (a.get(r.id) && !ok(r)) {
+          b++;
+        }
+        if (!a.get(r.id) && ok(r)) {
+          c++;
+        }
       }
       summary.push({
         model,
@@ -84,7 +98,9 @@ for (const model of models) {
     }
   }
 }
-for (const s of summary) console.log(JSON.stringify(s));
+for (const s of summary) {
+  console.log(JSON.stringify(s));
+}
 writeFileSync(join(here, "summary.json"), JSON.stringify(summary, null, 2));
 const wrong = rows
   .filter((r) => r.cond !== "edit" && !r.correct)

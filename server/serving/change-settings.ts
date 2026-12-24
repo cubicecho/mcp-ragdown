@@ -2,6 +2,7 @@ import type { Config } from "../core/config.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
 import { applyChanges, applySettings, type SettingsChanges } from "../core/server-settings.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import type { DatabaseClient } from "../db/client.ts";
 import { saveSettings } from "../db/settings-store.ts";
 import { createEmbedder } from "../indexing/embedder.ts";
@@ -67,12 +68,12 @@ async function changeSettings(
   if (embedder !== config.embedder) {
     if (rag.role !== "primary") {
       throw new Refusal(
-        409,
+        HttpStatus.Conflict,
         "this process only reads the index: change the embedder where it is built",
       );
     }
     const loaded = await createEmbedder({ ...config, embedder }).catch((error: unknown) => {
-      throw new Refusal(400, errorMessage(error));
+      throw new Refusal(HttpStatus.BadRequest, errorMessage(error));
     });
     await saveSettings(client, saved);
     applySettings(config, saved);

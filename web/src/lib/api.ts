@@ -1,5 +1,8 @@
 import { getToken, requireAuth } from "@/lib/auth";
 
+/** The HTTP status of a request whose token is missing or wrong. */
+const UNAUTHORIZED = 401;
+
 /**
  * A top-level directory of the docs directory, from `GET /api/folders`. `name` is the directory
  * and the URL segment; `title` is the name until one is saved.
@@ -79,13 +82,17 @@ export interface QueryLogSummary {
 async function send(path: string, init: { method?: string; body?: unknown } = {}) {
   const token = getToken();
   const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
-  if (init.body !== undefined) headers["content-type"] = "application/json";
+  if (init.body !== undefined) {
+    headers["content-type"] = "application/json";
+  }
   const response = await fetch(path, {
     method: init.method ?? "GET",
     headers,
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
-  if (response.status === 401) requireAuth();
+  if (response.status === UNAUTHORIZED) {
+    requireAuth();
+  }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: unknown };
     throw new ApiError(
@@ -104,7 +111,9 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
 function query(params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") search.set(key, String(value));
+    if (value !== undefined && value !== "") {
+      search.set(key, String(value));
+    }
   }
   const text = search.toString();
   return text ? `?${text}` : "";

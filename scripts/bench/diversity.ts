@@ -81,9 +81,13 @@ type Gold = { path: string; heading: string }[];
 type Query = { q: string; multi: boolean; gold: Gold };
 const queries: Query[] = [];
 for (const q of [...questions, ...hardQuestions]) {
-  if (!q.section || !q.doc || q.type === "unanswerable") continue;
+  if (!q.section || !q.doc || q.type === "unanswerable") {
+    continue;
+  }
   const d = docs.find((x) => x.slug === q.doc);
-  if (!d) continue;
+  if (!d) {
+    continue;
+  }
   queries.push({
     q: q.q,
     multi: false,
@@ -98,12 +102,16 @@ const facts = docs.map((d) => ({
   ),
 }));
 for (const q of hardQuestions) {
-  if (q.type !== "count-table" && q.type !== "count-list") continue;
+  if (q.type !== "count-table" && q.type !== "count-list") {
+    continue;
+  }
   const spans =
     q.type === "count-table"
       ? facts.filter((x) => q.q.includes(`the ${x.team} team`))
       : facts.filter((x) => x.deps.some((dep) => q.q.includes(` list ${dep} `)));
-  if (spans.length < 2) continue;
+  if (spans.length < 2) {
+    continue;
+  }
   queries.push({
     q: q.q,
     multi: true,
@@ -145,15 +153,25 @@ for (const query of queries) {
     const w = defaults.namedQueryDenseWeight;
     const d = normalise(dense.map((r) => 1 - r._distance));
     const l = normalise(lexical.map((r) => r._score));
-    for (const [i, r] of dense.entries()) add(r.id, w * (d[i] as number));
-    for (const [i, r] of lexical.entries()) add(r.id, (1 - w) * (l[i] as number));
+    for (const [i, r] of dense.entries()) {
+      add(r.id, w * (d[i] as number));
+    }
+    for (const [i, r] of lexical.entries()) {
+      add(r.id, (1 - w) * (l[i] as number));
+    }
   } else {
-    for (const [i, r] of dense.entries()) add(r.id, 1 / (K + i + 1));
-    for (const [i, r] of lexical.entries()) add(r.id, 1 / (K + i + 1));
+    for (const [i, r] of dense.entries()) {
+      add(r.id, 1 / (K + i + 1));
+    }
+    for (const [i, r] of lexical.entries()) {
+      add(r.id, 1 / (K + i + 1));
+    }
   }
   const ids = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
   const shipped = (await store.search(query.q, LIMIT)).map((hit) => hit.id);
-  if (ids.slice(0, LIMIT).join() === shipped.join()) reproduced++;
+  if (ids.slice(0, LIMIT).join() === shipped.join()) {
+    reproduced++;
+  }
   fused.push({ query, vector: vector as Float32Array, ids, score });
 }
 
@@ -245,11 +263,19 @@ for (const [name, variant] of Object.entries(variants)) {
   for (const f of single) {
     const ids = variant.top(f);
     const rank = ids.findIndex((id) => isGold(id, f.query.gold));
-    if (rank === 0) first++;
-    if (rank >= 0 && rank < 4) top4++;
-    if (rank >= 0) top8++;
+    if (rank === 0) {
+      first++;
+    }
+    if (rank >= 0 && rank < 4) {
+      top4++;
+    }
+    if (rank >= 0) {
+      top8++;
+    }
     const block = hook(ids, f, variant.hookCap);
-    if (block.some((id) => isGold(id, f.query.gold))) injected++;
+    if (block.some((id) => isGold(id, f.query.gold))) {
+      injected++;
+    }
     other += block.filter((id) => !isGold(id, f.query.gold)).length;
   }
   let docs4 = 0;

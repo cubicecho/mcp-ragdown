@@ -15,8 +15,9 @@
       try {
         const legacy = localStorage.getItem("ragdown.theme");
         if (legacy !== null) {
-          if (localStorage.getItem("cubeui-theme") === null)
+          if (localStorage.getItem("cubeui-theme") === null) {
             localStorage.setItem("cubeui-theme", legacy);
+          }
           localStorage.removeItem("ragdown.theme");
         }
         const t = localStorage.getItem("cubeui-theme");

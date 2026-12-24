@@ -9,6 +9,7 @@ import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { Root } from "../documents/root.ts";
 import { openScope } from "../documents/scope.ts";
 import type { Folders } from "../folders/folders.ts";
@@ -115,7 +116,7 @@ export function mcpEndpoints(
       // a 401 that does not say whether the path names a folder.
       const discovered = await keylessDiscoverFactory(deps, path, req);
       if (!discovered) {
-        json(res, 401, { error: "Unauthorized" });
+        json(res, HttpStatus.Unauthorized, { error: "Unauthorized" });
         return;
       }
       await door.serve(req, res, discovered);
@@ -125,7 +126,7 @@ export function mcpEndpoints(
     const dir = scopeDir(path);
     const name = dir.split("/").find(Boolean);
     if (!name && !config.rootMcp) {
-      json(res, 404, { error: NO_ROOT });
+      json(res, HttpStatus.NotFound, { error: NO_ROOT });
       return;
     }
     // Every method, not only POST: a 2025-era client opens a GET for the SSE stream and sends
@@ -134,7 +135,7 @@ export function mcpEndpoints(
       ? await folderFactory(rag, folders, dir, name)
       : mcpServerFactory(new Root(rag, folders, onFolderMade), config);
     if (!factory) {
-      json(res, 404, { error: NO_MCP_FOLDER });
+      json(res, HttpStatus.NotFound, { error: NO_MCP_FOLDER });
       return;
     }
     await door.serve(req, res, factory);
@@ -164,21 +165,22 @@ async function keylessDiscoverFactory(
   // A stranger is told nothing of a database that does not answer: it is the same 401.
   const folder =
     segments.length === 1 ? await folders.find(name).catch(() => undefined) : undefined;
-  const isDoor = isRoot || folder?.mcp === true;
+  const isDoor = isRoot || (folder?.mcp ?? false);
   const declared = Number(req.headers["content-length"] ?? 0);
   const isSmall = declared <= defaults.maxKeylessBodyBytes;
   if (!isDoor || req.method !== "POST" || !isSmall) {
     return undefined;
   }
   req.body = await readJson(req, defaults.maxKeylessBodyBytes).catch(() => undefined);
-  if (!(await isKeylessDiscover(req))) {
+  const isDiscover = await isKeylessDiscover(req);
+  if (!isDiscover) {
     return undefined;
   }
   if (folder) {
     const scope = ready.then(async (rag) => {
       const opened = await openScope(rag, folder.name);
       if (!opened) {
-        throw new Refusal(404, NO_MCP_FOLDER);
+        throw new Refusal(HttpStatus.NotFound, NO_MCP_FOLDER);
       }
       return opened;
     });

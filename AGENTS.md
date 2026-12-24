@@ -155,6 +155,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `server-settings.ts`: the server settings the web UI saves: checking them, and laying them over
     the environment's. `serve` only.
   - `defaults.ts`: every tunable number, frozen, importing nothing. A new one goes here.
+  - `vocabulary.ts`: `HttpStatus`, the only list of the statuses the server answers with. Its own
+    rather than server-kit's, whose `/http` entry loads drizzle-orm, which `stdio` must not need.
   - `refusal.ts`: `Refusal`, the error a caller caused, with its HTTP status. `errors.ts`,
     `json.ts`, `write-atomic.ts` and `content-hash.ts` (a document's hash, and the short one an
     agent is shown) are single small helpers.
@@ -177,6 +179,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `opencode/ragdown/`: an OpenCode plugin, plain dependency-free JavaScript, with its own small
     MCP client over `fetch` (mcp-skills-manager's) calling `ragdown_context`. Tested against a real
     `serve` in the same test file.
+- `biome.json` and `negation.grit`, the lint rules. The plugin reports `x === false`, `x === true` and
+  a `!` in front of a parenthesis.
 - `Dockerfile`: model baked in, unused native binaries pruned. `serve` is the entrypoint.
 
 ## Network discovery
@@ -201,6 +205,18 @@ The library needs zod 4, which is why the MCP tool schemas are zod 4 too.
 - MCP goes through `@cubicecho/mcp-host` (the `cubicecho-mcp` skill): import SDK types and values
   from it, never from `@modelcontextprotocol/*`, and run every MCP test on both eras with
   `BOTH_ERAS` from `@cubicecho/mcp-host/testing`.
+- Turn a lint rule on as an error: CI lets a warning pass. An exception for a path is an
+  override in `biome.json`; these are all of them:
+  - The files the cubeui registry owns are not linted, since a reinstall undoes an edit. They sit
+    beside the app's own in `web/src/components` and `web/src/lib`, so each is listed by name: add
+    a file there when you add it from the registry.
+  - `noMagicNumbers` is off in `tests/` and `scripts/bench/`, where a number belongs to its case.
+  - `useHookAtTopLevel` and `noComponentHookFactories` are off in `server/`, `src/` and `tests/`,
+    which have no React.
+- Where an empty string counts as missing, write the test out (`title ? title : null`): the linter
+  reports `||`, and `??` would keep the empty string.
+- A flag the server reads from JSON nobody has checked is on only when `isTrue()` (`core/json.ts`)
+  says so.
 - A tool failure is an `isError` result, never a thrown transport error.
 - Log to stderr only, prefixed `[ragdown]`, `[indexer]` or `[store]`. On `stdio`, stdout is the
   protocol.

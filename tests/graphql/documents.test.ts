@@ -217,6 +217,14 @@ describe("searchDocuments", () => {
     ]);
   });
 
+  it("counts an empty tag as none", async () => {
+    const t = await serve({ RAGDOWN_QUERY_LOG: "true" });
+    const { data } = await t.ask(SEARCH, { folder: "ops", query: "postgres", tag: "" });
+    expect(data.searchDocuments).toEqual([expect.objectContaining({ path: "ops/backups.md" })]);
+    const log = await readFile(join(t.config.dataDir, "query-log.jsonl"), "utf8");
+    expect(JSON.parse(log)).not.toHaveProperty("filters");
+  });
+
   it("holds topK to its range, and refuses an unknown folder and an empty query", async () => {
     const t = await serve();
     await t.write("ops/two.md", "# Two\n\npostgres again");

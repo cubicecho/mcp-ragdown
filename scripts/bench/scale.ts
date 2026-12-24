@@ -57,7 +57,9 @@ export function jitter(base: Float32Array, sigma: number): Float32Array {
     norm += (v[j] as number) ** 2;
   }
   norm = Math.sqrt(norm);
-  for (let j = 0; j < v.length; j++) v[j] = (v[j] as number) / norm;
+  for (let j = 0; j < v.length; j++) {
+    v[j] = (v[j] as number) / norm;
+  }
   return v;
 }
 
@@ -84,14 +86,20 @@ export function truth(
   const n = flat.length / dim;
   const best: [number, number][] = [];
   for (let i = 0; i < n; i++) {
-    if (folder !== undefined && i % FOLDERS !== folder) continue;
+    if (folder !== undefined && i % FOLDERS !== folder) {
+      continue;
+    }
     let dot = 0;
     const o = i * dim;
-    for (let j = 0; j < dim; j++) dot += (flat[o + j] as number) * (q[j] as number);
+    for (let j = 0; j < dim; j++) {
+      dot += (flat[o + j] as number) * (q[j] as number);
+    }
     if (best.length < k || dot > (best[best.length - 1] as [number, number])[1]) {
       best.push([i, dot]);
       best.sort((a, b) => b[1] - a[1]);
-      if (best.length > k) best.pop();
+      if (best.length > k) {
+        best.pop();
+      }
     }
   }
   return best.map(([i]) => i);
@@ -140,7 +148,11 @@ export async function interleaved<T>(
   warmup: number,
   budgetMs = Number.POSITIVE_INFINITY,
 ): Promise<{ timings: Timing[]; outputs: T[][] }> {
-  for (let i = 0; i < warmup; i++) for (const run of runs) await run(i);
+  for (let i = 0; i < warmup; i++) {
+    for (const run of runs) {
+      await run(i);
+    }
+  }
   const ms = runs.map((): number[] => []);
   const outputs = runs.map((): T[] => []);
   const began = performance.now();
@@ -151,7 +163,9 @@ export async function interleaved<T>(
       (outputs[j] as T[])[i] = await (runs[j] as (i: number) => Promise<T>)(i);
       (ms[j] as number[]).push(performance.now() - started);
     }
-    if (i >= 49 && performance.now() - began > budgetMs) break;
+    if (i >= 49 && performance.now() - began > budgetMs) {
+      break;
+    }
   }
   return { timings: ms.map(summarize), outputs };
 }

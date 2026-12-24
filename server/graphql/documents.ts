@@ -1,6 +1,7 @@
 import { extendSchema, type GraphQLSchema, parse } from "graphql";
 import { defaults } from "../core/defaults.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { assertInFolder } from "../documents/resolve-path.ts";
 import { Scope } from "../documents/scope.ts";
 import { hasFolder } from "../folders/folder-directories.ts";
@@ -285,11 +286,11 @@ async function searchDocuments({ ready, config }: Context, args: SearchArgs) {
   const { folder, query } = args;
   const isBlank = query.trim() === "";
   if (isBlank) {
-    throw new Refusal(400, "query is empty");
+    throw new Refusal(HttpStatus.BadRequest, "query is empty");
   }
   await assertFolder(config.docsDir, folder);
   const rag = await ready;
-  const tag = args.tag || undefined;
+  const tag = args.tag ? args.tag : undefined;
   const started = performance.now();
   const hits = await new Scope(rag, folder).recall(query, hitCount(args.topK), { tag });
   rag.queryLog.search({
@@ -344,7 +345,7 @@ async function documentContext({ ready, config }: Context, args: ContextArgs) {
     const value = settings[key];
     const error = value === undefined ? undefined : hookValueError(key, value);
     if (error) {
-      throw new Refusal(400, error);
+      throw new Refusal(HttpStatus.BadRequest, error);
     }
   }
   await assertFolder(config.docsDir, folder);
@@ -406,7 +407,10 @@ async function writeDocument({ ready, config }: Context, args: WriteArgs) {
   await assertInFolder(config.docsDir, path);
   const isTooLarge = Buffer.byteLength(text) > defaults.maxUploadBytes;
   if (isTooLarge) {
-    throw new Refusal(413, `a document can be at most ${defaults.maxUploadBytes} bytes: ${path}`);
+    throw new Refusal(
+      HttpStatus.PayloadTooLarge,
+      `a document can be at most ${defaults.maxUploadBytes} bytes: ${path}`,
+    );
   }
   const root = new Scope(await ready);
   return root.writeDocument(path, text, overwrite ?? false, baseHash ?? undefined);
@@ -445,7 +449,10 @@ async function moveDocument(
   const folder = await assertInFolder(config.docsDir, from);
   const isWithinFolder = (await assertInFolder(config.docsDir, to)) === folder;
   if (!isWithinFolder) {
-    throw new Refusal(400, "a move stays within its folder: links do not cross folders");
+    throw new Refusal(
+      HttpStatus.BadRequest,
+      "a move stays within its folder: links do not cross folders",
+    );
   }
   const scope = new Scope(await ready, folder);
   const moved = await scope.move(from.slice(folder.length + 1), to.slice(folder.length + 1));
@@ -464,7 +471,8 @@ async function moveDocument(
  * @throws {@link Refusal} If there is no such folder.
  */
 async function assertFolder(docsDir: string, name: string): Promise<void> {
-  if (!(await hasFolder(docsDir, name))) {
-    throw new Refusal(404, `no such folder: ${name}`);
+  const isFolder = await hasFolder(docsDir, name);
+  if (!isFolder) {
+    throw new Refusal(HttpStatus.NotFound, `no such folder: ${name}`);
   }
 }

@@ -40,7 +40,9 @@ for (const type of [...types, "ALL"]) {
   const set = type === "ALL" ? ids : ids.filter((id) => (closed.get(id) as Row).type === type);
   const c = set.filter((id) => (closed.get(id) as Row).correct).length;
   const o = set.filter((id) => (open.get(id) as Row).correct).length;
-  if (type === "ALL") Object.assign(totals, { n: set.length, c, o });
+  if (type === "ALL") {
+    Object.assign(totals, { n: set.length, c, o });
+  }
   const delta = set.length ? (100 * (o - c)) / set.length : 0;
   console.log(
     `${type.padEnd(15)} ${String(set.length).padStart(3)} ${pct(c, set.length).padStart(8)} ` +

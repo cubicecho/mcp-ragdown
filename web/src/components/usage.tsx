@@ -111,8 +111,11 @@ export function UsageSection() {
   );
 }
 
+/** What a ratio is multiplied by to read as a percentage. */
+const PERCENT = 100;
+
 const percent = (part: number, whole: number) =>
-  whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
+  whole > 0 ? `${Math.round((part / whole) * PERCENT)}%` : "—";
 
 function OverviewCard({ summary, loading }: { summary: Summary | undefined; loading: boolean }) {
   return (

@@ -37,7 +37,9 @@ export function wikilinkOptions(documents: readonly string[]): Completion[] {
 function wikilinkSource(options: readonly Completion[]) {
   return (context: CompletionContext): CompletionResult | null => {
     const before = context.matchBefore(/\[\[[^\]|#\n]*$/);
-    if (!before) return null;
+    if (!before) {
+      return null;
+    }
     const after = context.state.sliceDoc(context.pos, context.pos + 2);
     return {
       from: before.from + 2,

@@ -97,14 +97,18 @@ async function chat(user: string) {
         }),
         signal: AbortSignal.timeout(1_800_000),
       });
-      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      if (!res.ok) {
+        throw new Error(`${res.status} ${await res.text()}`);
+      }
       const body = (await res.json()) as ChatResponse;
       return {
         text: (body.choices?.[0]?.message?.content ?? "") as string,
         promptTokens: body.usage?.prompt_tokens as number,
       };
     } catch (error) {
-      if (attempt >= 3) throw error;
+      if (attempt >= 3) {
+        throw error;
+      }
       console.error("retry", String(error).slice(0, 200));
       await new Promise((r) => setTimeout(r, 5000 * (attempt + 1)));
     }
@@ -166,7 +170,9 @@ const recall = conds.includes("retrieved") ? await retriever() : undefined;
 for (const cond of conds) {
   for (const p of probes) {
     const key = `${model}|${cond}|${p.id}`;
-    if (done.has(key)) continue;
+    if (done.has(key)) {
+      continue;
+    }
     const context =
       cond === "closed"
         ? "(no documents were provided)"

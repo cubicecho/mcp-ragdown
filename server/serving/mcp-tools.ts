@@ -12,6 +12,7 @@ import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { FIELD_KEY } from "../documents/chunk.ts";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
@@ -181,7 +182,7 @@ function registerTools(
         "Hybrid (semantic + keyword) search over the user's Markdown documents. Returns the most relevant sections with file path, line range, heading breadcrumb and cosine similarity (above ~0.8 is usually on topic) and the day the file last changed. A section of a document an agent wrote says so. Use it before answering anything the documents may cover; follow up with ragdown_read_doc for the surrounding text.",
       inputSchema: fields(onlyFolder, {
         query: z.string().min(1).describe("What to look for, as a question or keywords"),
-        top_k: z.number().int().min(1).max(defaults.maxTopK).default(8),
+        top_k: z.number().int().min(1).max(defaults.maxTopK).default(defaults.recallTopK),
         path_prefix: z
           .string()
           .optional()
@@ -398,7 +399,7 @@ function registerTools(
           .optional()
           .describe("Only documents written in this conversation, as ragdown_remember recorded it"),
         sort: z.enum(["path", "recent"]).default("path"),
-        limit: z.number().int().min(1).max(1000).default(100),
+        limit: z.number().int().min(1).max(defaults.maxListLimit).default(defaults.listLimit),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -753,7 +754,7 @@ function parseDate(name: string, value: string | undefined): number | undefined 
   const ms = ISO_DATE.test(value) ? Date.parse(utc) : Number.NaN;
   if (Number.isNaN(ms)) {
     throw new Refusal(
-      400,
+      HttpStatus.BadRequest,
       `${name} must be a date such as 2026-12-01, or a date and time such as 2026-12-01T09:00:00Z`,
     );
   }
@@ -774,7 +775,7 @@ function frontmatterFilter(
   const badKey = Object.keys(fields).find((key) => !FIELD_KEY.test(key.trim()));
   if (badKey !== undefined) {
     throw new Refusal(
-      400,
+      HttpStatus.BadRequest,
       `frontmatter keys are letters, digits, _ and -, so ${JSON.stringify(badKey)} matches no document`,
     );
   }

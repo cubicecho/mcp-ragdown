@@ -5,6 +5,9 @@ import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { isRecord } from "../core/json.ts";
 
+/** What a `RAGDOWN_EMBEDDER` that names a model of the embedding endpoint starts with. */
+const ENDPOINT_PREFIX = "openai:";
+
 /** What turns text into vectors: a local model, an OpenAI-compatible endpoint, or the test hash. */
 export interface Embedder {
   /** Recorded in the index; a different name on the next start rebuilds it. */
@@ -30,8 +33,12 @@ export async function createEmbedder(config: Config): Promise<Embedder> {
   if (spec === "hash") {
     return new HashEmbedder();
   }
-  if (spec.startsWith("openai:")) {
-    return OpenAiEmbedder.probe(config.embeddingUrl, spec.slice(7), config.embeddingApiKey);
+  if (spec.startsWith(ENDPOINT_PREFIX)) {
+    return OpenAiEmbedder.probe(
+      config.embeddingUrl,
+      spec.slice(ENDPOINT_PREFIX.length),
+      config.embeddingApiKey,
+    );
   }
   throw new Error(
     `RAGDOWN_EMBEDDER must be ${Object.keys(LOCAL_MODELS).join(", ")}, hash or openai:<model>, got "${spec}"`,
@@ -201,7 +208,7 @@ class OpenAiEmbedder implements Embedder {
     this.model = model;
     this.apiKey = apiKey;
     this.dim = dim;
-    this.name = `openai:${model}@${dim}`;
+    this.name = `${ENDPOINT_PREFIX}${model}@${dim}`;
   }
 
   static async probe(url: string, model: string, apiKey?: string): Promise<OpenAiEmbedder> {
@@ -214,13 +221,13 @@ class OpenAiEmbedder implements Embedder {
 
   async embed(texts: string[]): Promise<Float32Array[]> {
     const out: Float32Array[] = [];
-    for (let i = 0; i < texts.length; i += 64) {
+    for (let i = 0; i < texts.length; i += defaults.endpointEmbedBatch) {
       out.push(
         ...(await OpenAiEmbedder.request(
           this.url,
           this.model,
           this.apiKey,
-          texts.slice(i, i + 64),
+          texts.slice(i, i + defaults.endpointEmbedBatch),
         )),
       );
     }

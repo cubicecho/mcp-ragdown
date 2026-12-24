@@ -12,7 +12,9 @@ import { useBacklinks } from "@/lib/queries";
 export function Backlinks({ folder, path }: { folder: string; path: string }) {
   const backlinks = useBacklinks(path);
   const linking = backlinks.data ?? [];
-  if (linking.length === 0) return null;
+  if (linking.length === 0) {
+    return null;
+  }
   return (
     <Section
       className="mt-10 border-border border-t pt-6"

@@ -1,6 +1,7 @@
 import { defaults } from "../core/defaults.ts";
 import { isRecord } from "../core/json.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { scoreScale } from "../indexing/embedder.ts";
 
 /** The defaults `ragdown_context` runs with once every layer has had its say. */
@@ -79,7 +80,7 @@ export function readHookOverrides(raw: unknown): HookOverrides {
  */
 export function parseHookChanges(raw: unknown): HookChanges {
   if (!isRecord(raw)) {
-    throw new Refusal(400, "hook must be an object");
+    throw new Refusal(HttpStatus.BadRequest, "hook must be an object");
   }
   const changes: HookChanges = {};
   for (const key of HOOK_KEYS) {
@@ -88,11 +89,11 @@ export function parseHookChanges(raw: unknown): HookChanges {
       continue;
     }
     if (value !== null && typeof value !== "number") {
-      throw new Refusal(400, `${key} must be a number`);
+      throw new Refusal(HttpStatus.BadRequest, `${key} must be a number`);
     }
     const error = value === null ? undefined : hookValueError(key, value);
     if (error) {
-      throw new Refusal(400, error);
+      throw new Refusal(HttpStatus.BadRequest, error);
     }
     changes[key] = value;
   }

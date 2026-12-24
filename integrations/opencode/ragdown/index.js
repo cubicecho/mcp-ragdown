@@ -155,7 +155,7 @@ async function callContext(options, args) {
       name,
       arguments: { ...passed, ...args, format: "text" },
     });
-    if (result.isError === true) {
+    if (result.isError) {
       throw new Error(
         result.content?.find((block) => block.type === "text")?.text ?? `${name} failed`,
       );
@@ -243,7 +243,7 @@ export default {
     }
     return {
       "chat.message": async (input, output) => {
-        const part = output.parts.find((p) => p.type === "text" && p.synthetic !== true);
+        const part = output.parts.find((p) => p.type === "text" && !p.synthetic);
         if (part === undefined) {
           return;
         }

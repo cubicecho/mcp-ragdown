@@ -72,7 +72,9 @@ export function blockOf<K extends Block["k"]>(
   kind: K,
 ): Extract<Block, { k: K }> {
   const index = doc.sections.findIndex((s) => s.key === key);
-  if (index === -1) throw new Error(`${doc.slug}: no section ${key}`);
+  if (index === -1) {
+    throw new Error(`${doc.slug}: no section ${key}`);
+  }
   return blockAt(doc, index, block, kind);
 }
 
@@ -86,7 +88,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 function inline(c: Inline, f: Fmt): string {
   return c
     .map((x) => {
-      if (f === "md")
+      if (f === "md") {
         return x.t === "strong"
           ? `**${x.v}**`
           : x.t === "code"
@@ -94,7 +96,8 @@ function inline(c: Inline, f: Fmt): string {
             : x.t === "link"
               ? `[[${x.v}]]`
               : x.v;
-      if (f === "html")
+      }
+      if (f === "html") {
         return x.t === "strong"
           ? `<strong>${esc(x.v)}</strong>`
           : x.t === "code"
@@ -102,6 +105,7 @@ function inline(c: Inline, f: Fmt): string {
             : x.t === "link"
               ? `<a href="${esc(x.v)}.html">${esc(x.v)}</a>`
               : esc(x.v);
+      }
       return x.v;
     })
     .join("");
@@ -110,8 +114,9 @@ function inline(c: Inline, f: Fmt): string {
 export function renderBlocks(blocks: Block[], f: Fmt, ind = ""): string {
   const out: string[] = [];
   for (const b of blocks) {
-    if (b.k === "p") out.push(f === "html" ? `${ind}<p>${inline(b.c, f)}</p>` : inline(b.c, f));
-    else if (b.k === "table") {
+    if (b.k === "p") {
+      out.push(f === "html" ? `${ind}<p>${inline(b.c, f)}</p>` : inline(b.c, f));
+    } else if (b.k === "table") {
       if (f === "md") {
         out.push(
           [
@@ -145,7 +150,7 @@ export function renderBlocks(blocks: Block[], f: Fmt, ind = ""): string {
         out.push([b.head.join("\t"), ...b.rows.map((r) => r.join("\t"))].join("\n"));
       }
     } else if (b.k === "ol") {
-      if (f === "html")
+      if (f === "html") {
         out.push(
           [
             `${ind}<ol>`,
@@ -153,37 +158,46 @@ export function renderBlocks(blocks: Block[], f: Fmt, ind = ""): string {
             `${ind}</ol>`,
           ].join("\n"),
         );
-      else out.push(b.items.map((it, i) => `${i + 1}. ${inline(it, f)}`).join("\n"));
+      } else {
+        out.push(b.items.map((it, i) => `${i + 1}. ${inline(it, f)}`).join("\n"));
+      }
     } else if (b.k === "deps") {
-      if (f === "md")
+      if (f === "md") {
         out.push(
           b.items
             .map((d) => [`- **${d.name}**`, ...d.kv.map(([k, v]) => `  - ${k}: ${v}`)].join("\n"))
             .join("\n"),
         );
-      else if (f === "html") {
+      } else if (f === "html") {
         const lines = [`${ind}<ul>`];
         for (const d of b.items) {
           lines.push(`${ind}  <li>`, `${ind}    <strong>${esc(d.name)}</strong>`, `${ind}    <dl>`);
-          for (const [k, v] of d.kv) lines.push(`${ind}      <dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
+          for (const [k, v] of d.kv) {
+            lines.push(`${ind}      <dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
+          }
           lines.push(`${ind}    </dl>`, `${ind}  </li>`);
         }
         lines.push(`${ind}</ul>`);
         out.push(lines.join("\n"));
-      } else
+      } else {
         out.push(
           b.items
             .map((d) => [d.name, ...d.kv.map(([k, v]) => `  ${k}: ${v}`)].join("\n"))
             .join("\n"),
         );
+      }
     } else if (b.k === "code") {
-      if (f === "md") out.push(`\`\`\`${b.lang}\n${b.text}\n\`\`\``);
-      else if (f === "html")
+      if (f === "md") {
+        out.push(`\`\`\`${b.lang}\n${b.text}\n\`\`\``);
+      } else if (f === "html") {
         out.push(`${ind}<pre><code class="language-${b.lang}">${esc(b.text)}</code></pre>`);
-      else out.push(b.text);
+      } else {
+        out.push(b.text);
+      }
     } else if (b.k === "incidents") {
-      if (f === "md") out.push(b.items.map((x) => `- ${x.date}: ${x.text}`).join("\n"));
-      else if (f === "html")
+      if (f === "md") {
+        out.push(b.items.map((x) => `- ${x.date}: ${x.text}`).join("\n"));
+      } else if (f === "html") {
         out.push(
           [
             `${ind}<ul>`,
@@ -193,7 +207,9 @@ export function renderBlocks(blocks: Block[], f: Fmt, ind = ""): string {
             `${ind}</ul>`,
           ].join("\n"),
         );
-      else out.push(b.items.map((x) => `${x.date}: ${x.text}`).join("\n"));
+      } else {
+        out.push(b.items.map((x) => `${x.date}: ${x.text}`).join("\n"));
+      }
     }
   }
   return out.join(f === "html" ? "\n" : "\n\n");
@@ -217,8 +233,9 @@ export function renderDoc(doc: Doc, f: Fmt): string {
     let prev: string[] = [];
     for (const s of doc.sections) {
       s.path.forEach((h, depth) => {
-        if (prev[depth] === h && prev.slice(0, depth).join() === s.path.slice(0, depth).join())
+        if (prev[depth] === h && prev.slice(0, depth).join() === s.path.slice(0, depth).join()) {
           return;
+        }
         lines.push(f === "md" ? `${"#".repeat(depth + 2)} ${h}` : h, "");
       });
       prev = s.path;
@@ -245,7 +262,9 @@ export function renderDoc(doc: Doc, f: Fmt): string {
   const open: string[] = [];
   for (const s of doc.sections) {
     let common = 0;
-    while (common < open.length && open[common] === s.path[common]) common++;
+    while (common < open.length && open[common] === s.path[common]) {
+      common++;
+    }
     // a leaf with the same path as an open parent (overview) never happens; close diverging sections
     while (open.length > common) {
       open.pop();
@@ -857,7 +876,9 @@ if (import.meta.main) {
   const root = join(import.meta.dirname, "corpus");
   for (const f of FORMATS) {
     mkdirSync(join(root, f), { recursive: true });
-    for (const d of docs) writeFileSync(join(root, f, `${d.slug}.${f}`), renderDoc(d, f));
+    for (const d of docs) {
+      writeFileSync(join(root, f, `${d.slug}.${f}`), renderDoc(d, f));
+    }
   }
   writeFileSync(join(root, "questions.json"), JSON.stringify(questions, null, 2));
   const sizes = FORMATS.map((f) => [f, docs.reduce((n, d) => n + renderDoc(d, f).length, 0)]);

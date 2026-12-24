@@ -54,7 +54,9 @@ for (const name of ["bge-small", "granite-small", "embeddinggemma"]) {
 
   const best = async (qs: string[]) => {
     const out: number[] = [];
-    for (const q of qs) out.push((await store.search(q, 1))[0]?.similarity ?? 0);
+    for (const q of qs) {
+      out.push((await store.search(q, 1))[0]?.similarity ?? 0);
+    }
     return out;
   };
   const on = await best(onTopic.map((q) => q.q));

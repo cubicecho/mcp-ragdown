@@ -157,8 +157,11 @@ for (const n of SIZES) {
           vector: Array.from(flat.subarray(r * dim, (r + 1) * dim)),
         });
       }
-      if (table) await table.add(rows);
-      else table = await strong.createTable(name, rows);
+      if (table) {
+        await table.add(rows);
+      } else {
+        table = await strong.createTable(name, rows);
+      }
     }
     await (table as lancedb.Table).optimize();
     return table as lancedb.Table;
@@ -178,10 +181,18 @@ for (const n of SIZES) {
         .vectorSearch(queryVectors[i % QUERIES] as Float32Array)
         .distanceType(s.distance ?? "cosine")
         .limit(LIMIT);
-      if (!s.allColumns) q = q.select(["id", "path", "text"]);
-      if (s.where) q = q.where(s.where(i));
-      if (s.postfilter) q = q.postfilter();
-      if (s.tune) q = s.tune(q);
+      if (!s.allColumns) {
+        q = q.select(["id", "path", "text"]);
+      }
+      if (s.where) {
+        q = q.where(s.where(i));
+      }
+      if (s.postfilter) {
+        q = q.postfilter();
+      }
+      if (s.tune) {
+        q = s.tune(q);
+      }
       return ((await q.toArray()) as { id: number }[]).map((r) => r.id);
     };
 

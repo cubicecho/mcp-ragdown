@@ -107,6 +107,14 @@ describe("loadConfig", () => {
     expect(config.socketPath).toMatch(/ragdown-[0-9a-f]{16}\.sock$/);
   });
 
+  it("counts an empty token as none", async () => {
+    const { env } = await setup();
+
+    const config = loadConfig({ ...env, RAGDOWN_TOKEN: "" });
+
+    expect(config.http.token).toBeNull();
+  });
+
   it("gives the two modes different data dirs for the same docs dir", async () => {
     const { env } = await setup();
 

@@ -1,4 +1,5 @@
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 
 /** One change to part of a document: an exact passage, and the text that takes its place. */
 export interface Replacement {
@@ -29,7 +30,7 @@ export function applyReplacements(
     const newText = withUnixNewlines(replacement.newText);
     if (oldText === newText) {
       throw new Refusal(
-        400,
+        HttpStatus.BadRequest,
         `${which}: old_text and new_text are the same, so nothing was written`,
       );
     }
@@ -44,14 +45,14 @@ export function applyReplacements(
         ? `The nearest passage${lines} follows; copy old_text from it exactly:\n${nearest.text}`
         : "It must match character for character, whitespace included: read the document again and copy the passage from it";
       throw new Refusal(
-        404,
+        HttpStatus.NotFound,
         `${which}: old_text is not in the document, so nothing was written. ${fix}`,
       );
     }
-    const isAmbiguous = occurrences > 1 && replacement.replaceAll !== true;
+    const isAmbiguous = occurrences > 1 && !replacement.replaceAll;
     if (isAmbiguous) {
       throw new Refusal(
-        409,
+        HttpStatus.Conflict,
         `${which}: old_text is in the document ${occurrences} times, so nothing was written. Add the text around the one you mean until it matches once, or pass replace_all: true`,
       );
     }

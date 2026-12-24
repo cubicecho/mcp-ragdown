@@ -10,6 +10,7 @@ import { type Config, parsePublicUrl } from "./config.ts";
 import { errorMessage } from "./errors.ts";
 import { isRecord } from "./json.ts";
 import { Refusal } from "./refusal.ts";
+import { HttpStatus } from "./vocabulary.ts";
 
 /**
  * Where versions before the database kept the settings saved from the web UI, in the docs dir. Read
@@ -45,7 +46,7 @@ export interface SettingsChanges {
   hook?: HookChanges;
 }
 
-const invalid = (message: string) => new Refusal(400, message);
+const invalid = (message: string) => new Refusal(HttpStatus.BadRequest, message);
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -150,8 +151,8 @@ export function parseChanges(body: Record<string, unknown> | undefined): Setting
   }
   const lanAdvertise = body?.lan_advertise;
   if (lanAdvertise !== undefined) {
-    const isBooleanOrNull = lanAdvertise === null || typeof lanAdvertise === "boolean";
-    if (isBooleanOrNull === false) {
+    const isInvalid = lanAdvertise !== null && typeof lanAdvertise !== "boolean";
+    if (isInvalid) {
       throw invalid("lan_advertise must be true or false");
     }
     out.lan_advertise = lanAdvertise;

@@ -1,3 +1,4 @@
+import { HttpStatus } from "../core/vocabulary.ts";
 import { summarize } from "../usage/usage-summary.ts";
 import { type ApiRequest, allow, json } from "./http-io.ts";
 
@@ -12,7 +13,7 @@ export async function handleQueryLog(request: ApiRequest): Promise<void> {
   if (method === "DELETE") {
     await rag.queryLog.clear();
   }
-  json(res, 200, {
+  json(res, HttpStatus.Ok, {
     enabled: config.queryLog,
     summary: summarize(await rag.queryLog.records(), config.hook.minScore),
   });

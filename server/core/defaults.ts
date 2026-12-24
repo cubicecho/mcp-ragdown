@@ -22,8 +22,30 @@ export const defaults = Object.freeze({
   takeoverIntervalMs: 30_000,
   /** How often `serve` clears the settings of folders that were deleted outside it. */
   forgetFoldersIntervalMs: 60_000,
-  /** A full rebuild of a large folder takes minutes; the timeout is for a primary that hangs. */
-  syncRequestTimeoutMs: 30 * 60_000,
+  /**
+   * 30 minutes. A full rebuild of a large folder takes minutes; the timeout is for a primary that
+   * hangs.
+   */
+  syncRequestTimeoutMs: 1_800_000,
+  /**
+   * How often a reader that finds no index tries again: about 10 s in all, for a primary that
+   * started in the same instant to create one.
+   */
+  readerOpenAttempts: 20,
+  /** How long a reader that finds no index waits between two tries. */
+  readerOpenRetryMs: 500,
+  /** Files outside every folder that the warning about them names. */
+  looseFilesNamed: 5,
+
+  /**
+   * Candidates each side of a search brings to the fusion, per hit asked for: a chunk one side
+   * ranks low can still win once the two are fused.
+   */
+  searchPoolPerHit: 4,
+  /** The fewest candidates each side brings to the fusion, however few hits are asked for. */
+  minSearchPool: 20,
+  /** A shorter name or alias in a query is too common to say which document is meant. */
+  minNameChars: 3,
 
   /** Reciprocal-rank-fusion constant; 60 is the original RRF paper's and rarely worth tuning. */
   rrfK: 60,
@@ -50,6 +72,8 @@ export const defaults = Object.freeze({
 
   /** Texts in one forward pass of a local model. */
   localEmbedBatch: 16,
+  /** Texts in one request to the embedding endpoint. */
+  endpointEmbedBatch: 64,
   /**
    * How long an idle connection to the embedding endpoint is kept, where `fetch` keeps it 4 s. A
    * hook embeds one query a turn and turns are further apart than that, so each one opened a new
@@ -59,28 +83,37 @@ export const defaults = Object.freeze({
   /** How long one request to the embedding endpoint may take. */
   embedRequestTimeoutMs: 60_000,
 
-  /** An MCP message is a few kilobytes; anything near this is not one. */
-  maxBodyBytes: 1024 * 1024,
+  /** 1 MiB. An MCP message is a few kilobytes; anything near this is not one. */
+  maxBodyBytes: 1_048_576,
   /**
-   * The body of a request to `/mcp` with no token, read before the auth check to see whether it is
-   * a `server/discover`. That request is a few hundred bytes; a stranger gets no more than this.
+   * 64 KiB. The body of a request to `/mcp` with no token, read before the auth check to see
+   * whether it is a `server/discover`. That request is a few hundred bytes; a stranger gets no more
+   * than this.
    */
-  maxKeylessBodyBytes: 64 * 1024,
+  maxKeylessBodyBytes: 65_536,
   /**
-   * A document's text as the web UI saves it. A hand-written one is kilobytes and a long one well
-   * under a megabyte. The request waits while every chunk is embedded, so a file much past this
-   * would hold it for minutes.
+   * 4 MiB. A document's text as the web UI saves it. A hand-written one is kilobytes and a long one
+   * well under a megabyte. The request waits while every chunk is embedded, so a file much past
+   * this would hold it for minutes.
    */
-  maxUploadBytes: 4 * 1024 * 1024,
+  maxUploadBytes: 4_194_304,
   /**
-   * The JSON body of a GraphQL request with the token: a document of `maxUploadBytes` whose every
-   * character is a quote, a backslash or a line break, which JSON doubles, and the operation.
+   * 9 MiB. The JSON body of a GraphQL request with the token: a document of `maxUploadBytes` whose
+   * every character is a quote, a backslash or a line break, which JSON doubles, and the operation.
    */
-  maxUploadBodyBytes: 9 * 1024 * 1024,
+  maxUploadBodyBytes: 9_437_184,
   /** Hits a search from the web UI gets when it does not say. */
   searchTopK: 10,
   /** The most hits one search may ask for, over MCP or GraphQL. */
   maxTopK: 50,
+  /** Hits `ragdown_recall` returns when the agent does not say. */
+  recallTopK: 8,
+  /** Documents `ragdown_list` returns when the agent does not say. */
+  listLimit: 100,
+  /** The most documents one `ragdown_list` may ask for. */
+  maxListLimit: 1000,
+  /** A line that links to a document, as its backlinks show it: enough to see what it says. */
+  backlinkLineChars: 240,
 
   /**
    * Hex characters of a document's hash an agent is shown and sends back as `base_hash`. The hash
@@ -114,9 +147,9 @@ export const defaults = Object.freeze({
   linkedSections: 2,
   /**
    * `RAGDOWN_RECENCY_BOOST`: off. Rank-1 RRF shares a just-changed document's sections gain, halved
-   * every `recencyHalfLifeDays`. On three synthetic corpora with an older copy of half the documents
-   * and no `supersedes`, 0.05 put the current section ahead of the stale one for 75–79% of
-   * questions against 38–43%, with recall@1 and @5 unchanged; 0.1 cost one corpus 3 points of
+   * every `recencyHalfLifeDays`. On three synthetic corpora with an older copy of half the
+   * documents and no `supersedes`, 0.05 put the current section ahead of the stale one for 75–79%
+   * of questions against 38–43%, with recall@1 and @5 unchanged; 0.1 cost one corpus 3 points of
    * recall@1, and 0.25 cost 8–18 (`scripts/bench/recency.ts`).
    */
   recencyBoost: 0,
@@ -149,10 +182,13 @@ export const defaults = Object.freeze({
   queryLogPageRows: 250,
   /** How long a shutdown waits for the last records. Docker kills the container after 10 s. */
   queryLogCloseMs: 2000,
-  /** `stdio` only. The log file's size before it is rotated; one rotated file is kept beside it. */
-  queryLogMaxBytes: 10 * 1024 * 1024,
-  /** How soon after a search a read of one of its hits counts as that hit having been used. */
-  queryLogFeedbackMs: 10 * 60 * 1000,
+  /**
+   * 10 MiB, `stdio` only. The log file's size before it is rotated; one rotated file is kept beside
+   * it.
+   */
+  queryLogMaxBytes: 10_485_760,
+  /** 10 minutes. How soon after a search a read of one of its hits counts as that hit being used. */
+  queryLogFeedbackMs: 600_000,
   /** The most rows of each list the usage summary returns. */
   usageRows: 25,
   /** `RAGDOWN_HOOK_TOP_K`. */

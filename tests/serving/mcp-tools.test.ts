@@ -47,7 +47,7 @@ async function connectFolder(via: Via, env: Record<string, string> = {}) {
   const call = async (name: string, args: Record<string, unknown>) => {
     const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
     const first = result.content[0];
-    return { isError: result.isError === true, text: first?.type === "text" ? first.text : "" };
+    return { isError: result.isError ?? false, text: first?.type === "text" ? first.text : "" };
   };
 
   /** A document as `ragdown_read_doc` answers: its header line, the hash in that, and its text. */
@@ -90,7 +90,7 @@ async function connectRootOn(via: Via, env: Record<string, string> = {}) {
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
     const first = result.content[0];
-    return { isError: result.isError === true, text: first?.type === "text" ? first.text : "" };
+    return { isError: result.isError ?? false, text: first?.type === "text" ? first.text : "" };
   };
   /** The `[folder] path` of each hit of a search for "postgres". */
   const found = async (args: Record<string, unknown> = {}) => {

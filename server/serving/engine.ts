@@ -2,7 +2,9 @@ import type { Server } from "node:net";
 import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { errorMessage } from "../core/errors.ts";
+import { isTrue } from "../core/json.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import type { HookOverrides } from "../hook/hook-settings.ts";
 import { SessionMemory } from "../hook/session-memory.ts";
 import { createEmbedder, type Embedder, scoreScale } from "../indexing/embedder.ts";
@@ -200,7 +202,7 @@ export class Ragdown {
   async switchEmbedder(embedder: Embedder): Promise<void> {
     if (!this.indexer) {
       throw new Refusal(
-        409,
+        HttpStatus.Conflict,
         "this process only reads the index: change the embedder where it is built",
       );
     }
@@ -233,7 +235,7 @@ export class Ragdown {
   private async handle(req: Record<string, unknown>): Promise<unknown> {
     switch (req.op) {
       case "sync":
-        return this.sync(req.full === true, stringList(req.prefixes));
+        return this.sync(isTrue(req.full), stringList(req.prefixes));
       default:
         throw new Error(`unknown op: ${String(req.op)}`);
     }
@@ -295,10 +297,10 @@ async function openAsReader(dataDir: string, embedder: Embedder): Promise<Store>
     try {
       return await Store.open(dataDir, embedder, false);
     } catch (error) {
-      if (attempt >= 20) {
+      if (attempt >= defaults.readerOpenAttempts) {
         throw error;
       }
-      await new Promise((done) => setTimeout(done, 500));
+      await new Promise((done) => setTimeout(done, defaults.readerOpenRetryMs));
     }
   }
 }
