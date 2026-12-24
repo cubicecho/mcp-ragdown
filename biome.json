@@ -41,6 +41,13 @@
       },
       "suspicious": {
         "noExplicitAny": "error"
+      },
+      "performance": {
+        "noBarrelFile": "error",
+        "noReExportAll": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error"
       }
     }
   },
@@ -81,7 +88,44 @@
     {
       "includes": [
         "web/src/components/ui/**",
+        "web/src/components/app-bar.tsx",
+        "web/src/components/app-form.tsx",
+        "web/src/components/card-layout.tsx",
+        "web/src/components/centered-card-layout.tsx",
+        "web/src/components/collapsible.tsx",
+        "web/src/components/combobox.tsx",
+        "web/src/components/confirm-button.tsx",
+        "web/src/components/dialog-layout.tsx",
+        "web/src/components/empty-state.tsx",
+        "web/src/components/file-tree.tsx",
+        "web/src/components/form-field.tsx",
+        "web/src/components/header-content-footer.tsx",
+        "web/src/components/list-item.tsx",
+        "web/src/components/list.tsx",
+        "web/src/components/load-state.tsx",
+        "web/src/components/markdown-code-editor.tsx",
+        "web/src/components/markdown.tsx",
+        "web/src/components/page-header.tsx",
+        "web/src/components/page-layout.tsx",
+        "web/src/components/password-field.tsx",
+        "web/src/components/password-input.tsx",
+        "web/src/components/property-list.tsx",
+        "web/src/components/section-heading.tsx",
+        "web/src/components/section.tsx",
         "web/src/components/sidebar.tsx",
+        "web/src/components/split-layout.tsx",
+        "web/src/lib/bottom-bar.ts",
+        "web/src/lib/color.ts",
+        "web/src/lib/error-message.ts",
+        "web/src/lib/format.ts",
+        "web/src/lib/form-binding.ts",
+        "web/src/lib/frame-focus-guard.ts",
+        "web/src/lib/number-draft.ts",
+        "web/src/lib/readable-text-color.ts",
+        "web/src/lib/roving-focus.ts",
+        "web/src/lib/select-options.ts",
+        "web/src/lib/tree.ts",
+        "web/src/lib/utils.ts",
         "web/cubeui-*.css"
       ],
       "linter": {
