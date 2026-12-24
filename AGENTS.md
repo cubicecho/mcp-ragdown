@@ -94,6 +94,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `errors.ts`: a `Refusal` as a coded error. Wrap a hand-written resolver that can refuse in
     `withRefusals`; anything else it throws is masked and logged.
   - `status.ts`: the `status` query, which is public: nothing secret, and no waiting for the engine.
+  - `settings.ts`: `effectiveServerSettings` and `saveServerSettings`, over
+    `server/serving/change-settings.ts`, which makes one change at a time.
 - `server/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
   deleting them and their `.ragdown.json` settings.
 - `server/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the

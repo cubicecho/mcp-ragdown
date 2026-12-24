@@ -1,16 +1,7 @@
 import type { Config } from "../core/config.ts";
-import { errorMessage } from "../core/errors.ts";
-import { Refusal } from "../core/refusal.ts";
-import {
-  applyChanges,
-  applySettings,
-  parseChanges,
-  type SettingsChanges,
-} from "../core/server-settings.ts";
-import type { Database } from "../db/client.ts";
-import { saveSettings } from "../db/settings-store.ts";
-import { createEmbedder, LOCAL_EMBEDDERS, scoreScale } from "../indexing/embedder.ts";
-import type { Ragdown } from "./engine.ts";
+import { parseChanges } from "../core/server-settings.ts";
+import { LOCAL_EMBEDDERS, scoreScale } from "../indexing/embedder.ts";
+import type { ChangeSettings } from "./change-settings.ts";
 import { type ApiRequest, allow, assertWritable, json, readJsonObject } from "./http-io.ts";
 
 /**
@@ -70,69 +61,20 @@ export function publicSettings(config: Config) {
   };
 }
 
-/** One settings change at a time: two embedder changes at once would each rebuild the index. */
-let settingsChange: Promise<unknown> = Promise.resolve();
-
-/**
- * Saves a change to the server settings and puts it into effect.
- *
- * @param rag - The engine.
- * @param config - The running config, updated in place.
- * @param database - Where the settings are saved.
- * @param changes - The change.
- * @throws {@link Refusal} If the embedder cannot be loaded, or this process does not own the index.
- *
- * @remarks
- * The new embedder is loaded before anything is saved, so a name that cannot be loaded changes
- * nothing, and neither does a database that does not take the change.
- */
-async function changeSettings(
-  rag: Ragdown,
-  config: Config,
-  database: Database,
-  changes: SettingsChanges,
-) {
-  const saved = applyChanges(config.saved, changes);
-  const embedder = saved.embedder ?? config.env.embedder;
-  if (embedder !== config.embedder) {
-    if (rag.role !== "primary") {
-      throw new Refusal(
-        409,
-        "this process only reads the index: change the embedder where it is built",
-      );
-    }
-    const loaded = await createEmbedder({ ...config, embedder }).catch((error: unknown) => {
-      throw new Refusal(400, errorMessage(error));
-    });
-    await saveSettings(database.client, saved);
-    applySettings(config, saved);
-    await rag.switchEmbedder(loaded);
-  } else {
-    await saveSettings(database.client, saved);
-    applySettings(config, saved);
-  }
-  rag.setWatch();
-}
-
 /**
  * `PATCH /api/settings`: save the server settings and answer with what now applies.
  *
  * @param request - The authorized request.
- * @param database - Where the settings are saved.
- * @param onChange - Told once a change is applied, for state outside the server (the LAN advert).
+ * @param changeSettings - Saves and applies the change.
  */
 export async function handleSettings(
   request: ApiRequest,
-  database: Database,
-  onChange: () => void,
+  changeSettings: ChangeSettings,
 ): Promise<void> {
   const { rag, config, req, res } = request;
   allow(request, "PATCH");
   assertWritable(config);
   const changes = parseChanges(await readJsonObject(req));
-  const change = settingsChange.then(() => changeSettings(rag, config, database, changes));
-  settingsChange = change.catch(() => undefined);
-  await change;
-  onChange();
+  await changeSettings(rag, changes);
   json(res, 200, { settings: publicSettings(config) });
 }

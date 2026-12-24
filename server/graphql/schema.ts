@@ -4,6 +4,7 @@ import { applyPermissions } from "@vantreeseba/graphql-casl";
 import type { GraphQLSchema } from "graphql";
 import type { DatabaseClient } from "../db/client.ts";
 import { permissions } from "./permissions.ts";
+import { applySettingsExtension } from "./settings.ts";
 import { applyStatusExtension } from "./status.ts";
 
 /**
@@ -25,7 +26,6 @@ export function createSchema(client: DatabaseClient): GraphQLSchema {
     // Each field's cost, which the operation limits add up.
     complexity: true,
   });
-  return applyPermissions(applyStatusExtension(generated), permissions, {
-    fallbackError: refuseField,
-  });
+  const extended = applySettingsExtension(applyStatusExtension(generated));
+  return applyPermissions(extended, permissions, { fallbackError: refuseField });
 }

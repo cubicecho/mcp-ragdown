@@ -24,5 +24,6 @@ export const permissions: PermissionsMap = {
   },
   Mutation: {
     "*": deny,
+    saveServerSettings: hasToken,
   },
 };

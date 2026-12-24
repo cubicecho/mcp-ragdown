@@ -1,5 +1,6 @@
 import type { Config } from "../core/config.ts";
 import { isAuthorized } from "../serving/bearer-auth.ts";
+import type { ChangeSettings } from "../serving/change-settings.ts";
 import type { Ragdown } from "../serving/engine.ts";
 
 /** What every request's context is made of. */
@@ -8,6 +9,8 @@ export interface ContextDeps {
   ready: Promise<Ragdown>;
   /** The running config; a settings change updates it in place. */
   config: Config;
+  /** Saves and applies a change to the server settings. */
+  changeSettings: ChangeSettings;
 }
 
 /** What a resolver is given beside its arguments. */

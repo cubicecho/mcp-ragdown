@@ -141,7 +141,12 @@ describe("limits", () => {
     closers.push(t.cleanup);
     // The schema has no cycle yet, so no valid query is as deep as the real limit.
     const handler = createGraphQLHandler(
-      { ready: new Promise(() => undefined), config: t.config, client: database.client },
+      {
+        ready: new Promise(() => undefined),
+        config: t.config,
+        changeSettings: async () => undefined,
+        client: database.client,
+      },
       { maxDepth: 2 },
     );
     const server = createServer((req, res) => void handler(req, res)).listen(0, "127.0.0.1");

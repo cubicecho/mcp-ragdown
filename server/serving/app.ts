@@ -15,6 +15,7 @@ import { handleFolders } from "./api-folders.ts";
 import { handleQueryLog } from "./api-query-log.ts";
 import { handleSettings, publicSettings } from "./api-settings.ts";
 import { isAuthorized } from "./bearer-auth.ts";
+import { createSettingsChanger } from "./change-settings.ts";
 import type { Ragdown } from "./engine.ts";
 import { type ApiRequest, json, urlOf } from "./http-io.ts";
 import { createMcpDoor, type McpDoor, mcpEndpoints } from "./mcp-door.ts";
@@ -111,7 +112,11 @@ export function createApp({
     });
   });
 
-  app.all(GRAPHQL_PATH, createGraphQLHandler({ ready, config, client: database.client }));
+  const changeSettings = createSettingsChanger(config, database.client, onEndpointsChange);
+  app.all(
+    GRAPHQL_PATH,
+    createGraphQLHandler({ ready, config, changeSettings, client: database.client }),
+  );
 
   app.all(MCP_PATHS, mcpEndpoints(ready, config, mcp, onEndpointsChange));
 
@@ -125,7 +130,7 @@ export function createApp({
   );
   app.all(
     "/api/settings",
-    api((request) => handleSettings(request, database, onEndpointsChange)),
+    api((request) => handleSettings(request, changeSettings)),
   );
   app.all("/api/query-log", api(handleQueryLog));
   app.all(DOCUMENT_PATHS, api(handleDocuments));
