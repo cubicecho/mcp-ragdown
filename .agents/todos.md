@@ -65,11 +65,10 @@ as it was, so the document it hid reappears in search. Intended?
 it: everything else says "document". Renaming the variable or the default directory is breaking
 for anyone who set one or has documents in the other.
 
-### A4 — `DELETE /api/doc` takes no `base_hash`
+### A4 — `deleteDocument` takes no `baseHash`
 
-**File:** `server/serving/api-documents.ts`. `ragdown_delete` now refuses a document that changed
-since it was read (A1); the route the web UI calls still deletes whatever is there. Passing the
-hash needs a web change, which was out of scope.
+**File:** `server/graphql/documents.ts`. `ragdown_delete` refuses a document that changed since it was
+read; the mutation the web UI calls deletes whatever is there. Passing the hash needs a web change.
 
 ## Low value
 

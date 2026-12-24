@@ -337,7 +337,7 @@ The write tools (`ragdown_remember`, `ragdown_write`, `ragdown_edit`, `ragdown_m
 
 Every endpoint serves its documents as MCP resources, by the template `ragdown://{folder}/{+path}`
 from `resources/templates/list`. `resources/read` answers with the file's Markdown
-(`text/markdown`), by the same rules as the web UI's `/api/doc`: only a document the index holds,
+(`text/markdown`), by the same rules as the web UI's [`document`](#graphql) query: only a document the index holds,
 inside the folder, and on a folder's or subfolder's endpoint only one of its own. The folder is in
 the URI even on a folder's own endpoint, and the path is the folder's, so one URI is one document
 whichever endpoint handed it out. `resources/list` is empty, and there are no subscriptions.
@@ -471,7 +471,7 @@ image runs the same server from `server/index.ts`). Searching, indexing and stat
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /healthz` | none | `{ ok, version }`: 200 while the database answers, 503 while it does not. The reason is in the log. |
-| `POST /graphql` | bearer, except `status` | The status and the server settings. See [GraphQL](#graphql). |
+| `POST /graphql` | bearer, except `status` | The status, the server settings and the documents. See [GraphQL](#graphql). |
 | `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. A `server/discover` at `/mcp/<folder>` needs no token. See [Folders](#folders). |
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
 | `GET /api/folders` | bearer | Each folder's `name`, `title`, `mcp`, `mcp_path`, `files` and `chunks`, with `created_by` on one an agent made, and `loose_files`: the Markdown outside every folder. |
@@ -480,21 +480,11 @@ image runs the same server from `server/index.ts`). Searching, indexing and stat
 | `DELETE /api/folders/<name>?confirm=<name>` | bearer | Delete a folder and everything in it. 400 unless `confirm` repeats the name. |
 | `GET /api/query-log` | bearer | The query log summed up for **Settings → Usage**: `enabled`, and a `summary` of the searches, the `gaps` (queries whose best hit was under the minimum score), the hook's injection rate, and the documents read most with how many reads followed a search that showed them. `DELETE` empties the log, read-only or not. |
 | `DELETE /api/loose?name=` | bearer | Delete one of the `loose_files`: a Markdown file directly in the docs directory. 404 for any other name. |
-| `GET /api/docs?folder=` | bearer | The indexed files, of one folder or all: `path`, `folder`, `title`, `description`, `tags`, `aliases`, `created_by`, `session`, `superseded_by`, `mtime_ms`, `size`, `chunks`. |
-| `GET /api/doc?path=` | bearer | One indexed file's text, read from disk, with its tags, aliases and `hash` (SHA-256 of the bytes on disk). 404 for a file the index does not hold. |
-| `POST /api/doc` | bearer | Upload a file: JSON `{ path, text, overwrite? }`, body up to 4 MiB. Only `.md`, `.markdown` or `.mdx` inside an existing folder, somewhere the indexer reads (no `..`, dot-folders, `node_modules` or symlinked folders); subfolders are created. 201 when created, 200 when overwritten, 409 for an existing file without `overwrite: true`. An edit sends `base_hash`, the `hash` it was opened at, in place of `overwrite`: 409 with `code: "changed"` if the file has changed or gone since. Saved over a CRLF file, the text keeps CRLF. The answer carries the new `hash`. |
-| `DELETE /api/doc?path=` | bearer | Delete a Markdown file. 404 when it is not there. |
-| `GET /api/search?folder=&q=&tag=&top_k=` | bearer | Hybrid search in one folder, human-only ones included. `top_k` defaults to 10, at most 50. Each hit has `path`, `title`, `heading`, `start_line`, `end_line`, `similarity`, `text`, `tags`, `mtime_ms` and `created_by`. |
-| `GET /api/resolve?from=&link=` | bearer | A wikilink target, resolved from the document `from` within its folder: `{ path, anchor? }` or 404. |
-| `POST /api/move` | bearer | `{ from, to }`: rename or move a document within its folder. Every link in the folder that pointed at it — wikilinks and relative Markdown links, its own included — is rewritten to follow it, with the shortest target that still resolves. Answers with the documents it `updated`. |
-| `GET /api/backlinks?path=` | bearer | The documents in the same folder that link to `path`, with the linking lines. The UI shows them under the preview. |
 | `GET /api/file?path=` | bearer | Any file inside a folder — an image, a PDF — as raw bytes, sandboxed and `nosniff`. Never a dot-path or a symlink out. |
 | `GET /*` | none | The web UI from `web/dist`, with `index.html` for any other path. |
 
-Every `path` in `/api` includes the folder: `work/notes/a.md`. Writes answer after the index has
-synced, so the next `GET /api/docs` already shows them, and uploads, deletes, and creating,
-renaming or deleting a folder are a 403 under `RAGDOWN_READ_ONLY`. They are for the web UI; agents
-write with `ragdown_remember`, `ragdown_write` and `ragdown_edit`.
+Every `path` in `/api` includes the folder: `work/img/a.png`. Creating, renaming or deleting a folder
+answers after the index has synced, and is a 403 under `RAGDOWN_READ_ONLY`.
 
 The web UI asks for the token once and keeps it in the browser's local storage. Its static files
 hold no documents, so they need none; every document it shows comes from the bearer routes. It is built
@@ -515,15 +505,40 @@ curl localhost:3300/graphql -H 'content-type: application/json' \
   says.
 - **`saveServerSettings(changes: …)`** saves settings over their variables and applies them at once.
   One left out is kept, and `null` gives a value back to its variable.
+- **`documents(folder)`** is every indexed document, of one folder or all, without its text.
+  **`document(path)`** is one with its text, read from disk, and its `hash` (SHA-256 of the bytes on
+  disk).
+- **`searchDocuments(folder, query, tag, topK)`** is hybrid search in one folder, human-only ones
+  included. `topK` is 10 when left out, and at most 50.
+- **`documentContext(folder, prompt, …)`** is the block `ragdown_context` would add to a prompt in a
+  folder, or null. It remembers no session and is not logged, so it answers the same each time.
+- **`resolveLink(from, link)`** is what a wikilink in the document `from` points at, within its
+  folder, or null. **`backlinks(path)`** is the documents that link to one, with the lines.
+- **`writeDocument(path, text, overwrite, baseHash)`** writes a `.md`, `.markdown` or `.mdx` file of up
+  to 4 MiB in an existing folder, somewhere the indexer reads (no `..`, dot-folders, `node_modules` or
+  symlinked folders), and creates its subfolders. A file already there is refused without `overwrite`.
+  An edit sends the `hash` it was opened at as `baseHash` instead, and is refused if the file has
+  changed or gone since. Saved over a CRLF file, the text keeps CRLF.
+- **`moveDocument(from, to)`** renames or moves a document or a subfolder within its folder. Every link
+  in the folder that pointed at it, wikilinks and relative Markdown links, its own included, is
+  rewritten to follow it, with the shortest target that still resolves.
+- **`deleteDocument(path)`** deletes a document.
+
+A `path` includes the folder: `work/notes/a.md`. A write answers after the index has synced, so the
+next `documents` already shows it. These are for the web UI; agents write with `ragdown_remember`,
+`ragdown_write` and `ragdown_edit`.
 
 Everything but `status` needs the bearer token, reading the schema included. An error says what it is
 in `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN` (a read-only server, or a mutation that is not
-offered), `BAD_USER_INPUT` (a value that is not valid, or an embedder that cannot load), `CONFLICT`
-(a new embedder in a process that does not own the index), `QUERY_TOO_COMPLEX`,
+offered), `NOT_FOUND`, `BAD_USER_INPUT` (a value that is not valid, a path outside a folder, or an
+embedder that cannot load), `CONFLICT` (a write over what is on disk, or a new embedder in a process
+that does not own the index), `QUERY_TOO_COMPLEX`,
 `DRIZZLE_LIMIT_EXCEEDED` (a page over the maximum), `GRAPHQL_PARSE_FAILED` (a syntax error),
 `GRAPHQL_VALIDATION_FAILED` (a query that does not fit the schema), `OPERATION_RESOLUTION_FAILURE`
 (several operations and no `operationName` that picks one), `BAD_REQUEST` (a body that is not a
-GraphQL request), or `INTERNAL_SERVER_ERROR`, whose reason is only in the log.
+GraphQL request), or `INTERNAL_SERVER_ERROR`, whose reason is only in the log. A document's `CONFLICT`
+says which in `extensions.reason`: `changed` for an edit to a version that is no longer on disk,
+`exists` for a path that is taken.
 
 Web pages on other origins cannot use it: it answers no CORS preflight, and refuses the kinds of request
 a browser sends without one.
@@ -566,6 +581,18 @@ server listens on `PORT` (3000) on the host itself.
 - **`GET /api/status` and `PATCH /api/settings` are gone**, for [`/graphql`](#graphql). Point an uptime
   monitor at `GET /healthz`. A script that reads the file and chunk counts asks for
   `{ status { index { files chunks } } }`, which needs no token either.
+- **The `/api` routes for documents are gone**, for fields of [`/graphql`](#graphql):
+
+  | Route | Now |
+  | --- | --- |
+  | `GET /api/docs` | `documents` |
+  | `GET`, `POST` and `DELETE /api/doc` | `document`, `writeDocument` and `deleteDocument` |
+  | `POST /api/move` | `moveDocument` |
+  | `GET /api/search` | `searchDocuments` |
+  | `GET /api/resolve` | `resolveLink` |
+  | `GET /api/backlinks` | `backlinks` |
+
+  `GET /api/file` stays. A script that uploads Markdown calls `writeDocument` with the same token.
 
 ## Upgrading to 7.0
 

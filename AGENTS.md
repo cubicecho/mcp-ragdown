@@ -85,7 +85,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `import-settings-file.ts`: the one import of `.ragdown-server.json`, only while there is no row.
     A later table decides on its own whether it needs an import; never test for an empty database.
 - `server/graphql/`: the API at `/graphql`, for the web UI. The schema is generated from the Drizzle
-  tables; only what CRUD cannot express is written by hand. A client branches on `extensions.code`.
+  tables; only what CRUD cannot express is written by hand. A client branches on `extensions.code`, and on `extensions.reason` (`RefusalReason`) where one code covers several.
   - `schema.ts`: `createSchema(client)`, the generated schema, the hand-written fields and the
     permissions over both. `write-schema.ts` prints it for the web UI's codegen, with no database.
   - `permissions.ts`: who may call what. Every query but `status` needs the token; mutations are a
@@ -97,6 +97,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `withRefusals`; anything else it throws is masked and logged. `useInputErrorCode` codes what
     graphql-js refuses itself, such as a variable of the wrong type.
   - `status.ts`: the `status` query, which is public: nothing secret, and no waiting for the engine.
+  - `documents.ts`: listing, reading, searching, linking, writing, moving and deleting documents, over
+    `Scope`. Every path goes through `assertInFolder` and every write through `assertWritable` first.
   - `settings.ts`: `effectiveServerSettings` and `saveServerSettings`, over
     `server/serving/change-settings.ts`, which makes one change at a time.
 - `server/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
@@ -114,7 +116,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     exist. A folder endpoint's schemas must not change when the root's do. `tool-results.ts` is the
     text the document tools answer with: an agent pays for every character, so not JSON.
   - `mcp-resources.ts`: the documents as resources (`ragdown://{folder}/{+path}`, read by
-    `/api/doc`'s rules) and the `resource_link` the write tools put after their text. The URI
+    the `document` query's rules) and the `resource_link` the write tools put after their text. The URI
     names the folder and the folder's path on every endpoint, so it means one document anywhere.
   - `app.ts`: `createApp(deps)`, the Express 5 app: no listen, no side effects. Route order is
     `/healthz`, `/graphql`, `/mcp`, `/api` behind the token, the web UI. Never mount a body parser:
@@ -124,9 +126,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `mcp-door.ts`: `/mcp/<folder>[/<sub...>]` and bare `/mcp` when `root_mcp` is on, and the
     `McpDoor` they are served through, which the caller of `createApp` closes on shutdown.
   - One handler per `/api` resource: `api-folders.ts` (`/api/folders`, `/api/loose`),
-    `api-documents.ts` (`/api/docs`, `/api/doc`, `/api/move`, `/api/search`, `/api/resolve`,
-    `/api/backlinks`, `/api/file`) and `api-query-log.ts` (`/api/query-log`). `http-io.ts` is what
-    they share; `web-ui.ts` serves the built UI for every other `GET`.
+    `api-file.ts` (`/api/file`, a folder's attachments) and `api-query-log.ts` (`/api/query-log`).
+    `http-io.ts` is what they share; `web-ui.ts` serves the built UI for every other `GET`.
   - `discovery.ts`: the MCP endpoints announced on the LAN, each folder with MCP on (and the root
     while it is served), and `createLanAnnouncer`, which keeps the announcements in step with them.
 - `server/core/`: what every concept uses.

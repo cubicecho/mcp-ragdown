@@ -11,7 +11,7 @@ import type { Hit } from "../indexing/store.ts";
 /** In the data dir, beside the index; `.1` is the one rotated file. */
 export const QUERY_LOG_FILE = "query-log.jsonl";
 
-/** Where a search came from. */
+/** Where a search came from. `/api/search` is the web UI's, as it was named in the first logs. */
 export type SearchEndpoint = "ragdown_recall" | "ragdown_context" | "/api/search";
 
 /** A hit as the log keeps it: enough to judge the ranking again, none of the text. */
@@ -25,7 +25,7 @@ export interface LoggedHit {
   sources: Hit["sources"];
 }
 
-/** One search: a `ragdown_recall`, a `ragdown_context` or an `/api/search`. */
+/** One search: a `ragdown_recall`, a `ragdown_context` or one from the web UI. */
 export interface SearchRecord {
   kind: "search";
   time: string;

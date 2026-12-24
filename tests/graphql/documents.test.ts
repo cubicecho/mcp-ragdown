@@ -207,6 +207,16 @@ describe("searchDocuments", () => {
     ]);
   });
 
+  it("narrows a search to a tag and the tags under it", async () => {
+    const t = await serve();
+    await t.write("ops/pg.md", "---\ntags: [infra/postgres]\n---\n# Postgres\n\nVacuum postgres.");
+    await t.rag.sync(false);
+    const { data } = await t.ask(SEARCH, { folder: "ops", query: "postgres", tag: "infra" });
+    expect(data.searchDocuments).toEqual([
+      expect.objectContaining({ path: "ops/pg.md", tags: ["infra/postgres"] }),
+    ]);
+  });
+
   it("holds topK to its range, and refuses an unknown folder and an empty query", async () => {
     const t = await serve();
     await t.write("ops/two.md", "# Two\n\npostgres again");
@@ -261,13 +271,16 @@ describe("resolveLink and backlinks", () => {
   it("resolves a link to a document or an attachment, and a broken one to null", async () => {
     const t = await serve();
     await t.write("ops/img/plan.png", "png");
+    await t.write("ops/pg.md", "---\naliases: [Elephant]\n---\n# Postgres");
     await t.rag.sync(false);
     const resolve = async (link: string) =>
       (await t.ask(RESOLVE, { from: "ops/backups.md", link })).data.resolveLink;
     expect(await resolve("backups#Restore")).toEqual({ path: "ops/backups.md", anchor: "Restore" });
     expect(await resolve("plan.png")).toEqual({ path: "ops/img/plan.png", anchor: null });
-    // The document of another folder is not found from this one.
-    expect(await resolve("pg")).toBeNull();
+    expect(await resolve("Elephant")).toEqual({ path: "ops/pg.md", anchor: null });
+    // Within the folder only: human/pg.md is never a candidate.
+    expect(await resolve("pg")).toEqual({ path: "ops/pg.md", anchor: null });
+    expect(await resolve("nothing")).toBeNull();
     expect(await resolve("../human/pg")).toBeNull();
   });
 
@@ -348,6 +361,15 @@ describe("writing documents", () => {
     await rm(join(t.docsDir, path));
     expect(refusalOf(await t.ask(WRITE, stale))).toEqual(CHANGED);
     expect(codeOf(await t.ask(WRITE, { ...stale, baseHash: "nope" }))).toBe(ErrorCode.BadUserInput);
+  });
+
+  it("keeps the CRLF line endings of the version edited", async () => {
+    const t = await serve();
+    const path = "ops/backups.md";
+    await writeFile(join(t.docsDir, path), "# One\r\n\r\nTwo");
+    const { hash } = (await t.ask(READ, { path })).data.document;
+    await t.ask(WRITE, { path, text: "# One\n\nThree", baseHash: hash });
+    expect(await readFile(join(t.docsDir, path), "utf8")).toBe("# One\r\n\r\nThree");
   });
 
   it("moves a document within its folder and rewrites the links to it", async () => {

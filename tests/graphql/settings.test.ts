@@ -306,10 +306,9 @@ describe("saveServerSettings", () => {
     expect(await index()).toMatchObject({ embedder: "openai:fake@3" });
     // The rebuild runs behind the answer; the document is found again once it is done.
     await eventually(async () => (await index()).chunks === 1);
-    const search = await fetch(`${t.url}/api/search?folder=ops&q=restore`, {
-      headers: { authorization: `Bearer ${TOKEN}` },
-    });
-    expect(JSON.stringify(await search.json())).toContain("ops/backups.md");
+    const search = `{ searchDocuments(folder: "ops", query: "restore") { path } }`;
+    const found = await askGraphQL(t.url, search, { token: TOKEN });
+    expect(found.data.searchDocuments).toEqual([{ path: "ops/backups.md" }]);
 
     // Back to what the environment says, with the index rebuilt once more.
     const back = await t.save({ embedder: null });
