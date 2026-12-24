@@ -11,7 +11,12 @@ import { GraphQLRequestError } from "@/lib/graphql";
 import { router } from "@/router";
 import "./index.css";
 
-/** A refusal is an answer, not a blip: retrying a 401 or a 404 only delays saying so. */
+/**
+ * Whether an error is the server's refusal, which a retry would only repeat.
+ *
+ * @param error - What a query failed with.
+ * @returns false for a server fault or a request that got no answer.
+ */
 const isRefusal = (error: unknown) =>
   (error instanceof ApiError && error.status < 500) ||
   (error instanceof GraphQLRequestError && error.isRefusal);

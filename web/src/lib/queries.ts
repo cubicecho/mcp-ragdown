@@ -33,7 +33,11 @@ export const useStatus = () =>
       query.state.data?.index?.syncing || query.state.data?.ready === false ? 2_000 : 15_000,
   });
 
-/** The server settings, polled so that a change made in another tab shows up. */
+/**
+ * The server settings, polled so that a change made in another tab shows up.
+ *
+ * @returns The query, holding the settings in effect, the saved ones and the environment's.
+ */
 export const useSettings = () =>
   useQuery({ queryKey: ["settings"], queryFn: getSettings, refetchInterval: 15_000 });
 
@@ -171,7 +175,14 @@ export const useDeleteFolder = () => {
   return useMutation({ mutationFn: deleteFolder, onSettled: () => invalidate() });
 };
 
-/** Save server settings. A new embedder changes the status and every folder's counts. */
+/**
+ * Saves server settings.
+ *
+ * @returns The mutation, which takes the changed settings and answers with those now in effect.
+ *
+ * @remarks
+ * A new embedder changes the status and every folder's counts, so those are fetched again.
+ */
 export const useSaveSettings = () => {
   const queryClient = useQueryClient();
   const invalidate = useInvalidateDocs();

@@ -104,7 +104,7 @@ const SETTINGS_SDL = parse(`
     embedders: [EmbedderOption!]!
   }
 
-  "A change to the saved hook defaults. A null one is no longer saved."
+  "A change to the saved hook defaults. One left out is kept, and a null one goes back to its environment variable."
   input HookSettingsChanges {
     topK: Float
     minScore: Float
@@ -112,7 +112,7 @@ const SETTINGS_SDL = parse(`
     maxChars: Float
   }
 
-  "A change to the saved settings. One left out is kept, and a null one goes back to its environment variable."
+  "A change to the saved settings. One left out is kept, and a null one, hook aside, goes back to its environment variable."
   input ServerSettingsChanges {
     embedder: String
     watch: Boolean
@@ -123,6 +123,7 @@ const SETTINGS_SDL = parse(`
     queryLog: Boolean
     lanAdvertise: Boolean
     publicUrl: String
+    "The hook defaults to change. It cannot be null itself: a null value inside it goes back to its variable."
     hook: HookSettingsChanges
   }
 

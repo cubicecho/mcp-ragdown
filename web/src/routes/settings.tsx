@@ -651,6 +651,7 @@ function IndexSettingsCard({
   );
 }
 
+/** The search and hook defaults in effect, and the variable behind each. */
 function HookCard({ settings, loading }: { settings: Settings | undefined; loading: boolean }) {
   const saved = settings?.saved.hook;
   return (

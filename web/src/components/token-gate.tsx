@@ -8,8 +8,8 @@ import { KeyRound } from "@/components/ui/icons";
 import { setToken, useNeedsAuth } from "@/lib/auth";
 
 /**
- * The app, until any request is refused for want of the token, then a form for the server's token. Submitting
- * stores it and refetches everything, so the page that asked is the page that comes back.
+ * The app, until any request is refused for want of the token, then a form for the server's token.
+ * Submitting stores it and refetches everything, so the page that asked is the page that comes back.
  */
 export function TokenGate({ children }: { children: ReactNode }) {
   const needsAuth = useNeedsAuth();

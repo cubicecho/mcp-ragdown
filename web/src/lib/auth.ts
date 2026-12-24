@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 /**
  * The bearer token for `/api` and `/graphql`, and whether the server has asked for one. The API
- * clients flip `needsAuth` when a request is refused for want of it; the token gate watches it and swaps in the token form.
+ * clients flip `needsAuth` when a request is refused for want of it; the token gate watches it and
+ * swaps in the token form.
  */
 const KEY = "ragdown.token";
 
