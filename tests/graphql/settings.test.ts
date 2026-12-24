@@ -113,11 +113,16 @@ describe("effectiveServerSettings", () => {
   });
 
   it("says what is in effect, what is saved and what the environment says", async () => {
-    const t = await serve({ RAGDOWN_TEXT_LIMIT: "900", RAGDOWN_EMBEDDING_API_KEY: "sk-hidden" });
+    const t = await serve({
+      RAGDOWN_TEXT_LIMIT: "900",
+      RAGDOWN_LAN_ADVERTISE: "true",
+      RAGDOWN_EMBEDDING_API_KEY: "sk-hidden",
+    });
     const settings = await t.read();
     expect(settings).toMatchObject({
       embedder: "hash",
       textLimit: 900,
+      lanAdvertise: true,
       publicUrl: null,
       hook: { topK: 4, minScore: 0.2, unrelatedScore: null },
       saved: NOTHING_SAVED,

@@ -229,7 +229,7 @@ created_by: ragdown_remember
             <thead><tr><th>Route</th><th>Auth</th><th>Purpose</th></tr></thead>
             <tbody>
               <tr><td><code>GET /healthz</code></td><td>none</td><td><code>{ ok, version }</code>: 200 while the database answers, 503 while it does not.</td></tr>
-              <tr><td><code>GET /api/status</code></td><td>none</td><td>Liveness and index stats; <code>ready: false</code> while the model loads. <code>settings</code> holds the non-secret tuning values for the Settings page.</td></tr>
+              <tr><td><code>POST /graphql</code></td><td>bearer, except <code>status</code></td><td>The server's status, which answers while the model loads, and the server settings. JSON <code>{ query, variables? }</code>; web pages on other origins cannot call it.</td></tr>
               <tr><td><code>/mcp/&lt;folder&gt;[/&lt;sub...&gt;]</code></td><td>bearer</td><td>Streamable HTTP MCP, stateless, for a folder with MCP on. 404 otherwise. A 2026-07-28 <code>server/discover</code> at <code>/mcp/&lt;folder&gt;</code> needs no token. See <a href="#folders">Folders</a>.</td></tr>
               <tr><td><code>/mcp</code></td><td>bearer</td><td>The same over every folder with MCP on, while <code>RAGDOWN_ROOT_MCP</code> is on, and a 404 that says to pick a folder otherwise. A <code>server/discover</code> needs no token while it is served.</td></tr>
               <tr><td><code>GET /api/folders</code></td><td>bearer</td><td>Each folder's <code>name</code>, <code>title</code>, <code>mcp</code>, <code>mcp_path</code>, <code>files</code> and <code>chunks</code>, and <code>loose_files</code>: the Markdown outside every folder.</td></tr>
@@ -256,7 +256,7 @@ created_by: ragdown_remember
 
         <h2 id="web-ui">Web UI</h2>
         <p><code>serve</code> serves a web UI at <code>/</code>. It asks for the token once and keeps it in the
-          browser's local storage; its static files hold no documents, and everything it shows comes from the bearer
+          browser's local storage; its static files hold no documents, and every document it shows comes from the bearer
           routes above.</p>
         <ul class="notes">
           <li><strong>Folders</strong> — the sidebar lists every folder, marked as served over MCP or human-only.
@@ -327,7 +327,7 @@ created_by: ragdown_remember
 
         <h2 id="security">Security notes</h2>
         <ul class="notes">
-          <li><strong>One bearer token guards everything</strong> except <code>/api/status</code>, <code>/healthz</code>, the static UI
+          <li><strong>One bearer token guards everything</strong> except <code>/healthz</code>, the <code>status</code> field of <code>/graphql</code>, the static UI
             files and a 2026-07-28 <code>server/discover</code> at an MCP endpoint, which
             answers with the server's name, capabilities and instructions, never a document. Generate it with
             <code>openssl rand -hex 32</code>.</li>

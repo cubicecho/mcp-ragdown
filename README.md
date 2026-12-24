@@ -42,7 +42,7 @@ volumes:
 ```bash
 export RAGDOWN_TOKEN=$(openssl rand -hex 32)   # keep it; clients need it too
 docker compose up -d
-curl localhost:3300/api/status                  # "ready": true, and the file and chunk counts
+curl localhost:3300/healthz                     # "ok": true
 ```
 
 `~/notes/work` is now the folder `work`. It starts human-only: open http://localhost:3300, turn
@@ -471,14 +471,13 @@ image runs the same server from `server/index.ts`). Searching, indexing and stat
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /healthz` | none | `{ ok, version }`: 200 while the database answers, 503 while it does not. The reason is in the log. |
-| `GET /api/status` | none | Liveness and index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
+| `POST /graphql` | bearer, except `status` | The status and the server settings. See [GraphQL](#graphql). |
 | `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. A `server/discover` at `/mcp/<folder>` needs no token. See [Folders](#folders). |
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
 | `GET /api/folders` | bearer | Each folder's `name`, `title`, `mcp`, `mcp_path`, `files` and `chunks`, with `created_by` on one an agent made, and `loose_files`: the Markdown outside every folder. |
 | `POST /api/folders` | bearer | Create a folder: JSON `{ name, title?, mcp? }`. 201; 409 when it exists, 400 for a bad name. |
 | `PATCH /api/folders/<name>` | bearer | JSON `{ title?, mcp?, hook?, name? }`: change its settings, or rename it with `name` (which re-indexes it). `hook` takes any of `top_k`, `min_score`, `min_ratio` and `max_chars`; `null` takes the folder's own value away. Unknown keys in `.ragdown.json` are kept. |
 | `DELETE /api/folders/<name>?confirm=<name>` | bearer | Delete a folder and everything in it. 400 unless `confirm` repeats the name. |
-| `PATCH /api/settings` | bearer | JSON `{ embedder?, watch?, root_mcp?, text_limit?, max_per_document?, follow_links?, query_log?, lan_advertise?, public_url?, hook? }`: save server settings over their variables and apply them at once. `null` gives a value back to its variable. 400 for a value that is not valid or an embedder that cannot load, 409 when this process is not the one that owns the index. Answers with the new `settings`. |
 | `GET /api/query-log` | bearer | The query log summed up for **Settings → Usage**: `enabled`, and a `summary` of the searches, the `gaps` (queries whose best hit was under the minimum score), the hook's injection rate, and the documents read most with how many reads followed a search that showed them. `DELETE` empties the log, read-only or not. |
 | `DELETE /api/loose?name=` | bearer | Delete one of the `loose_files`: a Markdown file directly in the docs directory. 404 for any other name. |
 | `GET /api/docs?folder=` | bearer | The indexed files, of one folder or all: `path`, `folder`, `title`, `description`, `tags`, `aliases`, `created_by`, `session`, `superseded_by`, `mtime_ms`, `size`, `chunks`. |
@@ -494,8 +493,33 @@ image runs the same server from `server/index.ts`). Searching, indexing and stat
 
 Every `path` in `/api` includes the folder: `work/notes/a.md`. Writes answer after the index has
 synced, so the next `GET /api/docs` already shows them, and uploads, deletes, and creating,
-renaming or deleting a folder, and changing the server settings, are a 403 under `RAGDOWN_READ_ONLY`. They are for the web UI; agents
+renaming or deleting a folder are a 403 under `RAGDOWN_READ_ONLY`. They are for the web UI; agents
 write with `ragdown_remember`, `ragdown_write` and `ragdown_edit`.
+
+### GraphQL
+
+`/graphql` takes a `POST` with a JSON body, `{ query, variables? }`:
+
+```bash
+curl localhost:3300/graphql -H 'content-type: application/json' \
+  -d '{"query":"{ status { version ready index { files chunks syncing } } }"}'
+```
+
+- **`status`** needs no token and answers while the model loads, with `ready: false` and a null
+  `index`.
+- **`effectiveServerSettings`** is the settings in effect, the ones `saved`, and what the `env`
+  says.
+- **`saveServerSettings(changes: …)`** saves settings over their variables and applies them at once.
+  One left out is kept, and `null` gives a value back to its variable.
+
+Everything but `status` needs the bearer token, reading the schema included. An error says what it is
+in `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN` (a read-only server, or a mutation that is not
+offered), `BAD_USER_INPUT` (a value that is not valid, or an embedder that cannot load), `CONFLICT`
+(a new embedder in a process that does not own the index), `QUERY_TOO_COMPLEX`, or
+`INTERNAL_SERVER_ERROR`, whose reason is only in the log.
+
+Web pages on other origins cannot use it: it answers no CORS preflight, and refuses the kinds of request
+a browser sends without one.
 
 The web UI asks for the token once and keeps it in the browser's local storage. Its static files
 hold no documents, so they need none; everything it shows comes from the bearer routes. It is built by
@@ -536,6 +560,9 @@ server listens on `PORT` (3000) on the host itself.
   `server/discover`, and finds it on the local network when [advertising](#network-discovery) is
   on. A client that found ragdown through the catalog needs each endpoint's URL.
 - **The LAN announcement is one per endpoint**, not one for the server.
+- **`GET /api/status` and `PATCH /api/settings` are gone**, for [`/graphql`](#graphql). Point an uptime
+  monitor at `GET /healthz`. A script that reads the file and chunk counts asks for
+  `{ status { index { files chunks } } }`, which needs no token either.
 
 ## Upgrading to 7.0
 

@@ -98,7 +98,7 @@ export async function serve(config: Config): Promise<void> {
     };
     stop = () => void shutdown();
 
-    // Listening before the model loads: /api/status answers `ready: false` rather than refusing.
+    // Listening before the model loads: the status says `ready: false` rather than refusing.
     await new Promise<void>((done, fail) => {
       server.once("error", fail);
       server.listen(config.http.port, done);

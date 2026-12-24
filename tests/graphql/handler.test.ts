@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { ErrorCode, OPERATION_LIMIT_DEFAULTS } from "@cubicecho/server-kit/graphql";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import pkg from "../../package.json" with { type: "json" };
 import { defaults } from "../../server/core/defaults.ts";
 import { createGraphQLHandler } from "../../server/graphql/handler.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
@@ -48,6 +49,8 @@ describe("status", () => {
     const { data } = await askGraphQL(t.url, FULL_STATUS);
     expect(data.status).toMatchObject({
       name: "ragdown",
+      // The released version, not a constant left behind in the source.
+      version: pkg.version,
       ready: false,
       authRequired: true,
       index: null,

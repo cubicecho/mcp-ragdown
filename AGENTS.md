@@ -8,7 +8,7 @@ top-level directory is a folder with its own `/mcp/<folder>` server, human-only 
 once, each tool taking a `folder`; `stdio` serves the docs dir as one folder. The Markdown files
 are the source of truth; the index is derived and disposable. The server's own state (the settings
 saved in the web UI) is in a database, which is neither: documents never go into it. Agents and hooks
-reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); the `/api` routes serve the web UI alone.
+reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); `/graphql` and the `/api` routes serve the web UI alone.
 
 Read [`README.md`](README.md) first — it holds the design decisions this file only summarises.
 
@@ -115,16 +115,15 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `/api/doc`'s rules) and the `resource_link` the write tools put after their text. The URI
     names the folder and the folder's path on every endpoint, so it means one document anywhere.
   - `app.ts`: `createApp(deps)`, the Express 5 app: no listen, no side effects. Route order is
-    `/healthz`, `/api/status`, `/graphql`, `/mcp`, `/api` behind the token, the web UI. Never mount a
-    body parser: each route reads its own body up to its own cap. A route with a variable tail is a
-    pattern without capture groups, since Express answers a malformed `%` in one itself.
+    `/healthz`, `/graphql`, `/mcp`, `/api` behind the token, the web UI. Never mount a body parser:
+    each route reads its own body up to its own cap. A route with a variable tail is a pattern
+    without capture groups, since Express answers a malformed `%` in one itself.
     `http.ts` is the Node server around the app (keep-alive), `bearer-auth.ts` the token check.
   - `mcp-door.ts`: `/mcp/<folder>[/<sub...>]` and bare `/mcp` when `root_mcp` is on, and the
     `McpDoor` they are served through, which the caller of `createApp` closes on shutdown.
   - One handler per `/api` resource: `api-folders.ts` (`/api/folders`, `/api/loose`),
     `api-documents.ts` (`/api/docs`, `/api/doc`, `/api/move`, `/api/search`, `/api/resolve`,
-    `/api/backlinks`, `/api/file`), `api-settings.ts` (`/api/settings`) and `api-query-log.ts`
-    (`/api/query-log`). `http-io.ts` is what
+    `/api/backlinks`, `/api/file`) and `api-query-log.ts` (`/api/query-log`). `http-io.ts` is what
     they share; `web-ui.ts` serves the built UI for every other `GET`.
   - `discovery.ts`: the MCP endpoints announced on the LAN, each folder with MCP on (and the root
     while it is served), and `createLanAnnouncer`, which keeps the announcements in step with them.

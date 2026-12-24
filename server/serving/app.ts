@@ -13,13 +13,12 @@ import { createGraphQLHandler, GRAPHQL_PATH } from "../graphql/handler.ts";
 import { handleDocuments } from "./api-documents.ts";
 import { handleFolders } from "./api-folders.ts";
 import { handleQueryLog } from "./api-query-log.ts";
-import { handleSettings, publicSettings } from "./api-settings.ts";
 import { isAuthorized } from "./bearer-auth.ts";
 import { createSettingsChanger } from "./change-settings.ts";
 import type { Ragdown } from "./engine.ts";
 import { type ApiRequest, json, urlOf } from "./http-io.ts";
 import { createMcpDoor, type McpDoor, mcpEndpoints } from "./mcp-door.ts";
-import { SERVER_NAME, VERSION } from "./mcp-tools.ts";
+import { VERSION } from "./mcp-tools.ts";
 import { serveWeb, WEB_DIR } from "./web-ui.ts";
 
 /** What the app talks to. */
@@ -71,7 +70,7 @@ const DOCUMENT_PATHS = [
 
 /**
  * Builds the HTTP face of the server: `/mcp/<folder>` (and `/mcp`, when the root is served) for
- * agents and hooks, `/api` for the web UI, `/healthz`, and the built UI for every other `GET`.
+ * agents and hooks, `/graphql` and `/api` for the web UI, `/healthz`, and the built UI for every other `GET`.
  *
  * @param deps - What the app talks to.
  * @returns The app, not listening.
@@ -97,21 +96,6 @@ export function createApp({
 
   app.get("/healthz", healthCheck(database));
 
-  // Express answers a HEAD with the GET route unless one is mounted before it.
-  app.head("/api/status", notFound);
-  app.get("/api/status", async (_req, res) => {
-    // Answers before the model has loaded, so a slow first start is not reported as a dead one.
-    const rag = await Promise.race([ready, Promise.resolve(undefined)]);
-    json(res, 200, {
-      name: SERVER_NAME,
-      version: VERSION,
-      ready: rag !== undefined,
-      auth_required: !config.http.secureLocalNet,
-      settings: publicSettings(config),
-      ...(rag ? await rag.stats(false) : {}),
-    });
-  });
-
   const changeSettings = createSettingsChanger(config, database.client, onEndpointsChange);
   app.all(
     GRAPHQL_PATH,
@@ -127,10 +111,6 @@ export function createApp({
   app.all(
     ["/api/folders", FOLDER_PATHS, "/api/loose"],
     api((request) => handleFolders(request, onEndpointsChange)),
-  );
-  app.all(
-    "/api/settings",
-    api((request) => handleSettings(request, changeSettings)),
   );
   app.all("/api/query-log", api(handleQueryLog));
   app.all(DOCUMENT_PATHS, api(handleDocuments));
