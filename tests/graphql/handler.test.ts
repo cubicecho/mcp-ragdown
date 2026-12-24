@@ -107,7 +107,7 @@ describe("permissions", () => {
     expect((await askGraphQL(t.url, SAVED_ROWS, { token: TOKEN })).data.serverSettings).toEqual([]);
   });
 
-  it("offers nothing generated from the query log or the record of imports", async () => {
+  it("offers nothing generated from the folders' rows or the record of imports", async () => {
     const t = await serve();
     const introspect = "{ __schema { types { name } } }";
 
@@ -115,7 +115,30 @@ describe("permissions", () => {
 
     const names = data.__schema.types.map((type: { name: string }) => type.name);
     expect(names).toContain("ServerSetting");
-    expect(names.filter((name: string) => /QueryLog|CompletedImport/.test(name))).toEqual([]);
+    expect(names.filter((name: string) => /FolderSetting|CompletedImport/.test(name))).toEqual([]);
+  });
+
+  it("offers no mutation but the ones written by hand and those of the server settings", async () => {
+    const t = await serve();
+    const introspect = "{ __schema { mutationType { fields { name } } } }";
+
+    const { data } = await askGraphQL(t.url, introspect, { token: TOKEN });
+
+    const names: string[] = data.__schema.mutationType.fields.map(
+      (field: { name: string }) => field.name,
+    );
+    const generated = /^(create|update|delete)ServerSettings?/;
+    expect(names.filter((name) => !generated.test(name)).sort()).toEqual([
+      "clearQueryLog",
+      "createFolder",
+      "deleteDocument",
+      "deleteFolder",
+      "deleteLooseFile",
+      "moveDocument",
+      "saveServerSettings",
+      "updateFolder",
+      "writeDocument",
+    ]);
   });
 
   it("lets only a caller with the token read the schema", async () => {

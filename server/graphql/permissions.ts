@@ -32,5 +32,6 @@ export const permissions: PermissionsMap = {
     updateFolder: hasToken,
     deleteFolder: hasToken,
     deleteLooseFile: hasToken,
+    clearQueryLog: hasToken,
   },
 };
