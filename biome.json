@@ -38,7 +38,8 @@
       "style": {
         "useConst": "error",
         "noNonNullAssertion": "error",
-        "useBlockStatements": "error"
+        "useBlockStatements": "error",
+        "noParameterAssign": "error"
       },
       "suspicious": {
         "noExplicitAny": "error"

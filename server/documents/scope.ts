@@ -385,6 +385,7 @@ export class Scope {
       markdownOnly: true,
     });
     const existing = await lstat(full).catch(() => undefined);
+    let hasCrlf = false;
     if (existing && !existing.isFile()) {
       throw new Refusal(409, `not a file: ${path}`);
     }
@@ -399,16 +400,16 @@ export class Scope {
           : "deleted since it was opened, so nothing was written";
         throw new Refusal(409, `${path} was ${what}`, RefusalReason.Changed);
       }
-      if (current.includes("\r\n")) {
-        text = text.replace(/\r?\n/g, "\r\n");
-      }
+      hasCrlf = current.includes("\r\n");
     }
+    // An edited file keeps the line endings it had.
+    const written = hasCrlf ? text.replace(/\r?\n/g, "\r\n") : text;
     if (existing) {
       // Renamed over it, so a sync never reads half a file.
-      await writeAtomic(full, text);
+      await writeAtomic(full, written);
     } else {
       try {
-        await writeFile(full, text, { flag: "wx" });
+        await writeFile(full, written, { flag: "wx" });
       } catch (error) {
         if (!hasCode(error, "EEXIST")) {
           throw error;
@@ -419,7 +420,7 @@ export class Scope {
     return {
       path: relPath,
       created: !existing,
-      hash: contentHash(text),
+      hash: contentHash(written),
       sync: await this.rag.sync(false, this.prefixes()),
     };
   }
