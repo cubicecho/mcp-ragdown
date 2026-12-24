@@ -21,6 +21,7 @@ import {
   createHttpServer,
   type HttpOptions,
 } from "../../server/serving/http.ts";
+import type { LoggedHit, QueryRecord } from "../../server/usage/query-log.ts";
 import { eventually, type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
 
 let database: TestDatabase;
@@ -57,6 +58,74 @@ async function serve(env: Record<string, string>, options: HttpOptions = {}) {
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { ...t, rag, url };
 }
+
+/** A document as the query log keeps it in a search's hits. */
+const loggedDocument = (path: string, similarity: number): LoggedHit => ({
+  path,
+  lines: [1, 5],
+  similarity,
+  score: 0.0164,
+  sources: ["dense", "lexical"],
+});
+
+/** What the gates of a logged hook call dropped: nothing. */
+const NOTHING_DROPPED = {
+  min_score: 0.5,
+  seen: 0,
+  below_min_score: 0,
+  below_ratio: 0,
+  over_top_k: 0,
+  over_budget: 0,
+};
+
+/** A log with one of everything the summary counts, oldest first. */
+const LOGGED_RECORDS: QueryRecord[] = [
+  {
+    kind: "search",
+    time: "2026-01-01T00:00:00.000Z",
+    endpoint: "ragdown_recall",
+    scope: "*",
+    query: "Rotate keys",
+    filters: { folder: "ops", tag: "db" },
+    hits: [],
+    ms: 3,
+  },
+  {
+    kind: "search",
+    time: "2026-01-01T00:01:00.000Z",
+    endpoint: "ragdown_context",
+    scope: "ops",
+    query: "how do I restore postgres?",
+    hits: [loggedDocument("ops/backups.md", 0.9), loggedDocument("ops/keys.md", 0.4)],
+    ms: 12,
+    hook: {
+      ...NOTHING_DROPPED,
+      below_min_score: 1,
+      injected: [loggedDocument("ops/backups.md", 0.9)],
+    },
+  },
+  {
+    kind: "search",
+    time: "2026-01-01T00:01:30.000Z",
+    endpoint: "ragdown_context",
+    scope: "ops",
+    query: "ok",
+    hits: [],
+    ms: 0,
+    hook: { ...NOTHING_DROPPED, skipped: "short", injected: [] },
+  },
+  {
+    kind: "search",
+    time: "2026-01-01T00:02:00.000Z",
+    endpoint: "/api/search",
+    scope: "ops",
+    query: "rotate keys",
+    hits: [loggedDocument("ops/keys.md", 0.1)],
+    ms: 2,
+  },
+  { kind: "read", time: "2026-01-01T00:03:00.000Z", scope: "ops", path: "ops/backups.md" },
+  { kind: "read", time: "2026-01-01T00:04:00.000Z", scope: "ops", path: "ops/other.md" },
+];
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
@@ -992,6 +1061,59 @@ describe("HTTP server", () => {
       expect((await fetch(`${t.url}/api/query-log`, { method: "PUT", headers })).status).toBe(405);
     },
   );
+
+  it("sums a log up, and clears it on a read-only server", async () => {
+    const t = await serve({ RAGDOWN_TOKEN: "secret", RAGDOWN_READ_ONLY: "true" });
+    await writeFile(
+      join(t.config.dataDir, "query-log.jsonl"),
+      LOGGED_RECORDS.map((record) => `${JSON.stringify(record)}\n`).join(""),
+    );
+    const usage = async (method: string) => {
+      const response = await fetch(`${t.url}/api/query-log`, { method, headers: auth("secret") });
+      return { status: response.status, body: await response.json() };
+    };
+
+    expect(await usage("GET")).toEqual({
+      status: 200,
+      body: {
+        enabled: false,
+        summary: {
+          since: "2026-01-01T00:00:00.000Z",
+          searches: 4,
+          gaps: [
+            {
+              query: "rotate keys",
+              endpoint: "/api/search",
+              scope: "ops",
+              best: 0.1,
+              count: 2,
+              last: "2026-01-01T00:02:00.000Z",
+            },
+          ],
+          hook: { calls: 1, injected: 1, chunks_per_call: 1, skipped: 1 },
+          reads: { total: 2, after_search: 1 },
+          documents: [
+            { path: "ops/backups.md", reads: 1, returned: 1 },
+            { path: "ops/other.md", reads: 1, returned: 0 },
+          ],
+        },
+      },
+    });
+    expect(await usage("DELETE")).toEqual({
+      status: 200,
+      body: {
+        enabled: false,
+        summary: {
+          since: null,
+          searches: 0,
+          gaps: [],
+          hook: { calls: 0, injected: 0, chunks_per_call: 0, skipped: 0 },
+          reads: { total: 0, after_search: 0 },
+          documents: [],
+        },
+      },
+    });
+  });
 });
 
 describe("key-less server/discover", () => {
