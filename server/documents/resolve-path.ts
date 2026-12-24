@@ -2,6 +2,7 @@ import { lstat, mkdir, realpath } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { hasCode } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { getFolder } from "../folders/folder-settings.ts";
 import { isIndexedName, isInside, MARKDOWN } from "./document-paths.ts";
 
 /**
@@ -63,4 +64,22 @@ export async function resolvePath(
     throw invalid("path is outside the docs folder");
   }
   return { full, relPath: segments.join("/") };
+}
+
+/**
+ * Checks that a path relative to the docs dir is inside one of its folders.
+ *
+ * @param docsDir - The docs dir.
+ * @param path - A client's path, starting with a folder's name: `work/notes/a.md`.
+ * @returns The folder's name.
+ * @throws {@link Refusal} If the path names no folder, nothing inside it, or has a `..` segment.
+ */
+export async function assertInFolder(docsDir: string, path: string): Promise<string> {
+  const segments = path.replaceAll("\\", "/").split("/").filter(Boolean);
+  const [name = ""] = segments;
+  const isInFolder = segments.length > 1 && !segments.includes("..");
+  if (!isInFolder || !(await getFolder(docsDir, name))) {
+    throw new Refusal(400, `not inside a folder: ${path} (start it with a folder's name)`);
+  }
+  return name;
 }

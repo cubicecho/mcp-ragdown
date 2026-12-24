@@ -2,10 +2,9 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
-import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { hasCode } from "../core/errors.ts";
-import { Refusal } from "../core/refusal.ts";
+import { assertInFolder } from "../documents/resolve-path.ts";
 import { Scope } from "../documents/scope.ts";
 import { getFolder } from "../folders/folder-settings.ts";
 import { supersededBy } from "../indexing/store.ts";
@@ -64,7 +63,7 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
         json(res, 400, { error: "path and text are required strings" });
         return;
       }
-      await assertInFolder(config, body.path);
+      await assertInFolder(config.docsDir, body.path);
       const written = await root.writeDocument(
         body.path,
         body.text,
@@ -75,7 +74,7 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
       return;
     }
     const docPath = required(request, "path");
-    await assertInFolder(config, docPath);
+    await assertInFolder(config.docsDir, docPath);
     json(res, 200, await root.deleteDocument(docPath));
     return;
   }
@@ -88,8 +87,8 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
       json(res, 400, { error: "from and to are required strings" });
       return;
     }
-    const name = await assertInFolder(config, body.from);
-    if ((await assertInFolder(config, body.to)) !== name) {
+    const name = await assertInFolder(config.docsDir, body.from);
+    if ((await assertInFolder(config.docsDir, body.to)) !== name) {
       json(res, 400, { error: "a move stays within its folder: links do not cross folders" });
       return;
     }
@@ -183,7 +182,7 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
   if (path === "/api/resolve") {
     const from = required(request, "from");
     const link = required(request, "link");
-    const name = await assertInFolder(config, from);
+    const name = await assertInFolder(config.docsDir, from);
     const resolved = await new Scope(rag, name).resolveLink(
       link,
       from.slice(name.length + 1),
@@ -199,7 +198,7 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
 
   if (path === "/api/backlinks") {
     const docPath = required(request, "path");
-    const name = await assertInFolder(config, docPath);
+    const name = await assertInFolder(config.docsDir, docPath);
     const found = await new Scope(rag, name).backlinks(docPath.slice(name.length + 1));
     json(res, 200, {
       path: docPath,
@@ -210,7 +209,7 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
 
   if (path === "/api/file") {
     const filePath = required(request, "path");
-    await assertInFolder(config, filePath);
+    await assertInFolder(config.docsDir, filePath);
     const full = await root.fileFor(filePath);
     const type = FILE_TYPES[extname(full).toLowerCase()] ?? "application/octet-stream";
     const info = await stat(full);
@@ -232,19 +231,4 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
   }
 
   json(res, 404, { error: "Not found" });
-}
-
-/**
- * The folder a root-relative path is in, which must exist, and the path must be inside it: the
- * docs root itself holds no documents in folders mode.
- *
- * @throws with `status: 400` otherwise.
- */
-async function assertInFolder(config: Config, path: string): Promise<string> {
-  const segments = path.replaceAll("\\", "/").split("/").filter(Boolean);
-  const name = segments[0] ?? "";
-  if (segments.length < 2 || !(await getFolder(config.docsDir, name))) {
-    throw new Refusal(400, `not inside a folder: ${path} (start it with a folder's name)`);
-  }
-  return name;
 }

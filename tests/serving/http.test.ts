@@ -256,6 +256,28 @@ describe("HTTP server", () => {
     expect(noPath.status).toBe(400);
   });
 
+  it("refuses a path that leaves its folder through a dot segment", async () => {
+    const t = await serve({ SECURE_LOCAL_NET: "true" });
+    await t.write("loose.md", "# Loose");
+    await t.write("human/h.md", "# H");
+    await t.rag.sync(false);
+    const at = (route: string, path: string) => `${t.url}${route}?path=${encodeURIComponent(path)}`;
+
+    for (const path of ["ops/../loose.md", "ops\\..\\loose.md", "ops/deep/../../loose.md"]) {
+      const write = await fetch(`${t.url}/api/doc`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path, text: "# Replaced", overwrite: true }),
+      });
+      expect(write.status, path).toBe(400);
+      expect((await fetch(at("/api/file", path))).status, path).toBe(400);
+      expect((await fetch(at("/api/doc", path), { method: "DELETE" })).status, path).toBe(400);
+    }
+    expect(await readFile(join(t.docsDir, "loose.md"), "utf8")).toBe("# Loose");
+    // Another folder's document is not this folder's either.
+    expect((await fetch(at("/api/backlinks", "ops/../human/h.md"))).status).toBe(400);
+  });
+
   it("refuses uploads and deletes when read-only", async () => {
     const t = await serve({ SECURE_LOCAL_NET: "true", RAGDOWN_READ_ONLY: "true" });
     const upload = await fetch(`${t.url}/api/doc`, {
