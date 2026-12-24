@@ -1,7 +1,8 @@
-import { rm, symlink, writeFile } from "node:fs/promises";
+import { readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ErrorCode } from "@cubicecho/server-kit/graphql";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Scope } from "../../server/documents/scope.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
 import { askGraphQL, codeOf } from "../ask-graphql.ts";
 import { type TestDatabase, tempSetup, testDatabase } from "../helpers.ts";
@@ -115,6 +116,10 @@ describe("documents", () => {
     for (const [query, variables] of [
       [PATHS, {}],
       [READ, { path: "ops/backups.md" }],
+      [SEARCH, { folder: "ops", query: "postgres" }],
+      [CONTEXT, { folder: "ops", prompt: "how do I run pg_restore" }],
+      [RESOLVE, { from: "ops/backups.md", link: "backups" }],
+      [BACKLINKS, { path: "ops/backups.md" }],
     ] as const) {
       expect(codeOf(await t.ask(query, variables, "wrong"))).toBe(ErrorCode.Unauthenticated);
     }
@@ -158,5 +163,131 @@ describe("document", () => {
     const answer = await t.ask(READ, { path: "ops/backups.md" });
     expect(codeOf(answer)).toBe(ErrorCode.NotFound);
     expect(answer.errors?.[0]?.message).not.toContain(t.docsDir);
+  });
+});
+
+const SEARCH = `query ($folder: String!, $query: String!, $tag: String, $topK: Int) {
+  searchDocuments(folder: $folder, query: $query, tag: $tag, topK: $topK) {
+    path title heading startLine endLine similarity text tags modifiedAt createdBy
+  }
+}`;
+
+describe("searchDocuments", () => {
+  it("searches one folder and logs the search", async () => {
+    const t = await serve({ RAGDOWN_QUERY_LOG: "true" });
+    const { data } = await t.ask(SEARCH, { folder: "ops", query: "pg_restore postgres" });
+    expect(data.searchDocuments).toEqual([
+      expect.objectContaining({
+        path: "ops/backups.md",
+        title: "Backups",
+        startLine: expect.any(Number),
+        similarity: expect.any(Number),
+        text: expect.stringContaining("pg_restore"),
+        modifiedAt: expect.stringMatching(/Z$/),
+        createdBy: "",
+      }),
+    ]);
+
+    await t.ask(SEARCH, { folder: "ops", query: "postgres", tag: "db" });
+    const log = await readFile(join(t.config.dataDir, "query-log.jsonl"), "utf8");
+    const records = log
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(records).toEqual([
+      expect.objectContaining({
+        kind: "search",
+        endpoint: "/api/search",
+        scope: "ops",
+        query: "pg_restore postgres",
+        hits: [expect.objectContaining({ path: "ops/backups.md" })],
+      }),
+      expect.objectContaining({ filters: { tag: "db" }, hits: [] }),
+    ]);
+  });
+
+  it("holds topK to its range, and refuses an unknown folder and an empty query", async () => {
+    const t = await serve();
+    await t.write("ops/two.md", "# Two\n\npostgres again");
+    await t.rag.sync(false);
+    const hits = async (topK: number) =>
+      (await t.ask(SEARCH, { folder: "ops", query: "postgres", topK })).data.searchDocuments.length;
+    expect(await hits(0)).toBe(1);
+    expect(await hits(1000)).toBe(2);
+    expect(codeOf(await t.ask(SEARCH, { folder: "nope", query: "x" }))).toBe(ErrorCode.NotFound);
+    expect(codeOf(await t.ask(SEARCH, { folder: "../ops", query: "x" }))).toBe(ErrorCode.NotFound);
+    expect(codeOf(await t.ask(SEARCH, { folder: "ops", query: " " }))).toBe(ErrorCode.BadUserInput);
+  });
+});
+
+const CONTEXT = `query ($folder: String!, $prompt: String!, $minScore: Float, $minRatio: Float, $maxChars: Int) {
+  documentContext(
+    folder: $folder, prompt: $prompt, minScore: $minScore, minRatio: $minRatio, maxChars: $maxChars
+  )
+}`;
+
+describe("documentContext", () => {
+  it("answers what the hook would add, every time it is asked, and logs nothing", async () => {
+    const t = await serve({ RAGDOWN_QUERY_LOG: "true" });
+    const prompt = "how do I run pg_restore on postgres";
+    const expected = await new Scope(t.rag, "ops").context(prompt, undefined, { minScore: 0 });
+    expect(expected).toContain("<ragdown-context");
+    for (let call = 0; call < 2; call++) {
+      const { data } = await t.ask(CONTEXT, { folder: "ops", prompt, minScore: 0 });
+      expect(data.documentContext).toBe(expected);
+    }
+    await expect(readFile(join(t.config.dataDir, "query-log.jsonl"), "utf8")).rejects.toThrow();
+  });
+
+  it("is null for nothing similar, and refuses a value out of range", async () => {
+    const t = await serve();
+    const ask = (variables: Record<string, unknown>) =>
+      t.ask(CONTEXT, { folder: "ops", prompt: "what should we cook for dinner", ...variables });
+    expect((await ask({ minScore: 1 })).data).toEqual({ documentContext: null });
+    expect(codeOf(await ask({ minRatio: 2 }))).toBe(ErrorCode.BadUserInput);
+    expect(codeOf(await ask({ maxChars: -1 }))).toBe(ErrorCode.BadUserInput);
+    expect(codeOf(await ask({ folder: "nope" }))).toBe(ErrorCode.NotFound);
+  });
+});
+
+const RESOLVE = `query ($from: String!, $link: String!) {
+  resolveLink(from: $from, link: $link) { path anchor }
+}`;
+const BACKLINKS =
+  "query ($path: String!) { backlinks(path: $path) { path title lines { line text } } }";
+
+describe("resolveLink and backlinks", () => {
+  it("resolves a link to a document or an attachment, and a broken one to null", async () => {
+    const t = await serve();
+    await t.write("ops/img/plan.png", "png");
+    await t.rag.sync(false);
+    const resolve = async (link: string) =>
+      (await t.ask(RESOLVE, { from: "ops/backups.md", link })).data.resolveLink;
+    expect(await resolve("backups#Restore")).toEqual({ path: "ops/backups.md", anchor: "Restore" });
+    expect(await resolve("plan.png")).toEqual({ path: "ops/img/plan.png", anchor: null });
+    // The document of another folder is not found from this one.
+    expect(await resolve("pg")).toBeNull();
+    expect(await resolve("../human/pg")).toBeNull();
+  });
+
+  it("lists the documents that link to one", async () => {
+    const t = await serve();
+    await t.write("ops/index.md", "# Index\n\nSee [[backups]].");
+    await t.write("human/i.md", "# Mine\n\nSee [[backups]].");
+    await t.rag.sync(false);
+    expect((await t.ask(BACKLINKS, { path: "ops/backups.md" })).data.backlinks).toEqual([
+      { path: "ops/index.md", title: "Index", lines: [{ line: 3, text: "See [[backups]]." }] },
+    ]);
+  });
+
+  it("refuses a path outside a folder", async () => {
+    const t = await serve();
+    for (const path of PATHS_OUTSIDE) {
+      expect(codeOf(await t.ask(BACKLINKS, { path })), path).toBe(ErrorCode.BadUserInput);
+      expect(codeOf(await t.ask(RESOLVE, { from: path, link: "backups" })), path).toBe(
+        ErrorCode.BadUserInput,
+      );
+    }
+    expect(codeOf(await t.ask(BACKLINKS, { path: "ops/none.md" }))).toBe(ErrorCode.NotFound);
   });
 });

@@ -41,34 +41,6 @@ export interface Folders {
   loose_files: string[];
 }
 
-/** One section `GET /api/search` found: hybrid recall within one folder. */
-export interface SearchHit {
-  path: string;
-  title: string;
-  heading: string;
-  start_line: number;
-  end_line: number;
-  similarity: number;
-  text: string;
-  tags: string[];
-  /** When the hit's file last changed. */
-  mtime_ms: number;
-  /** The tool the file's frontmatter says wrote it. Empty for a document of the user's. */
-  created_by: string;
-}
-
-/** Where a wikilink points, from `GET /api/resolve`: a root-relative path, maybe an attachment. */
-export interface Resolved {
-  path: string;
-  anchor?: string;
-}
-
-/** The documents in a document's folder that link to it, from `GET /api/backlinks`. */
-export interface Backlinks {
-  path: string;
-  backlinks: { path: string; title: string; lines: { line: number; text: string }[] }[];
-}
-
 /** A non-2xx answer, carrying the server's `{ error }` message. */
 export class ApiError extends Error {
   readonly status: number;
@@ -182,25 +154,6 @@ export const clearQueryLog = () => request<QueryLogSummary>("/api/query-log", { 
 /** Delete one of `loose_files`: a Markdown file directly in the docs directory, in no folder. */
 export const deleteLooseFile = (name: string) =>
   request<{ name: string }>(`/api/loose${query({ name })}`, { method: "DELETE" });
-
-/** Hybrid recall within one folder, human-only ones included. */
-export const searchDocs = async (search: {
-  folder: string;
-  q: string;
-  tag?: string | undefined;
-  top_k?: number | undefined;
-}) => (await request<{ hits: SearchHit[] }>(`/api/search${query(search)}`)).hits;
-
-/**
- * Where `link` — the text inside `[[…]]` before any `|` — points from the document at `from`. A link
- * that resolves to nothing is an `ApiError` with status 404.
- */
-export const resolveLink = (from: string, link: string) =>
-  request<Resolved>(`/api/resolve${query({ from, link })}`);
-
-/** The documents that link to `path`, by wikilink, alias or relative Markdown link. */
-export const getBacklinks = (path: string) =>
-  request<Backlinks>(`/api/backlinks${query({ path })}`);
 
 /**
  * Any file inside a folder, as a blob. Fetched rather than linked because it needs the bearer

@@ -70,7 +70,9 @@ export const defaults = Object.freeze({
    * waits while every chunk is embedded, so a file much past this would hold it for minutes.
    */
   maxUploadBytes: 4 * 1024 * 1024,
-  /** The most hits one search may ask for, over MCP or `/api/search`. */
+  /** Hits a search from the web UI gets when it does not say. */
+  searchTopK: 10,
+  /** The most hits one search may ask for, over MCP or GraphQL. */
   maxTopK: 50,
 
   /**

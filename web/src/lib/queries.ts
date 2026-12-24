@@ -6,18 +6,15 @@ import {
   deleteDoc,
   deleteFolder,
   deleteLooseFile,
-  getBacklinks,
   getFile,
   getQueryLog,
   listFolders,
   moveDoc,
-  resolveLink,
   saveDoc,
-  searchDocs,
   updateFolder,
   uploadDoc,
 } from "@/lib/api";
-import { getDoc, listDocs } from "@/lib/documents-api";
+import { getBacklinks, getDoc, listDocs, resolveLink, searchDocs } from "@/lib/documents-api";
 import { getSettings, getStatus, saveSettings } from "@/lib/server-api";
 
 /**
@@ -73,11 +70,14 @@ export const useBacklinks = (path: string) =>
     refetchInterval: 15_000,
   });
 
+/** Hits a search shows. */
+const SEARCH_HITS = 20;
+
 /** Hybrid recall in one folder. Nothing is asked until there is a query. */
 export const useSearch = (folder: string, q: string, tag: string | undefined) =>
   useQuery({
     queryKey: ["search", folder, q, tag],
-    queryFn: () => searchDocs({ folder, q, tag, top_k: 20 }),
+    queryFn: () => searchDocs({ folder, query: q, tag, topK: SEARCH_HITS }),
     enabled: q.trim() !== "",
     placeholderData: (previous) => previous,
   });

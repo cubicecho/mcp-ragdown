@@ -31,8 +31,8 @@ import { SearchInput } from "@/components/ui/search-input";
 import { SegmentedButton, SegmentedGroup } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { type Folder, getFile, type SearchHit } from "@/lib/api";
-import type { DocSummary } from "@/lib/documents-api";
+import { type Folder, getFile } from "@/lib/api";
+import type { DocSummary, SearchHit } from "@/lib/documents-api";
 import { inFolder, setLastFolder, withinFolder } from "@/lib/folders";
 import { errorMessage } from "@/lib/form-errors";
 import { formatAgo, formatBytes, formatCount } from "@/lib/format";
@@ -517,7 +517,7 @@ function SearchResults({
       <ItemGroup role="list">
         {hits.map((hit) => (
           <HitRow
-            key={`${hit.path}:${hit.start_line}`}
+            key={`${hit.path}:${hit.startLine}`}
             folder={folder}
             hit={hit}
             active={hit.path === selected}
@@ -550,8 +550,8 @@ function HitRow({ folder, hit, active }: { folder: string; hit: SearchHit; activ
           ) : null}
           <ItemDescription className="line-clamp-2 text-xs">{hit.text}</ItemDescription>
           <ItemDescription className="flex items-center gap-1.5 text-xs">
-            changed {formatAgo(hit.mtime_ms)}
-            {hit.created_by ? <ByAgent tool={hit.created_by} /> : null}
+            changed {formatAgo(hit.modifiedAt)}
+            {hit.createdBy ? <ByAgent tool={hit.createdBy} /> : null}
           </ItemDescription>
         </ItemContent>
       </Link>

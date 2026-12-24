@@ -145,7 +145,7 @@ export async function handleDocuments(request: ApiRequest): Promise<void> {
     const query = required(request, "q");
     const topK = Math.min(
       defaults.maxTopK,
-      Math.max(1, Number.parseInt(params.get("top_k") ?? "", 10) || 10),
+      Math.max(1, Number.parseInt(params.get("top_k") ?? "", 10) || defaults.searchTopK),
     );
     if (!(await getFolder(config.docsDir, name))) {
       json(res, 404, { error: `no such folder: ${name}` });
