@@ -2,10 +2,14 @@ import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { defaults } from "../core/defaults.ts";
 import type { QueryLogStore, QueryRecord } from "../usage/query-log.ts";
 import { type DatabaseClient, databaseReason, withTimeLimit } from "./client.ts";
-import { deleteRecords, insertRecords, recordsPage } from "./query-log-rows.ts";
+import { deleteRecords, insertRecords, pruneRecords, recordsPage } from "./query-log-rows.ts";
 
 /** How the log's records are saved and read. */
 export interface QueryLogTableSettings {
+  /** How many records the table keeps: the newest. */
+  keepRows: number;
+  /** How many records are saved between two removals of the ones past `keepRows`. */
+  pruneRows: number;
   /** How long a record waits for others to be saved with, in milliseconds. */
   flushMs: number;
   /** The most records of one insert. */
@@ -34,6 +38,8 @@ export class QueryLogTable implements QueryLogStore {
   private timer: NodeJS.Timeout | undefined;
   /** The writer, while it runs. */
   private writing: Promise<void> | undefined;
+  /** Records saved since the ones past `keepRows` were last removed. */
+  private savedSincePrune = 0;
   /** Whether the last write failed, which was logged then. */
   private hasFailed = false;
   private isClosed = false;
@@ -45,6 +51,8 @@ export class QueryLogTable implements QueryLogStore {
   constructor(client: DatabaseClient, overrides: Partial<QueryLogTableSettings> = {}) {
     this.client = client;
     this.settings = {
+      keepRows: defaults.queryLogRows,
+      pruneRows: defaults.queryLogPruneRows,
       flushMs: defaults.queryLogFlushMs,
       batchRows: defaults.queryLogBatchRows,
       pendingRows: defaults.queryLogPendingRows,
@@ -140,6 +148,12 @@ export class QueryLogTable implements QueryLogStore {
       const batch = this.pending.splice(0, this.settings.batchRows);
       try {
         await insertRecords(this.client, batch);
+        this.savedSincePrune += batch.length;
+        const isPruneDue = this.savedSincePrune >= this.settings.pruneRows;
+        if (isPruneDue) {
+          await pruneRecords(this.client, this.settings.keepRows);
+          this.savedSincePrune = 0;
+        }
         this.hasFailed = false;
       } catch (error) {
         this.reportOnce(databaseReason(error));

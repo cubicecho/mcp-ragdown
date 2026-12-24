@@ -1,4 +1,4 @@
-import { and, asc, gt, gte, or, sql } from "drizzle-orm";
+import { and, asc, desc, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { isRecord } from "../core/json.ts";
 import type { QueryRecord } from "../usage/query-log.ts";
 import type { DatabaseClient } from "./client.ts";
@@ -49,6 +49,26 @@ export async function recordsPage(
     .limit(pageRows);
   const isLastPage = rows.length < pageRows;
   return { records: rows.map(toRecord), next: isLastPage ? undefined : rows.at(-1) };
+}
+
+/**
+ * Deletes all but the newest records.
+ *
+ * @param client - The database.
+ * @param keepRows - How many to keep.
+ *
+ * @remarks
+ * PGlite has no autovacuum. Without the vacuum here, the space of deleted rows is never used again
+ * and the table grows with every record.
+ */
+export async function pruneRecords(client: DatabaseClient, keepRows: number): Promise<void> {
+  const tooOld = client
+    .select({ id: queryLog.id })
+    .from(queryLog)
+    .orderBy(desc(queryLog.at), desc(queryLog.id))
+    .offset(keepRows);
+  await client.delete(queryLog).where(inArray(queryLog.id, tooOld));
+  await client.execute(sql`vacuum ${queryLog}`);
 }
 
 /**

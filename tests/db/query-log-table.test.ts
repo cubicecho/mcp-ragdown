@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DatabaseClient } from "../../server/db/client.ts";
 import { QueryLogTable, type QueryLogTableSettings } from "../../server/db/query-log-table.ts";
@@ -86,6 +87,40 @@ const logged = () => {
 };
 
 describe("QueryLogTable", () => {
+  it("keeps the newest records by their time, whatever order they came in", async () => {
+    const log = table({ keepRows: 3, pruneRows: 5, batchRows: 2 });
+    for (const second of [7, 1, 9, 3, 8, 2]) {
+      log.append(read(second));
+    }
+
+    const kept = (await log.records()).map((record) => record.time);
+
+    expect(kept).toEqual([7, 8, 9].map(timeOf));
+  });
+
+  it("does not grow on disk as old records give way to new ones", async () => {
+    const log = table({ keepRows: 200, pruneRows: 50 });
+    const sizeAfter = async (records: number) => {
+      for (let sent = 0; sent < records; sent++) {
+        log.append(search(sent));
+      }
+      await log.records();
+      const [table] = await database.client
+        .select({ bytes: sql<string>`pg_total_relation_size('query_log')` })
+        .from(sql`(select 1)`);
+      return Number(table?.bytes);
+    };
+
+    const first = await sizeAfter(1000);
+    let last = first;
+    for (let round = 0; round < 5; round++) {
+      last = await sizeAfter(1000);
+    }
+
+    expect(await countRows()).toBe(200);
+    expect(last).toBeLessThan(first * 1.5);
+  });
+
   it("gives back what the file does for the same records, and the same summary", async () => {
     const t = await tempSetup();
     closers.push(t.cleanup);

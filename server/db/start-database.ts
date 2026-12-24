@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { pgSchema, text } from "drizzle-orm/pg-core";
 import type { Config } from "../core/config.ts";
+import { defaults } from "../core/defaults.ts";
 import type { ServerSettings } from "../core/server-settings.ts";
 import {
   type Database,
@@ -11,6 +12,7 @@ import {
   openDatabase,
 } from "./client.ts";
 import { importSettingsFile } from "./import-settings-file.ts";
+import { pruneRecords } from "./query-log-rows.ts";
 import { findSavedSettings } from "./settings-store.ts";
 
 /** Where Drizzle's migrator records the migrations a database has had, by folder name. */
@@ -46,6 +48,7 @@ export async function startDatabase(
       await refuseNewerDatabase(database.client);
       await database.migrate();
       await importSettingsFile(database.client, config.docsDir);
+      await pruneRecords(database.client, defaults.queryLogRows);
     }, signal);
     const saved = (await findSavedSettings(database.client)) ?? {};
     signal?.throwIfAborted();

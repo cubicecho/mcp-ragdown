@@ -117,6 +117,16 @@ export const defaults = Object.freeze({
   queryLog: false,
   /** `RAGDOWN_LAN_ADVERTISE`: off, since announcing the server to the network is the user's call. */
   lanAdvertise: false,
+  /**
+   * The newest records of the query log that `serve` keeps. Around 17 MB of searches with 8 hits
+   * each.
+   */
+  queryLogRows: 10_000,
+  /**
+   * Records saved between two removals of the ones past `queryLogRows`: the table may be over it by
+   * this many. One removal holds every request up for about 3 ms.
+   */
+  queryLogPruneRows: 100,
   /** How long a record waits in memory for others to be saved with: a crash loses at most these. */
   queryLogFlushMs: 250,
   /**
