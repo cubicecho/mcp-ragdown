@@ -2,6 +2,7 @@ import { lstat, mkdir, realpath } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { hasCode } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { hasFolder } from "../folders/folder-directories.ts";
 import { isIndexedName, isInside, MARKDOWN } from "./document-paths.ts";
 
@@ -20,7 +21,7 @@ export async function resolvePath(
   path: string,
   { create, markdownOnly }: { create: boolean; markdownOnly: boolean },
 ) {
-  const invalid = (why: string) => new Refusal(400, `${why}: ${path}`);
+  const invalid = (why: string) => new Refusal(HttpStatus.BadRequest, `${why}: ${path}`);
   const posixPath = path.replaceAll("\\", "/");
   if (!posixPath || posix.isAbsolute(posixPath) || /^[a-z]:/i.test(posixPath)) {
     throw invalid("path must be relative to the docs folder");
@@ -80,7 +81,10 @@ export async function assertInFolder(docsDir: string, path: string): Promise<str
   const isInFolder =
     segments.length > 1 && !segments.includes("..") && (await hasFolder(docsDir, name));
   if (!isInFolder) {
-    throw new Refusal(400, `not inside a folder: ${path} (start it with a folder's name)`);
+    throw new Refusal(
+      HttpStatus.BadRequest,
+      `not inside a folder: ${path} (start it with a folder's name)`,
+    );
   }
   return name;
 }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { defaults } from "./defaults.ts";
 import { Refusal } from "./refusal.ts";
+import { HttpStatus } from "./vocabulary.ts";
 
 /** The characters of a whole hash: a SHA-256 in hex. */
 const HASH_CHARS = 64;
@@ -48,7 +49,7 @@ export function checkBaseHash(baseHash: string): void {
     why = `it is ${baseHash.length} characters, too few to name one version`;
   }
   throw new Refusal(
-    400,
+    HttpStatus.BadRequest,
     `base_hash ${shown} is not a document's hash: ${why}, so nothing was changed. Pass the ${defaults.shortHashChars} characters after "hash" in the first line ragdown_read_doc returns, or in the result of the last write, exactly as they are`,
   );
 }

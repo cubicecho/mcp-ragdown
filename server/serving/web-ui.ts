@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { isInside } from "../documents/document-paths.ts";
 import { json } from "./http-io.ts";
 
@@ -37,12 +38,12 @@ export async function serveWeb(webDir: string, path: string, res: ServerResponse
   }
   const body = await readFile(file).catch(() => undefined);
   if (!body) {
-    json(res, 404, { error: "The web UI is not built: run npm run build" });
+    json(res, HttpStatus.NotFound, { error: "The web UI is not built: run npm run build" });
     return;
   }
   const immutable = isInside(join(root, "assets"), file);
   res
-    .writeHead(200, {
+    .writeHead(HttpStatus.Ok, {
       "content-type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream",
       "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
     })

@@ -1,5 +1,8 @@
 import { getToken, requireAuth } from "@/lib/auth";
 
+/** The HTTP status of a request whose token is missing or wrong. */
+const UNAUTHORIZED = 401;
+
 /**
  * A top-level directory of the docs directory, from `GET /api/folders`. `name` is the directory
  * and the URL segment; `title` is the name until one is saved.
@@ -87,7 +90,7 @@ async function send(path: string, init: { method?: string; body?: unknown } = {}
     headers,
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
-  if (response.status === 401) {
+  if (response.status === UNAUTHORIZED) {
     requireAuth();
   }
   if (!response.ok) {

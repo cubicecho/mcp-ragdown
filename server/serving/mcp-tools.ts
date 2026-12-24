@@ -12,6 +12,7 @@ import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { FIELD_KEY } from "../documents/chunk.ts";
 import { Root } from "../documents/root.ts";
 import type { Scope } from "../documents/scope.ts";
@@ -753,7 +754,7 @@ function parseDate(name: string, value: string | undefined): number | undefined 
   const ms = ISO_DATE.test(value) ? Date.parse(utc) : Number.NaN;
   if (Number.isNaN(ms)) {
     throw new Refusal(
-      400,
+      HttpStatus.BadRequest,
       `${name} must be a date such as 2026-12-01, or a date and time such as 2026-12-01T09:00:00Z`,
     );
   }
@@ -774,7 +775,7 @@ function frontmatterFilter(
   const badKey = Object.keys(fields).find((key) => !FIELD_KEY.test(key.trim()));
   if (badKey !== undefined) {
     throw new Refusal(
-      400,
+      HttpStatus.BadRequest,
       `frontmatter keys are letters, digits, _ and -, so ${JSON.stringify(badKey)} matches no document`,
     );
   }

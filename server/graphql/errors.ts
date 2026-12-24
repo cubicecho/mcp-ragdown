@@ -2,12 +2,13 @@ import { codedError, ErrorCode } from "@cubicecho/server-kit/graphql";
 import { GraphQLError } from "graphql";
 import { isAsyncIterable, type Plugin } from "graphql-yoga";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 
 /** A client reads the code; the statuses are those `Refusal` names. */
 const CODE_BY_STATUS: Readonly<Record<number, ErrorCode>> = Object.freeze({
-  403: ErrorCode.Forbidden,
-  404: ErrorCode.NotFound,
-  409: ErrorCode.Conflict,
+  [HttpStatus.Forbidden]: ErrorCode.Forbidden,
+  [HttpStatus.NotFound]: ErrorCode.NotFound,
+  [HttpStatus.Conflict]: ErrorCode.Conflict,
 });
 
 /**

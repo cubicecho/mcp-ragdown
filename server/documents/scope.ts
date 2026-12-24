@@ -13,6 +13,7 @@ import { join, posix, relative, resolve } from "node:path";
 import { checkBaseHash, contentHash, isVersion, shortHash } from "../core/content-hash.ts";
 import { hasCode } from "../core/errors.ts";
 import { Refusal, RefusalReason } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { writeAtomic } from "../core/write-atomic.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
@@ -151,7 +152,7 @@ export class Scope {
       const link = await this.resolveLink(path);
       if (!link || !MARKDOWN.test(link.path)) {
         throw new Refusal(
-          404,
+          HttpStatus.NotFound,
           `no such document: ${path} (not a path, and no document by that name or alias)`,
         );
       }
@@ -248,7 +249,7 @@ export class Scope {
     const docs = await this.rag.documents();
     const rootPath = toPosix(relative(this.rag.config.docsDir, resolve(this.root, path)));
     if (!docs.some((doc) => doc.path === rootPath)) {
-      throw new Refusal(404, `not an indexed document: ${path}`);
+      throw new Refusal(HttpStatus.NotFound, `not an indexed document: ${path}`);
     }
     const target = rootPath.slice(prefix.length);
     const documents = await this.folderDocuments();
@@ -302,7 +303,7 @@ export class Scope {
   async fileFor(path: string): Promise<string> {
     const { full } = await resolvePath(this.root, path, { create: false, markdownOnly: false });
     if (!(await lstat(full).catch(() => undefined))?.isFile()) {
-      throw new Refusal(404, `no such file: ${path}`);
+      throw new Refusal(HttpStatus.NotFound, `no such file: ${path}`);
     }
     return full;
   }
@@ -318,10 +319,10 @@ export class Scope {
     const rootPath = toPosix(relative(this.rag.config.docsDir, full));
     const doc = (await this.rag.documents()).find((d) => d.path === rootPath);
     if (!doc) {
-      throw new Refusal(404, `not an indexed document: ${path}`);
+      throw new Refusal(HttpStatus.NotFound, `not an indexed document: ${path}`);
     }
     if (!(await stat(full).catch(() => undefined))?.isFile()) {
-      throw new Refusal(404, `no such document: ${path}`);
+      throw new Refusal(HttpStatus.NotFound, `no such document: ${path}`);
     }
     return { ...(await this.readDocument(path)), tags: doc.tags, aliases: doc.aliases };
   }
@@ -387,10 +388,10 @@ export class Scope {
     const existing = await lstat(full).catch(() => undefined);
     let hasCrlf = false;
     if (existing && !existing.isFile()) {
-      throw new Refusal(409, `not a file: ${path}`);
+      throw new Refusal(HttpStatus.Conflict, `not a file: ${path}`);
     }
     if (existing && !overwrite && baseHash === undefined) {
-      throw new Refusal(409, `already exists: ${path}`, RefusalReason.Exists);
+      throw new Refusal(HttpStatus.Conflict, `already exists: ${path}`, RefusalReason.Exists);
     }
     if (baseHash !== undefined) {
       const current = existing ? await readFile(full) : undefined;
@@ -398,7 +399,7 @@ export class Scope {
         const what = current
           ? `changed on disk since it was opened: base_hash ${shortHash(baseHash)} is the hash of an earlier version, so nothing was written`
           : "deleted since it was opened, so nothing was written";
-        throw new Refusal(409, `${path} was ${what}`, RefusalReason.Changed);
+        throw new Refusal(HttpStatus.Conflict, `${path} was ${what}`, RefusalReason.Changed);
       }
       hasCrlf = current.includes("\r\n");
     }
@@ -414,7 +415,7 @@ export class Scope {
         if (!hasCode(error, "EEXIST")) {
           throw error;
         }
-        throw new Refusal(409, `already exists: ${path}`, RefusalReason.Exists);
+        throw new Refusal(HttpStatus.Conflict, `already exists: ${path}`, RefusalReason.Exists);
       }
     }
     return {
@@ -448,7 +449,7 @@ export class Scope {
     options: { append?: boolean; heading?: string; baseHash?: string; sessionId?: string } = {},
   ) {
     if (options.heading !== undefined && !options.append) {
-      throw new Refusal(400, "heading is for append: true");
+      throw new Refusal(HttpStatus.BadRequest, "heading is for append: true");
     }
     if (!options.append) {
       const { full, relPath } = await resolvePath(this.root, path, {
@@ -460,7 +461,7 @@ export class Scope {
         : undefined;
       if (current && options.baseHash === undefined) {
         throw new Refusal(
-          409,
+          HttpStatus.Conflict,
           `${relPath} exists: pass the hash ragdown_read_doc returned as base_hash to replace it`,
         );
       }
@@ -482,7 +483,7 @@ export class Scope {
     if (options.heading) {
       const section = headingRange(lines, options.heading);
       if (!section) {
-        throw new Refusal(404, `no heading "${options.heading}" in ${relPath}`);
+        throw new Refusal(HttpStatus.NotFound, `no heading "${options.heading}" in ${relPath}`);
       }
       start = section.start;
       end = section.end;
@@ -533,13 +534,13 @@ export class Scope {
       markdownOnly: true,
     });
     if (!(await lstat(full).catch(() => undefined))?.isFile()) {
-      throw new Refusal(404, `no such document: ${path}`);
+      throw new Refusal(HttpStatus.NotFound, `no such document: ${path}`);
     }
     const current = await readFile(full);
     const hash = contentHash(current);
     if (baseHash !== undefined && !isVersion(hash, baseHash)) {
       throw new Refusal(
-        409,
+        HttpStatus.Conflict,
         `${relPath} was changed on disk since it was opened: base_hash ${shortHash(baseHash)} is the hash of an earlier version, so nothing was written`,
         RefusalReason.Changed,
       );
@@ -635,11 +636,11 @@ export class Scope {
       markdownOnly: true,
     });
     if (!(await lstat(full).catch(() => undefined))?.isFile()) {
-      throw new Refusal(404, `no such document: ${path}`);
+      throw new Refusal(HttpStatus.NotFound, `no such document: ${path}`);
     }
     if (baseHash !== undefined && !isVersion(contentHash(await readFile(full)), baseHash)) {
       throw new Refusal(
-        409,
+        HttpStatus.Conflict,
         `${relPath} changed since it was read (base_hash ${shortHash(baseHash)} is of an earlier version), so it was not deleted: read it again and decide on what it says now`,
         RefusalReason.Changed,
       );
@@ -667,14 +668,14 @@ export class Scope {
     }
     if (baseHash !== undefined) {
       throw new Refusal(
-        400,
+        HttpStatus.BadRequest,
         `${relPath} is a subfolder: base_hash guards one document, so leave it out to delete a subfolder`,
       );
     }
     const held = (await readdir(full)).length;
     if (held > 0 && !recursive) {
       throw new Refusal(
-        409,
+        HttpStatus.Conflict,
         `${relPath} is not empty: pass recursive: true to delete everything in it`,
       );
     }

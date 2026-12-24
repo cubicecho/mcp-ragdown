@@ -2,6 +2,7 @@ import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promi
 import { dirname, posix, relative, resolve } from "node:path";
 import { hasCode } from "../core/errors.ts";
 import { Refusal, RefusalReason } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { writeAtomic } from "../core/write-atomic.ts";
 import { listAttachments } from "./attachments.ts";
 import { isInside, MARKDOWN, toPosix } from "./document-paths.ts";
@@ -44,18 +45,18 @@ export async function moveInFolder({
   const info = await lstat(source.full).catch(() => undefined);
   const isMovable = info !== undefined && (isFolder || info.isFile());
   if (!isMovable) {
-    throw new Refusal(404, `no such document or folder: ${from}`);
+    throw new Refusal(HttpStatus.NotFound, `no such document or folder: ${from}`);
   }
   if (source.full === dest.full) {
-    throw new Refusal(400, `${from} is already there`);
+    throw new Refusal(HttpStatus.BadRequest, `${from} is already there`);
   }
   if (isFolder && isInside(source.full, dest.full)) {
-    throw new Refusal(400, `cannot move ${from} into itself`);
+    throw new Refusal(HttpStatus.BadRequest, `cannot move ${from} into itself`);
   }
   // A case-only rename on a case-insensitive disk finds the source itself at `to`: that is fine.
   const occupied = await lstat(dest.full).catch(() => undefined);
   if (occupied && (occupied.ino !== info.ino || occupied.dev !== info.dev)) {
-    throw new Refusal(409, `already exists: ${to}`, RefusalReason.Exists);
+    throw new Refusal(HttpStatus.Conflict, `already exists: ${to}`, RefusalReason.Exists);
   }
 
   const prefix = folder ? `${folder}/` : "";
@@ -121,7 +122,7 @@ export async function moveInFolder({
   } else {
     const document = rewrites.get(oldPath);
     if (!document) {
-      throw new Refusal(404, `no such document: ${from}`);
+      throw new Refusal(HttpStatus.NotFound, `no such document: ${from}`);
     }
     if (occupied) {
       await rename(source.full, dest.full);
@@ -135,7 +136,7 @@ export async function moveInFolder({
         if (!hasCode(error, "EEXIST")) {
           throw error;
         }
-        throw new Refusal(409, `already exists: ${to}`, RefusalReason.Exists);
+        throw new Refusal(HttpStatus.Conflict, `already exists: ${to}`, RefusalReason.Exists);
       }
       await unlink(source.full);
     }

@@ -3,6 +3,7 @@ import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { isRecord } from "../core/json.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import type { Ragdown } from "./engine.ts";
 
 /** One authorized `/api` request, as each resource's handler is given it. */
@@ -36,7 +37,7 @@ export function urlOf(req: IncomingMessage): URL {
 export function required({ params }: ApiRequest, name: string): string {
   const value = params.get(name);
   if (!value) {
-    throw new Refusal(400, `${name} is required`);
+    throw new Refusal(HttpStatus.BadRequest, `${name} is required`);
   }
   return value;
 }
@@ -46,7 +47,7 @@ export function required({ params }: ApiRequest, name: string): string {
  */
 export function allow({ method }: ApiRequest, ...methods: string[]): void {
   if (!methods.includes(method)) {
-    throw new Refusal(405, "Method not allowed");
+    throw new Refusal(HttpStatus.MethodNotAllowed, "Method not allowed");
   }
 }
 
@@ -58,7 +59,7 @@ export function allow({ method }: ApiRequest, ...methods: string[]): void {
  */
 export function assertWritable(config: Config): void {
   if (config.readOnly) {
-    throw new Refusal(403, "The server is read-only (RAGDOWN_READ_ONLY)");
+    throw new Refusal(HttpStatus.Forbidden, "The server is read-only (RAGDOWN_READ_ONLY)");
   }
 }
 
@@ -76,7 +77,7 @@ export async function readJson(
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
     if (size > limit) {
-      throw new Refusal(413, "Body too large");
+      throw new Refusal(HttpStatus.PayloadTooLarge, "Body too large");
     }
     chunks.push(chunk as Buffer);
   }
@@ -87,7 +88,7 @@ export async function readJson(
   try {
     return JSON.parse(text);
   } catch {
-    throw new Refusal(400, "Body is not valid JSON");
+    throw new Refusal(HttpStatus.BadRequest, "Body is not valid JSON");
   }
 }
 

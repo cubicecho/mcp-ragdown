@@ -2,6 +2,7 @@ import { lstat, mkdir, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import { hasCode } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { type DatabaseClient, databaseReason } from "../db/client.ts";
 import {
   deleteFolderSettings,
@@ -167,7 +168,7 @@ export class Folders {
   async #get(name: string): Promise<Folder> {
     const folder = await this.find(name);
     if (!folder) {
-      throw new Refusal(404, `no such folder: ${name}`);
+      throw new Refusal(HttpStatus.NotFound, `no such folder: ${name}`);
     }
     return folder;
   }
@@ -241,7 +242,7 @@ async function makeDirectory(dir: string, name: string): Promise<void> {
     if (!hasCode(error, "EEXIST")) {
       throw error;
     }
-    throw new Refusal(409, `already exists: ${name}`);
+    throw new Refusal(HttpStatus.Conflict, `already exists: ${name}`);
   }
 }
 
@@ -262,7 +263,7 @@ async function assertFree(source: string, target: string, name: string): Promise
   const [from, to] = await Promise.all([realpath(source), realpath(target).catch(() => undefined)]);
   const isSame = from === to;
   if (!isSame) {
-    throw new Refusal(409, `already exists: ${name}`);
+    throw new Refusal(HttpStatus.Conflict, `already exists: ${name}`);
   }
 }
 

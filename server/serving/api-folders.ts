@@ -1,4 +1,5 @@
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { deleteLooseFile, looseFiles } from "../folders/folder-directories.ts";
 import type { Folder, FolderChanges } from "../folders/folder-settings.ts";
 import type { Folders } from "../folders/folders.ts";
@@ -35,18 +36,18 @@ export async function handleFolders(
         folderSummaries(rag, folders),
         looseFiles(config.docsDir),
       ]);
-      json(res, 200, { folders: summaries, loose_files: loose });
+      json(res, HttpStatus.Ok, { folders: summaries, loose_files: loose });
       return;
     }
     assertWritable(config);
     const body = await readJsonObject(req);
     if (typeof body.name !== "string") {
-      json(res, 400, { error: "name is required" });
+      json(res, HttpStatus.BadRequest, { error: "name is required" });
       return;
     }
     const folder = await folders.create(body.name, settingsFrom(body));
     onChange();
-    json(res, 201, { folder: await folderSummary(rag, folder) });
+    json(res, HttpStatus.Created, { folder: await folderSummary(rag, folder) });
     return;
   }
 
@@ -61,20 +62,20 @@ export async function handleFolders(
     if (method === "DELETE") {
       assertWritable(config);
       if (params.get("confirm") !== name) {
-        json(res, 400, {
+        json(res, HttpStatus.BadRequest, {
           error: "confirm must repeat the folder's name: this deletes every file in it",
         });
         return;
       }
       await folders.delete(name);
       onChange();
-      json(res, 200, { name, sync: await rag.sync(false) });
+      json(res, HttpStatus.Ok, { name, sync: await rag.sync(false) });
       return;
     }
     const body = await readJsonObject(req);
     const rename = body.name;
     if (rename !== undefined && typeof rename !== "string") {
-      json(res, 400, { error: "name must be a string" });
+      json(res, HttpStatus.BadRequest, { error: "name must be a string" });
       return;
     }
     if (rename !== undefined && rename !== name) {
@@ -89,7 +90,7 @@ export async function handleFolders(
     if (renamed) {
       await rag.sync(false);
     }
-    json(res, 200, { folder: await folderSummary(rag, folder) });
+    json(res, HttpStatus.Ok, { folder: await folderSummary(rag, folder) });
     return;
   }
 
@@ -97,20 +98,20 @@ export async function handleFolders(
   assertWritable(config);
   const name = required(request, "name");
   await deleteLooseFile(config.docsDir, name);
-  json(res, 200, { name });
+  json(res, HttpStatus.Ok, { name });
 }
 
 function settingsFrom(body: Record<string, unknown> | undefined): FolderChanges {
   const out: FolderChanges = {};
   if (body?.title !== undefined) {
     if (typeof body.title !== "string") {
-      throw new Refusal(400, "title must be a string");
+      throw new Refusal(HttpStatus.BadRequest, "title must be a string");
     }
     out.title = body.title;
   }
   if (body?.mcp !== undefined) {
     if (typeof body.mcp !== "boolean") {
-      throw new Refusal(400, "mcp must be true or false");
+      throw new Refusal(HttpStatus.BadRequest, "mcp must be true or false");
     }
     out.mcp = body.mcp;
   }

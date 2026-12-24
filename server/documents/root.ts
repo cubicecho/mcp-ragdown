@@ -1,4 +1,5 @@
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import type { Folder } from "../folders/folder-settings.ts";
 import type { Folders } from "../folders/folders.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
@@ -50,7 +51,7 @@ export class Root {
     const scope = folder?.mcp ? await openScope(this.rag, name, true) : undefined;
     if (!scope) {
       throw new Refusal(
-        404,
+        HttpStatus.NotFound,
         `no such folder: ${JSON.stringify(name)} (ragdown_folders lists the folders)`,
       );
     }

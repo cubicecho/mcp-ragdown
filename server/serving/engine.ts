@@ -4,6 +4,7 @@ import { defaults } from "../core/defaults.ts";
 import { errorMessage } from "../core/errors.ts";
 import { isTrue } from "../core/json.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import type { HookOverrides } from "../hook/hook-settings.ts";
 import { SessionMemory } from "../hook/session-memory.ts";
 import { createEmbedder, type Embedder, scoreScale } from "../indexing/embedder.ts";
@@ -201,7 +202,7 @@ export class Ragdown {
   async switchEmbedder(embedder: Embedder): Promise<void> {
     if (!this.indexer) {
       throw new Refusal(
-        409,
+        HttpStatus.Conflict,
         "this process only reads the index: change the embedder where it is built",
       );
     }

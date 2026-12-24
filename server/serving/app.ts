@@ -8,6 +8,7 @@ import express, {
 import type { Config } from "../core/config.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
+import { HttpStatus } from "../core/vocabulary.ts";
 import { type Database, databaseReason } from "../db/client.ts";
 import { Folders } from "../folders/folders.ts";
 import { createGraphQLHandler, GRAPHQL_PATH } from "../graphql/handler.ts";
@@ -139,23 +140,23 @@ function healthCheck(database: Database): RequestHandler {
   return async (_req, res) => {
     try {
       await database.ping();
-      json(res, 200, { ok: true, version: VERSION });
+      json(res, HttpStatus.Ok, { ok: true, version: VERSION });
     } catch (error) {
       console.error(`[db] health check failed: ${databaseReason(error)}`);
-      json(res, 503, { ok: false, version: VERSION });
+      json(res, HttpStatus.ServiceUnavailable, { ok: false, version: VERSION });
     }
   };
 }
 
 /** Answers what no route does. */
 const notFound: RequestHandler = (_req, res) => {
-  json(res, 404, { error: "Not found" });
+  json(res, HttpStatus.NotFound, { error: "Not found" });
 };
 
 /** Answers a failure as JSON: a `Refusal` with its status, anything else as a 500. */
 const sendError: ErrorRequestHandler = (error: unknown, req, res: Response, _next) => {
-  const status = error instanceof Refusal ? error.status : 500;
-  if (status >= 500) {
+  const status = error instanceof Refusal ? error.status : HttpStatus.InternalServerError;
+  if (status >= HttpStatus.InternalServerError) {
     console.error(`[http] ${req.method} ${req.url}: ${errorMessage(error)}`);
   }
   if (res.headersSent) {
@@ -177,7 +178,7 @@ function requireToken(config: Config): RequestHandler {
       next();
       return;
     }
-    json(res, 401, { error: "Unauthorized" });
+    json(res, HttpStatus.Unauthorized, { error: "Unauthorized" });
   };
 }
 
