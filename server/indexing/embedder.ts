@@ -33,12 +33,15 @@ export class UnknownEmbedderError extends Error {
 }
 
 /**
- * Build the embedder named by `RAGDOWN_EMBEDDER`. Loading is eager: a missing model or an
- * unreachable endpoint fails here, at startup, rather than on the first search.
+ * Build the embedder named by `RAGDOWN_EMBEDDER`.
  *
  * @param config - The embedder's name, and what loading it needs.
  * @returns The embedder, loaded.
  * @throws {@link UnknownEmbedderError} If no embedder has that name.
+ *
+ * @remarks
+ * Loading is eager: a missing model or an unreachable endpoint fails here, at startup, rather than
+ * on the first search.
  */
 export async function createEmbedder(config: Config): Promise<Embedder> {
   const spec = config.embedder;
