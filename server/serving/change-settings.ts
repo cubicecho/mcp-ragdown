@@ -18,14 +18,16 @@ import type { Ragdown } from "./engine.ts";
 export type ChangeSettings = (rag: Ragdown, changes: SettingsChanges) => Promise<void>;
 
 /**
- * Builds the function that changes the server settings, one change at a time: two embedder changes
- * at once would each rebuild the index.
+ * Builds the function that changes the server settings, one change at a time.
  *
  * @param config - The running config, updated in place.
  * @param client - Where the settings are saved.
- * @param onChange - Told once a change is applied, for state outside the server (the LAN
- * announcements).
+ * @param onChange - Told once a change is applied.
  * @returns The function.
+ *
+ * @remarks
+ * Two embedder changes at once would each rebuild the index. `onChange` is for state outside the
+ * server, such as the LAN announcements.
  */
 export function createSettingsChanger(
   config: Config,

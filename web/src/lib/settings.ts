@@ -17,6 +17,12 @@ export type SettingsForm = Pick<Settings, (typeof CHOICE_KEYS)[number]> & {
   [K in (typeof NUMBER_KEYS)[number] | (typeof HOOK_KEYS)[number]]: number | null;
 } & { publicUrl: string };
 
+/**
+ * Fills the form from the server's settings.
+ *
+ * @param settings - The server's settings.
+ * @returns The form's values.
+ */
 export const settingsForm = ({ saved, ...settings }: Settings): SettingsForm => ({
   embedder: settings.embedder,
   watch: settings.watch,
@@ -31,8 +37,15 @@ export const settingsForm = ({ saved, ...settings }: Settings): SettingsForm => 
 });
 
 /**
- * What a save sends: only what differs from what is saved. An embedder or a switch put back
- * to what the environment says is sent as `null`, so nothing is saved for it.
+ * What a save sends: only what differs from what is saved.
+ *
+ * @param settings - The server's settings.
+ * @param values - The form's values.
+ * @returns The changes; empty when there are none.
+ *
+ * @remarks
+ * An embedder or a switch put back to what the environment says is sent as `null`, so nothing is
+ * saved for it.
  */
 export function settingsChanges(settings: Settings, values: SettingsForm): ServerSettingsChanges {
   const { saved, env } = settings;
@@ -53,11 +66,23 @@ export function settingsChanges(settings: Settings, values: SettingsForm): Serve
   };
 }
 
-/** The embedder of that name, among those the server offers. */
+/**
+ * Finds an embedder among those the server offers.
+ *
+ * @param settings - The server's settings.
+ * @param name - The embedder's name.
+ * @returns The embedder, or undefined when the server does not offer it.
+ */
 export const embedderOption = ({ embedders }: Settings, name: string) =>
   embedders.find((embedder) => embedder.name === name);
 
-/** The floor a prompt must reach when none is saved, for the embedder the form has chosen. */
+/**
+ * The floor a prompt must reach when none is saved.
+ *
+ * @param settings - The server's settings.
+ * @param embedder - The embedder the form has chosen.
+ * @returns The similarity, from 0 to 1.
+ */
 export const defaultMinScore = (settings: Settings, embedder: string) =>
   settings.env.hook.minScore ??
   embedderOption(settings, embedder)?.minScore ??

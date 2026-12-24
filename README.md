@@ -496,6 +496,10 @@ synced, so the next `GET /api/docs` already shows them, and uploads, deletes, an
 renaming or deleting a folder are a 403 under `RAGDOWN_READ_ONLY`. They are for the web UI; agents
 write with `ragdown_remember`, `ragdown_write` and `ragdown_edit`.
 
+The web UI asks for the token once and keeps it in the browser's local storage. Its static files
+hold no documents, so they need none; every document it shows comes from the bearer routes. It is built
+by `npm run build` (the image does this) and only `serve` serves it.
+
 ### GraphQL
 
 `/graphql` takes a `POST` with a JSON body, `{ query, variables? }`:
@@ -515,15 +519,14 @@ curl localhost:3300/graphql -H 'content-type: application/json' \
 Everything but `status` needs the bearer token, reading the schema included. An error says what it is
 in `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN` (a read-only server, or a mutation that is not
 offered), `BAD_USER_INPUT` (a value that is not valid, or an embedder that cannot load), `CONFLICT`
-(a new embedder in a process that does not own the index), `QUERY_TOO_COMPLEX`, or
-`INTERNAL_SERVER_ERROR`, whose reason is only in the log.
+(a new embedder in a process that does not own the index), `QUERY_TOO_COMPLEX`,
+`DRIZZLE_LIMIT_EXCEEDED` (a page over the maximum), `GRAPHQL_PARSE_FAILED` (a syntax error),
+`GRAPHQL_VALIDATION_FAILED` (a query that does not fit the schema), `OPERATION_RESOLUTION_FAILURE`
+(several operations and no `operationName` that picks one), `BAD_REQUEST` (a body that is not a
+GraphQL request), or `INTERNAL_SERVER_ERROR`, whose reason is only in the log.
 
 Web pages on other origins cannot use it: it answers no CORS preflight, and refuses the kinds of request
 a browser sends without one.
-
-The web UI asks for the token once and keeps it in the browser's local storage. Its static files
-hold no documents, so they need none; everything it shows comes from the bearer routes. It is built by
-`npm run build` (the image does this) and only `serve` serves it.
 
 ## Network discovery
 

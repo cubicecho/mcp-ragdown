@@ -14,6 +14,7 @@ interface GraphQLAnswer<Result> {
 
 /** The server's answer when it did not do what an operation asked. */
 export class GraphQLRequestError extends Error {
+  /** The error's `extensions.code`; undefined when it had none, or the answer was not GraphQL. */
   readonly code: string | undefined;
 
   constructor(message: string, code?: string) {
@@ -29,7 +30,7 @@ export class GraphQLRequestError extends Error {
 }
 
 /**
- * Runs one operation, with the token. The token form opens when the server asks for one.
+ * Runs one operation, with the token.
  *
  * @typeParam Result - What it selects.
  * @typeParam Variables - What it takes.
@@ -37,6 +38,9 @@ export class GraphQLRequestError extends Error {
  * @param variables - Its variables, when it takes any.
  * @returns What it selected.
  * @throws {@link GraphQLRequestError} If the server answers with an error, or not with GraphQL.
+ *
+ * @remarks
+ * The token form opens when the server asks for a token.
  */
 export async function execute<Result, Variables>(
   document: TypedDocumentString<Result, Variables>,

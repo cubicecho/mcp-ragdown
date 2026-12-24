@@ -116,10 +116,28 @@ export type Settings = SettingsFieldsFragment;
 
 export type { ServerSettingsChanges };
 
+/**
+ * Reads the status, which needs no token.
+ *
+ * @returns The status.
+ */
 export const getStatus = async () => (await execute(StatusDocument)).status;
 
+/**
+ * Reads the server-wide settings.
+ *
+ * @returns The settings.
+ */
 export const getSettings = async () => (await execute(SettingsDocument)).effectiveServerSettings;
 
-/** Save server-wide settings. They apply at once; a new embedder rebuilds the index. */
+/**
+ * Saves server-wide settings.
+ *
+ * @param changes - What to change; `null` gives a value back to its variable.
+ * @returns The settings after the change.
+ *
+ * @remarks
+ * They apply at once, and a new embedder rebuilds the index.
+ */
 export const saveSettings = async (changes: ServerSettingsChanges) =>
   (await execute(SaveSettingsDocument, { changes })).saveServerSettings;
