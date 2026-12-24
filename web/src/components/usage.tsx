@@ -18,11 +18,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
-import type { QueryLogSummary, UsageGap } from "@/lib/api";
 import { formatAgo, formatCount } from "@/lib/format";
 import { useClearQueryLog, useQueryLog, useWritable } from "@/lib/queries";
-
-type Summary = QueryLogSummary["summary"];
+import type { Usage, UsageGap } from "@/lib/usage-api";
 
 /**
  * What the query log says about search on real queries: the questions nothing answered, how often
@@ -35,14 +33,14 @@ export function UsageSection() {
   const clear = useClearQueryLog();
   const toast = useToast();
   const writable = useWritable();
-  const summary = log.data?.summary;
-  const empty = summary !== undefined && summary.searches === 0 && summary.reads.total === 0;
+  const usage = log.data;
+  const empty = usage !== undefined && usage.searches === 0 && usage.reads.total === 0;
 
   return (
     <Section
       description="How agents, the hook and this page searched, from the query log in the server's database. Nothing in it is sent anywhere else."
       actionSlot={
-        summary && !empty ? (
+        usage && !empty ? (
           <ConfirmButton
             variant="outline"
             size="sm"
@@ -66,7 +64,7 @@ export function UsageSection() {
           <LoadError error={log.error} onRetry={log.refetch} what="the query log" />
         ) : (
           <div className="flex flex-col gap-4">
-            {log.data && !log.data.enabled ? (
+            {usage && !usage.enabled ? (
               <Alert
                 variant="info"
                 title="The query log is off"
@@ -97,13 +95,13 @@ export function UsageSection() {
                 }
               />
             ) : null}
-            <OverviewCard summary={summary} loading={log.isPending} />
+            <OverviewCard usage={usage} loading={log.isPending} />
             <GapsCard
-              gaps={summary?.gaps}
-              searched={(summary?.searches ?? 0) > 0}
+              gaps={usage?.gaps}
+              searched={(usage?.searches ?? 0) > 0}
               loading={log.isPending}
             />
-            <DocumentsCard documents={summary?.documents} loading={log.isPending} />
+            <DocumentsCard documents={usage?.documents} loading={log.isPending} />
           </div>
         )
       }
@@ -114,48 +112,48 @@ export function UsageSection() {
 const percent = (part: number, whole: number) =>
   whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
 
-function OverviewCard({ summary, loading }: { summary: Summary | undefined; loading: boolean }) {
+function OverviewCard({ usage, loading }: { usage: Usage | undefined; loading: boolean }) {
   return (
     <CardLayout
       title="Overview"
       description={
-        summary?.since ? (
+        usage?.since ? (
           <>
             Since{" "}
-            <time dateTime={summary.since} title={new Date(summary.since).toLocaleString()}>
-              {formatAgo(Date.parse(summary.since))}
+            <time dateTime={usage.since} title={new Date(usage.since).toLocaleString()}>
+              {formatAgo(Date.parse(usage.since))}
             </time>
           </>
         ) : undefined
       }
       loading={loading}
       contentSlot={
-        summary ? (
+        usage ? (
           <PropertyList
             contentSlot={[
               <PropertyRow
                 key="searches"
                 label="Searches"
-                value={summary.searches.toLocaleString()}
-                hint={`${formatCount(summary.gaps.length, "query", "queries")} with no good hit`}
+                value={usage.searches.toLocaleString()}
+                hint={`${formatCount(usage.gaps.length, "query", "queries")} with no good hit`}
               />,
               <PropertyRow
                 key="hook"
                 label="Hook injected"
-                value={percent(summary.hook.injected, summary.hook.calls)}
+                value={percent(usage.hook.injected, usage.hook.calls)}
                 hint={
-                  summary.hook.calls > 0
-                    ? `${summary.hook.injected} of ${formatCount(summary.hook.calls, "prompt")}, ${summary.hook.chunks_per_call} sections each on average; ${summary.hook.skipped} too short or a command`
+                  usage.hook.calls > 0
+                    ? `${usage.hook.injected} of ${formatCount(usage.hook.calls, "prompt")}, ${usage.hook.chunksPerCall} sections each on average; ${usage.hook.skipped} too short or a command`
                     : "No ragdown_context calls logged"
                 }
               />,
               <PropertyRow
                 key="reads"
                 label="Read after a search"
-                value={percent(summary.reads.after_search, summary.reads.total)}
+                value={percent(usage.reads.afterSearch, usage.reads.total)}
                 hint={
-                  summary.reads.total > 0
-                    ? `${summary.reads.after_search} of ${formatCount(summary.reads.total, "read")} were of a document a search showed in the 10 minutes before`
+                  usage.reads.total > 0
+                    ? `${usage.reads.afterSearch} of ${formatCount(usage.reads.total, "read")} were of a document a search showed in the 10 minutes before`
                     : "No ragdown_read_doc calls logged"
                 }
               />,
@@ -167,7 +165,8 @@ function OverviewCard({ summary, loading }: { summary: Summary | undefined; load
   );
 }
 
-const ENDPOINTS: Record<UsageGap["endpoint"], string> = {
+/** What each endpoint in the log is called here. */
+const ENDPOINTS: Record<string, string> = {
   ragdown_recall: "Recall",
   ragdown_context: "Hook",
   "/api/search": "Web",
@@ -213,7 +212,7 @@ function GapsCard({
                     {gap.query}
                   </TableCell>
                   <TableCell className="hidden text-muted-foreground sm:table-cell">
-                    {ENDPOINTS[gap.endpoint]} ·{" "}
+                    {ENDPOINTS[gap.endpoint] ?? gap.endpoint} ·{" "}
                     {gap.scope === "*" ? "every folder" : gap.scope || "—"}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
@@ -234,7 +233,7 @@ function DocumentsCard({
   documents,
   loading,
 }: {
-  documents: Summary["documents"] | undefined;
+  documents: Usage["documents"] | undefined;
   loading: boolean;
 }) {
   return (

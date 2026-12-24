@@ -12,8 +12,6 @@ import { type Database, databaseReason } from "../db/client.ts";
 import { Folders } from "../folders/folders.ts";
 import { createGraphQLHandler, GRAPHQL_PATH } from "../graphql/handler.ts";
 import { handleFile } from "./api-file.ts";
-import { handleFolders } from "./api-folders.ts";
-import { handleQueryLog } from "./api-query-log.ts";
 import { isAuthorized } from "./bearer-auth.ts";
 import { createSettingsChanger } from "./change-settings.ts";
 import type { Ragdown } from "./engine.ts";
@@ -54,13 +52,12 @@ export interface AppDeps {
  * what a group captures, and answers a malformed escape itself.
  */
 const MCP_PATHS = /^\/mcp(?:\/.*)?$/;
-const FOLDER_PATHS = /^\/api\/folders\/.*$/;
 const API_PATHS = /^\/api\/.*$/;
 const ANY_PATH = /.*/;
 
 /**
  * Builds the HTTP face of the server: `/mcp/<folder>` (and `/mcp`, when the root is served) for
- * agents and hooks, `/graphql` and `/api` for the web UI, `/healthz`, and the built UI for every
+ * agents and hooks, `/graphql` and `/api/file` for the web UI, `/healthz`, and the built UI for every
  * other `GET`.
  *
  * @param deps - What the app talks to.
@@ -91,7 +88,14 @@ export function createApp({
   const changeSettings = createSettingsChanger(config, database.client, onEndpointsChange);
   app.all(
     GRAPHQL_PATH,
-    createGraphQLHandler({ ready, config, changeSettings, client: database.client }),
+    createGraphQLHandler({
+      ready,
+      config,
+      changeSettings,
+      folders,
+      onEndpointsChange,
+      client: database.client,
+    }),
   );
 
   app.all(
@@ -103,11 +107,6 @@ export function createApp({
     requireToken(config),
     async (req, res) => handler(apiRequest(await ready, config, req, res)),
   ];
-  app.all(
-    ["/api/folders", FOLDER_PATHS, "/api/loose"],
-    api((request) => handleFolders(request, folders, onEndpointsChange)),
-  );
-  app.all("/api/query-log", api(handleQueryLog));
   app.all("/api/file", api(handleFile));
   app.all(API_PATHS, notFound);
 
@@ -188,7 +187,7 @@ function requireToken(config: Config): RequestHandler {
  * @param config - The running config.
  * @param req - The request.
  * @param res - Its response.
- * @returns The request, its path undecoded.
+ * @returns The request.
  */
 function apiRequest(
   rag: Ragdown,
@@ -196,11 +195,10 @@ function apiRequest(
   req: IncomingMessage,
   res: ServerResponse,
 ): ApiRequest {
-  const { pathname, searchParams } = urlOf(req);
+  const { searchParams } = urlOf(req);
   return {
     rag,
     config,
-    path: pathname,
     method: req.method ?? "GET",
     params: searchParams,
     req,

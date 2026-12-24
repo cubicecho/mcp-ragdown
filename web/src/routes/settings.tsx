@@ -45,8 +45,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ThemePicker } from "@/components/ui/theme-picker";
 import { useToast } from "@/components/ui/toast";
 import { UsageSection } from "@/components/usage";
-import type { Folder } from "@/lib/api";
 import { clearToken, getToken, requireAuth } from "@/lib/auth";
+import type { Folder } from "@/lib/folders-api";
 import { formatAgo, formatCount } from "@/lib/format";
 import { useDeleteLooseFile, useFolders, useSettings, useStatus, useWritable } from "@/lib/queries";
 import type { Settings, Status } from "@/lib/server-api";
@@ -191,10 +191,10 @@ type FolderDialog = { kind: "mcp" | "edit" | "rename" | "delete"; name: string }
 function FoldersSection({ writable }: { writable: boolean }) {
   const folders = useFolders();
   const navigate = useNavigate();
-  const loose = folders.data?.loose_files ?? [];
+  const loose = folders.data?.looseFiles ?? [];
   const list = folders.data?.folders ?? [];
   const unrelated = useSettings().data?.hook.unrelatedScore;
-  const lowScore = list.filter((folder) => scoreTooLow(folder.hook.min_score, unrelated));
+  const lowScore = list.filter((folder) => scoreTooLow(folder.hook.minScore, unrelated));
   const [dialog, setDialog] = useState<FolderDialog | null>(null);
   const open = dialog ? list.find((folder) => folder.name === dialog.name) : undefined;
   const close = () => setDialog(null);
@@ -276,7 +276,7 @@ function FoldersSection({ writable }: { writable: boolean }) {
 }
 
 /** True when a `ragdown_context` floor is at or under what an unrelated prompt scores. */
-const scoreTooLow = (minScore: number | undefined, unrelated: number | null | undefined) =>
+const scoreTooLow = (minScore: number | null, unrelated: number | null | undefined) =>
   typeof minScore === "number" && typeof unrelated === "number" && minScore <= unrelated;
 
 /**
@@ -356,7 +356,7 @@ function FolderRow({
           <Badge variant={folder.mcp ? "secondary" : "outline"}>
             {folder.mcp ? "MCP" : "Human-only"}
           </Badge>
-          {folder.created_by ? <Badge variant="outline">Made by an agent</Badge> : null}
+          {folder.createdBy ? <Badge variant="outline">Made by an agent</Badge> : null}
         </div>
       </TableCell>
       <TableCell>

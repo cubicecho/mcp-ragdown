@@ -9,7 +9,7 @@ once, each tool taking a `folder`; `stdio` serves the docs dir as one folder. Th
 are the source of truth; the index is derived and disposable. The server's own state (the settings
 saved in the web UI, each folder's included, and the query log) is in a database, which is neither: documents never go into it. Agents and hooks
 reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); `/graphql`
-and the `/api` routes serve the web UI alone.
+and `/api/file` serve the web UI alone.
 
 Read [`README.md`](README.md) first — it holds the design decisions this file only summarises.
 
@@ -98,8 +98,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   and on `extensions.reason` (`RefusalReason`) where one code covers several.
   - `schema.ts`: `createSchema(client)`, the generated schema, the hand-written fields and the
     permissions over both. A new table gets generated queries unless `exclude` names it, as it does
-    `queryLog` and `folderSettings`. `write-schema.ts` prints it for the web UI's codegen, with no
-    database.
+    `folderSettings`, whose rows alone are not the folders. `write-schema.ts` prints it for the web
+    UI's codegen, with no database.
   - `permissions.ts`: who may call what. Every query but `status` needs the token; mutations are a
     whitelist, so a new table's generated writes are denied until one is listed.
   - `context.ts`: what a resolver is given. The factory takes only headers, so any door can use it.
@@ -109,6 +109,12 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `withRefusals`; anything else it throws is masked and logged. `useInputErrorCode` codes what
     graphql-js refuses itself, such as a variable of the wrong type.
   - `status.ts`: the `status` query, which is public: nothing secret, and no waiting for the engine.
+  - `folders.ts`: the folders and the loose files, over `Folders`. Every change to a
+    folder calls `onEndpointsChange`; a read-only server takes only a change of its settings.
+    `hook-fields.ts` maps the hook defaults between the API's names and the saved ones, for it and
+    `settings.ts`.
+  - `usage.ts`: `usage`, the query log summed up, and `clearQueryLog`. The records themselves are
+    generated queries, with no generated writes.
   - `documents.ts`: listing, reading, searching, linking, writing, moving and deleting documents, over
     `Scope`. Every path goes through `assertInFolder` and every write through `assertWritable` first.
   - `settings.ts`: `effectiveServerSettings` and `saveServerSettings`, over
@@ -144,9 +150,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `http.ts` is the Node server around the app (keep-alive), `bearer-auth.ts` the token check.
   - `mcp-door.ts`: `/mcp/<folder>[/<sub...>]` and bare `/mcp` when `root_mcp` is on, and the
     `McpDoor` they are served through, which the caller of `createApp` closes on shutdown.
-  - One handler per `/api` resource: `api-folders.ts` (`/api/folders`, `/api/loose`),
-    `api-file.ts` (`/api/file`, a folder's attachments) and `api-query-log.ts` (`/api/query-log`).
-    `http-io.ts` is what they share; `web-ui.ts` serves the built UI for every other `GET`.
+  - `api-file.ts`: `/api/file`, a folder's attachments, the one `/api` route. `http-io.ts` is what the
+    routes share; `web-ui.ts` serves the built UI for every other `GET`.
   - `discovery.ts`: the MCP endpoints announced on the LAN, each folder with MCP on (and the root
     while it is served), and `createLanAnnouncer`, which keeps the announcements in step with them.
 - `server/core/`: what every concept uses.
@@ -165,8 +170,9 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
   - `src/__generated__/`: the GraphQL schema and the types of the UI's operations, written by
     `npm run codegen` and not committed.
-  - `src/lib/graphql.ts` sends an operation, `server-api.ts` holds them, and `api.ts` is the `/api`
-    routes. Either opens the token form when the server asks for the token.
+  - `src/lib/graphql.ts` sends an operation; `server-api.ts`, `documents-api.ts`, `folders-api.ts` and
+    `usage-api.ts` hold them, and `api.ts` is `/api/file`. All open the token form when the
+    server asks for the token.
 - `integrations/`: client packaging of the hook, outside the server and the image.
   - `claude-code/ragdown/`: a Claude Code plugin with no script: `.mcp.json` (the endpoint from the
     install form's `url` and `token`) and `hooks/hooks.json`, README's `mcp_tool` hooks with the

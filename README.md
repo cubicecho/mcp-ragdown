@@ -408,7 +408,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | `DATABASE_URL` | — | `serve` only. A `postgres://` URL, Postgres 18 or later, to keep the settings saved in the web UI and the query log in instead of `RAGDOWN_DATA_DIR`. See [Your data](#your-data). |
 | `PORT` | `3000` | `serve` only. The HTTP port. |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | `serve` only. How long an idle client connection is kept open. Above the 60 s nginx and ALB hold theirs; raise it behind a proxy that holds longer. `0` never closes one. |
-| `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes and `/graphql` require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
+| `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/graphql` and `/api/file` require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
 | `SECURE_LOCAL_NET` | `false` | `serve` only. Skip the token on a trusted network. `serve` refuses to start with neither. |
 
 Under `serve`, the embedder, watching, the `/mcp` root, the characters per hit, the sections per
@@ -480,20 +480,13 @@ image runs the same server from `server/index.ts`). Searching, indexing and stat
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /healthz` | none | `{ ok, version }`: 200 while the database answers, 503 while it does not. The reason is in the log. |
-| `POST /graphql` | bearer, except `status` | The status, the server settings and the documents. See [GraphQL](#graphql). |
+| `POST /graphql` | bearer, except `status` | The status, the server settings, the folders, the documents and the query log. See [GraphQL](#graphql). |
 | `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. A `server/discover` at `/mcp/<folder>` needs no token. See [Folders](#folders). |
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
-| `GET /api/folders` | bearer | Each folder's `name`, `title`, `mcp`, `mcp_path`, `files` and `chunks`, with `created_by` on one an agent made, and `loose_files`: the Markdown outside every folder. |
-| `POST /api/folders` | bearer | Create a folder: JSON `{ name, title?, mcp? }`. 201; 409 when it exists, 400 for a bad name. |
-| `PATCH /api/folders/<name>` | bearer | JSON `{ title?, mcp?, hook?, name? }`: change its settings, or rename it with `name` (which re-indexes it). `hook` takes any of `top_k`, `min_score`, `min_ratio` and `max_chars`; `null` takes the folder's own value away. |
-| `DELETE /api/folders/<name>?confirm=<name>` | bearer | Delete a folder and everything in it. 400 unless `confirm` repeats the name. |
-| `GET /api/query-log` | bearer | The query log summed up for **Settings → Usage**: `enabled`, and a `summary` of the searches, the `gaps` (queries whose best hit was under the minimum score), the hook's injection rate, and the documents read most with how many reads followed a search that showed them. `DELETE` empties the log, read-only or not. A `stdio` process's records are in its own file, not here. |
-| `DELETE /api/loose?name=` | bearer | Delete one of the `loose_files`: a Markdown file directly in the docs directory. 404 for any other name. |
 | `GET /api/file?path=` | bearer | Any file inside a folder — an image, a PDF — as raw bytes, sandboxed and `nosniff`. Never a dot-path or a symlink out. |
 | `GET /*` | none | The web UI from `web/dist`, with `index.html` for any other path. |
 
-Every `path` in `/api` includes the folder: `work/img/a.png`. Creating, renaming or deleting a folder
-answers after the index has synced, and is a 403 under `RAGDOWN_READ_ONLY`.
+The `path` of a file includes its folder: `work/img/a.png`.
 
 The web UI asks for the token once and keeps it in the browser's local storage. Its static files
 hold no documents, so they need none; every document it shows comes from the bearer routes. It is built
@@ -514,6 +507,14 @@ curl localhost:3300/graphql -H 'content-type: application/json' \
   says.
 - **`saveServerSettings(changes: …)`** saves settings over their variables and applies them at once.
   One left out is kept, and `null` gives a value back to its variable.
+- **`folders`** is every folder: its `name`, `title`, `mcp` switch, own `hook` defaults, `mcpPath`,
+  `files` and `chunks`, and in `createdBy` the tool an agent made it with. **`looseFiles`** is the
+  Markdown outside every folder, which is not indexed.
+- **`createFolder(name, title, mcp, hook)`** makes a folder.
+- **`updateFolder(name, changes: { name, title, mcp, hook })`** changes a folder's settings, or renames
+  it with `name`. What is left out is kept. Inside `hook`, `null` takes the folder's own value away.
+- **`deleteFolder(name, confirm)`** deletes a folder and everything in it. It is refused unless
+  `confirm` repeats the name. **`deleteLooseFile(name)`** deletes one of the `looseFiles`.
 - **`documents(folder)`** is every indexed document, of one folder or all, without its text.
   **`document(path)`** is one with its text, read from disk, and its `hash` (SHA-256 of the bytes on
   disk).
@@ -532,15 +533,24 @@ curl localhost:3300/graphql -H 'content-type: application/json' \
   in the folder that pointed at it, wikilinks and relative Markdown links, its own included, is
   rewritten to follow it, with the shortest target that still resolves.
 - **`deleteDocument(path)`** deletes a document.
+- **`usage`** is the query log summed up for **Settings → Usage**: whether it is `enabled`, the
+  `searches`, the `gaps` (queries whose best hit was under the minimum score), how often the `hook`
+  injected, and the `documents` read most, with how many `reads` followed a search that showed them.
+  **`clearQueryLog`** empties the log. A `stdio` process's records are in its own file, not here.
+- **`queryLogs(where, orderBy, limit, …)`** is the log's records themselves, with `queryLog` for one,
+  and `queryLogsAggregate` and `queryLogsGroupBy` to count them. One made a moment ago may not be
+  there yet.
 
 A `path` includes the folder: `work/notes/a.md`. A write answers after the index has synced, so the
-next `documents` already shows it. These are for the web UI; agents write with `ragdown_remember`,
-`ragdown_write` and `ragdown_edit`.
+next `documents` already shows it. `RAGDOWN_READ_ONLY` refuses every mutation but `updateFolder`
+without a new name, since a folder's settings are not documents, and `clearQueryLog`. These are for
+the web UI; agents write with `ragdown_remember`, `ragdown_write` and `ragdown_edit`.
 
 Everything but `status` needs the bearer token, reading the schema included. An error says what it is
 in `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN` (a read-only server, or a mutation that is not
-offered), `NOT_FOUND`, `BAD_USER_INPUT` (a value that is not valid, a path outside a folder, or an
-embedder that cannot load), `CONFLICT` (a write over what is on disk, or a new embedder in a process
+offered), `NOT_FOUND`, `BAD_USER_INPUT` (a value that is not valid, a path outside a folder, a
+`confirm` that is not the folder's name, or an embedder that cannot load), `CONFLICT` (a write over
+what is on disk, a folder's name that is taken, or a new embedder in a process
 that does not own the index), `QUERY_TOO_COMPLEX`,
 `DRIZZLE_LIMIT_EXCEEDED` (a page over the maximum), `GRAPHQL_PARSE_FAILED` (a syntax error),
 `GRAPHQL_VALIDATION_FAILED` (a query that does not fit the schema), `OPERATION_RESOLUTION_FAILURE`
@@ -580,6 +590,23 @@ mDNS needs multicast, which Docker's default bridge network drops: in a containe
 announcement to reach the LAN. With host networking the `ports:` mapping no longer applies and the
 server listens on `PORT` (3000) on the host itself.
 
+## Upgrading to 10.0
+
+- **The `/api` routes for folders and the query log are gone**, for fields of [`/graphql`](#graphql),
+  with the same token:
+
+  | Route | Now |
+  | --- | --- |
+  | `GET /api/folders` | `folders` and `looseFiles` |
+  | `POST /api/folders` | `createFolder` |
+  | `PATCH /api/folders/<name>` | `updateFolder` |
+  | `DELETE /api/folders/<name>?confirm=<name>` | `deleteFolder`, with the name again in `confirm` |
+  | `DELETE /api/loose?name=` | `deleteLooseFile` |
+  | `GET` and `DELETE /api/query-log` | `usage` and `clearQueryLog` |
+
+  Names are in camel case: `mcp_path` is `mcpPath`, and `top_k` is `topK`. `deleteFolder` answers with
+  the name alone, without what the sync removed. `GET /api/file` stays.
+
 ## Upgrading to 9.1
 
 - **The query log moves** from `query-log.jsonl` and `query-log.jsonl.1` in the data directory into
@@ -609,8 +636,8 @@ server listens on `PORT` (3000) on the host itself.
   The first start imports every folder's title, MCP switch, `created_by` and `hook`, and renames each
   file to `.ragdown.json.imported`, with any other keys still in it. In a docs directory it cannot
   write to, the files stay and are not read again. From then on, change a folder under
-  **Settings → Folders** or with `PATCH /api/folders/<name>`: a `.ragdown.json` written by hand does
-  nothing.
+  **Settings → Folders** or, in 9.x, with `PATCH /api/folders/<name>`: a `.ragdown.json` written by
+  hand does nothing.
 - **A folder moved to another server**, or renamed on disk, does not bring its settings along: it
   starts human-only there.
 - **`stdio` still reads `.ragdown.json`**, now with its `hook` defaults too. On a folder that `serve`

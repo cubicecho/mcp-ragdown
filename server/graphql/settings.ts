@@ -6,6 +6,7 @@ import { assertWritable } from "../serving/http-io.ts";
 import type { Context } from "./context.ts";
 import { withRefusals } from "./errors.ts";
 import { fieldOf } from "./field-of.ts";
+import { type HookInput, hookFields, savedHookKeys } from "./hook-fields.ts";
 
 const SETTINGS_SDL = parse(`
   "What ragdown_context injects before a prompt, when neither the call nor the folder says."
@@ -22,7 +23,7 @@ const SETTINGS_SDL = parse(`
     unrelatedScore: Float
   }
 
-  "The hook defaults that are saved. A null one is not."
+  "The hook defaults saved for the server, or for one folder. A null one is not saved."
   type SavedHookSettings {
     topK: Float
     minScore: Float
@@ -104,7 +105,7 @@ const SETTINGS_SDL = parse(`
     embedders: [EmbedderOption!]!
   }
 
-  "A change to the saved hook defaults. One left out is kept, and a null one goes back to its environment variable."
+  "A change to the hook defaults saved for the server, or for one folder. One left out is kept, and a null one is no longer saved: a folder goes back to the server's, and the server to its environment variable."
   input HookSettingsChanges {
     topK: Float
     minScore: Float
@@ -137,14 +138,6 @@ const SETTINGS_SDL = parse(`
     saveServerSettings(changes: ServerSettingsChanges!): EffectiveServerSettings!
   }
 `);
-
-/** The hook's part of a `saveServerSettings` argument. */
-interface HookInput {
-  topK?: number | null;
-  minScore?: number | null;
-  minRatio?: number | null;
-  maxChars?: number | null;
-}
 
 /** The argument of `saveServerSettings`. */
 interface SettingsInput {
@@ -213,12 +206,7 @@ function effectiveSettings(config: Config) {
       queryLog: saved.query_log,
       lanAdvertise: saved.lan_advertise,
       publicUrl: saved.public_url,
-      hook: {
-        topK: saved.hook?.top_k,
-        minScore: saved.hook?.min_score,
-        minRatio: saved.hook?.min_ratio,
-        maxChars: saved.hook?.max_chars,
-      },
+      hook: hookFields(saved.hook),
     },
     env,
     embedders: [...embedders].map((name) => ({
@@ -246,11 +234,6 @@ function savedKeys({ hook, ...changes }: SettingsInput): Record<string, unknown>
     query_log: changes.queryLog,
     lan_advertise: changes.lanAdvertise,
     public_url: changes.publicUrl,
-    hook: hook && {
-      top_k: hook.topK,
-      min_score: hook.minScore,
-      min_ratio: hook.minRatio,
-      max_chars: hook.maxChars,
-    },
+    hook: hook && savedHookKeys(hook),
   };
 }

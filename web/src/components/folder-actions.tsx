@@ -9,13 +9,12 @@ import { Code, CodeBlock } from "@/components/ui/code";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CopyButton } from "@/components/ui/copy-button";
 import { useToast } from "@/components/ui/toast";
-import type { Folder } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import {
+  folderChanges,
   folderEndpoint,
   folderForm,
   folderNameError,
-  folderPatch,
   getLastFolder,
   hookValueError,
   type McpEndpoint,
@@ -25,6 +24,7 @@ import {
   ROOT_ENDPOINT,
   setLastFolder,
 } from "@/lib/folders";
+import type { Folder } from "@/lib/folders-api";
 import { errorMessage, serverError } from "@/lib/form-errors";
 import { formatCount } from "@/lib/format";
 import {
@@ -146,7 +146,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
     defaultValues: folderForm(folder),
     onSubmit: async ({ value }) => {
       try {
-        await update.mutateAsync({ name: folder.name, patch: folderPatch(folder, value) });
+        await update.mutateAsync({ name: folder.name, changes: folderChanges(folder, value) });
         toast(`Saved ${value.title.trim() || folder.name}`, "positive");
         onClose();
       } catch (error) {
@@ -154,7 +154,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
       }
     },
   });
-  const changed = () => Object.keys(folderPatch(folder, form.state.values)).length > 0;
+  const changed = () => Object.keys(folderChanges(folder, form.state.values)).length > 0;
   const placeholder = (value: number | undefined) =>
     value === undefined ? undefined : String(value);
 
@@ -195,7 +195,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
                 description={
                   mcp ? (
                     <>
-                      Agents reach it at <Code>{folder.mcp_path}</Code>.
+                      Agents reach it at <Code>{folder.mcpPath}</Code>.
                     </>
                   ) : (
                     "Off, it is searchable here but agents never see it."
@@ -217,25 +217,25 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
               <div className="grid gap-4 sm:grid-cols-2">
                 <NumberField
                   form={form}
-                  name="top_k"
+                  name="topK"
                   label="Sections per prompt"
                   min={0}
                   step={1}
                   placeholder={placeholder(defaults?.topK)}
-                  validators={{ onChange: ({ value }) => hookValueError("top_k", value) }}
+                  validators={{ onChange: ({ value }) => hookValueError("topK", value) }}
                 />
                 <NumberField
                   form={form}
-                  name="max_chars"
+                  name="maxChars"
                   label="Characters per prompt"
                   min={0}
                   step={500}
                   placeholder={placeholder(defaults?.maxChars)}
-                  validators={{ onChange: ({ value }) => hookValueError("max_chars", value) }}
+                  validators={{ onChange: ({ value }) => hookValueError("maxChars", value) }}
                 />
                 <NumberField
                   form={form}
-                  name="min_score"
+                  name="minScore"
                   label="Minimum score"
                   description={
                     typeof defaults?.unrelatedScore === "number"
@@ -247,14 +247,14 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
                 />
                 <NumberField
                   form={form}
-                  name="min_ratio"
+                  name="minRatio"
                   label="Share of the best hit"
                   description="The least a hit may score against the best one; 0 turns it off."
                   min={0}
                   max={1}
                   step={0.05}
                   placeholder={placeholder(defaults?.minRatio)}
-                  validators={{ onChange: ({ value }) => hookValueError("min_ratio", value) }}
+                  validators={{ onChange: ({ value }) => hookValueError("minRatio", value) }}
                 />
               </div>
             }
@@ -266,7 +266,7 @@ export function EditFolder({ folder, onClose }: FolderDialogProps) {
           <Button variant="outline" onClick={close} content="Cancel" />
           <form.AppForm>
             <form.Subscribe
-              selector={(state) => Object.keys(folderPatch(folder, state.values)).length === 0}
+              selector={(state) => Object.keys(folderChanges(folder, state.values)).length === 0}
             >
               {(unchanged) => (
                 <form.SubmitButton
@@ -294,7 +294,7 @@ export function RenameFolder({ folder, onClose }: FolderDialogProps) {
       try {
         const renamed = await update.mutateAsync({
           name: folder.name,
-          patch: { name: value.name.trim() },
+          changes: { name: value.name.trim() },
         });
         if (getLastFolder() === folder.name) setLastFolder(renamed.name);
         toast(`Renamed ${folder.name} to ${renamed.name}`, "positive");

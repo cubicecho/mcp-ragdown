@@ -18,7 +18,7 @@ services:
       # Without it both are lost with the container, and every new one re-embeds the whole folder.
       - ragdown-data:/data
     environment:
-      # Bearer token for /mcp, /mcp/<folder> and the web UI's /api routes and /graphql
+      # Bearer token for /mcp, /mcp/<folder> and the web UI's /graphql and /api/file
       # (`openssl rand -hex 32`). The server refuses to start with neither this nor
       # SECURE_LOCAL_NET=true.
       RAGDOWN_TOKEN: ${RAGDOWN_TOKEN:-}
