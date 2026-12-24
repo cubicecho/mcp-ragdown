@@ -42,6 +42,8 @@ export class QueryLogTable implements QueryLogStore {
   private savedSincePrune = 0;
   /** Whether the last write failed, which was logged then. */
   private hasFailed = false;
+  /** Whether the last removal of old records failed, which was logged then. */
+  private hasPruneFailed = false;
   private isClosed = false;
 
   /**
@@ -149,16 +151,35 @@ export class QueryLogTable implements QueryLogStore {
       try {
         await insertRecords(this.client, batch);
         this.savedSincePrune += batch.length;
-        const isPruneDue = this.savedSincePrune >= this.settings.pruneRows;
-        if (isPruneDue) {
-          await pruneRecords(this.client, this.settings.keepRows);
-          this.savedSincePrune = 0;
-        }
         this.hasFailed = false;
+        await this.pruneWhenDue();
       } catch (error) {
         this.reportOnce(databaseReason(error));
       }
       await yieldToRequests();
+    }
+  }
+
+  /**
+   * Removes the records past `keepRows`, once `pruneRows` were saved since the last time.
+   *
+   * @remarks
+   * Never throws. A failure is logged once until a removal succeeds, and the next batch tries again.
+   */
+  private async pruneWhenDue(): Promise<void> {
+    const isPruneDue = this.savedSincePrune >= this.settings.pruneRows;
+    if (!isPruneDue) {
+      return;
+    }
+    try {
+      await pruneRecords(this.client, this.settings.keepRows);
+      this.savedSincePrune = 0;
+      this.hasPruneFailed = false;
+    } catch (error) {
+      if (!this.hasPruneFailed) {
+        console.error(`[db] cannot remove old query log records: ${databaseReason(error)}`);
+      }
+      this.hasPruneFailed = true;
     }
   }
 

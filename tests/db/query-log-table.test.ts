@@ -233,6 +233,32 @@ describe("QueryLogTable", () => {
     expect(lines()).toEqual([complaint, complaint]);
   });
 
+  it("logs a removal that fails once until one succeeds, and never as lost records", async () => {
+    const lines = logged();
+    const failure = () => {
+      throw new Error("delete from …", { cause: new Error("lock timeout") });
+    };
+    const remove = vi.spyOn(database.client, "delete");
+    const log = table({ keepRows: 1, pruneRows: 1, batchRows: 1 });
+    const complaint = "[db] cannot remove old query log records: lock timeout";
+
+    remove.mockImplementationOnce(failure).mockImplementationOnce(failure);
+    log.append(read(0));
+    log.append(read(1));
+    await log.records();
+    expect(await countRows()).toBe(2);
+    expect(lines()).toEqual([complaint]);
+
+    log.append(read(2));
+    await log.records();
+    expect(await countRows()).toBe(1);
+
+    remove.mockImplementationOnce(failure);
+    log.append(read(3));
+    await log.records();
+    expect(lines()).toEqual([complaint, complaint]);
+  });
+
   it("keeps no more records waiting than its limit, and closes, on a database that never answers", async () => {
     const lines = logged();
     let inserted = 0;
