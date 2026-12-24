@@ -39,8 +39,11 @@ Run typecheck (server and web), lint and test before every commit.
 `server/` is grouped by concept, and `tests/` has the same folders. A Markdown file the index holds
 is a "document" everywhere in the code; a "file" is anything on disk, attachments included.
 
-- `server/cli.ts`: `stdio` and `serve`. `src/cli.ts` only imports it: MCP client configs still launch
-  the old path, so removing it is a breaking change. Nothing else goes in `src/`.
+- `server/index.ts`: boots `serve` and nothing else: config check, database, engine, listen, LAN
+  announcement, shutdown on signals. The image runs it.
+- `server/cli.ts`: `stdio`, and `serve`, which calls `index.ts`. `src/cli.ts` only imports
+  `cli.ts`: MCP client configs still launch the old path, so removing it is a breaking change.
+  Nothing else goes in `src/`.
 - `server/documents/`: a document's text and where it lives.
   - `chunk.ts`: Markdown to heading-scoped chunks. Bump `CHUNKER_VERSION` whenever chunk
     boundaries or `embeddingText` change; existing indexes then rebuild themselves.
@@ -104,14 +107,20 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `mcp-resources.ts`: the documents as resources (`ragdown://{folder}/{+path}`, read by
     `/api/doc`'s rules) and the `resource_link` the write tools put after their text. The URI
     names the folder and the folder's path on every endpoint, so it means one document anywhere.
-  - `http.ts`: `serve` — the server, bearer auth, `/mcp/<folder>[/<sub...>]`, bare `/mcp` when `root_mcp` is on, `/healthz` and `/api/status`, and
-    the dispatch to one handler per resource: `api-folders.ts` (`/api/folders`, `/api/loose`),
+  - `app.ts`: `createApp(deps)`, the Express 5 app: no listen, no side effects. Route order is
+    discovery, `/healthz`, `/api/status`, `/mcp`, `/api` behind the token, the web UI. Never mount a
+    body parser: each route reads its own body up to its own cap. A route with a variable tail is a
+    pattern without capture groups, since Express answers a malformed `%` in one itself.
+    `http.ts` is the Node server around the app (keep-alive), `bearer-auth.ts` the token check.
+  - `mcp-door.ts`: `/mcp/<folder>[/<sub...>]` and bare `/mcp` when `root_mcp` is on, and the
+    `McpDoor` they are served through, which the caller of `createApp` closes on shutdown.
+  - One handler per `/api` resource: `api-folders.ts` (`/api/folders`, `/api/loose`),
     `api-documents.ts` (`/api/docs`, `/api/doc`, `/api/move`, `/api/search`, `/api/resolve`,
     `/api/backlinks`, `/api/file`), `api-settings.ts` (`/api/settings`) and `api-query-log.ts`
     (`/api/query-log`). `http-io.ts` is what
     they share; `web-ui.ts` serves the built UI for every other `GET`.
   - `discovery.ts`: the MCP Server Card of each folder with MCP on (and of the root while it is
-    served), which `http.ts` serves with the AI Catalog through `@cubicecho/mcp-discovery`.
+    served), which `app.ts` serves with the AI Catalog through `@cubicecho/mcp-discovery`.
 - `server/core/`: what every concept uses.
   - `config.ts`: the only reader of `process.env`. `mode` is `folders` (`serve`) or `single`
     (`stdio`).
@@ -123,7 +132,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     agent is shown) are single small helpers.
 - `tests/`: each module's test, in the folder `server/` has it in; Vitest runs only what is here.
   `helpers.ts` makes temp dirs, and a database for a test file: PGlite in memory, or a new one on the
-  Postgres in `DATABASE_URL` when it is set.
+  Postgres in `DATABASE_URL` when it is set. `serve-app.ts` serves the real app on a free port.
 - `web/`: the web UI (React, TanStack Query/Router, Tailwind, cubeui/shadcn). Its own tsconfig;
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
 - `integrations/`: client packaging of the hook, outside the server and the image.
@@ -140,17 +149,17 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
 
 ## Network discovery
 
-`serve` is discoverable: `http.ts` answers `/.well-known/ai-catalog.json` and each endpoint's
+`serve` is discoverable: `app.ts` answers `/.well-known/ai-catalog.json` and each endpoint's
 `<path>/server-card` (built in `discovery.ts`) **before the auth check**, because the documents are
 public. They never carry the token; a card only says `Authorization` is required when auth is on.
 A key-less 2026-07-28 `server/discover` POST (mcp-host's `isKeylessDiscover`) is also served, at
 bare `/mcp` while the root is on and at `/mcp/<folder>` for a folder with MCP on only:
-`keylessDiscoverDoor` reads the body (capped at `defaults.maxKeylessBodyBytes`) onto `req.body`,
+`keylessDiscoverFactory` reads the body (capped at `defaults.maxKeylessBodyBytes`) onto `req.body`,
 and every other key-less request or path is the same 401.
 The mDNS announcement (`_mcp._tcp`) is opt-in: `RAGDOWN_LAN_ADVERTISE`, or `lan_advertise` saved from
-the web UI, default false. `cli.ts` holds the `createAdvertiser` (from
+the web UI, default false. `index.ts` holds the `createAdvertiser` (from
 `@cubicecho/mcp-discovery/mdns`), syncs it after `listen` and after every settings change
-(`createHttpServer`'s `onSettingsChange`), and closes it first on shutdown so the goodbye goes out.
+(`createApp`'s `onSettingsChange`), and closes it first on shutdown so the goodbye goes out.
 The library needs zod 4, which is why the MCP tool schemas are zod 4 too.
 
 ## Conventions

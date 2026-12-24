@@ -464,8 +464,8 @@ database that a newer one has migrated.
 
 ## Commands and HTTP
 
-`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP, what the
-image runs). Searching, indexing and stats are MCP tools, not commands.
+`node server/cli.ts <command>`: `stdio` (the MCP server a client launches) or `serve` (HTTP; the
+image runs the same server from `server/index.ts`). Searching, indexing and stats are MCP tools, not commands.
 
 `serve` exposes these routes:
 
@@ -516,7 +516,7 @@ hold no documents, so they need none; everything it shows comes from the bearer 
   (`io.github.cubicecho.ragdown.<host>/f-<folder>`, or `/root`), the version, and the URL the
   client reached it at.
 
-These are public, with no token needed, like `/api/status`. They name the folders with MCP on and
+These are public, with no token needed, like `/healthz` and `/api/status`. They name the folders with MCP on and
 say whether a bearer token is required, but never carry the token. A human-only folder is not
 listed. Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
 
@@ -539,7 +539,7 @@ mDNS needs multicast, which Docker's default bridge network drops: in a containe
 announcement to reach the LAN. With host networking the `ports:` mapping no longer applies and the
 server listens on `PORT` (3000) on the host itself.
 
-## Upgrading to 7.1
+## Upgrading to 7.2
 
 - **The query log moves** from `query-log.jsonl` and `query-log.jsonl.1` in the data directory into
   the database. The first `serve` imports the newest 10,000 records, whether or not the log is on,

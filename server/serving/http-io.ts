@@ -18,6 +18,17 @@ export interface ApiRequest {
 }
 
 /**
+ * A request's URL, with `.` and `..` segments resolved.
+ *
+ * @param req - The request.
+ * @returns The URL, on a placeholder origin: the path and the query are the client's.
+ * @throws If the request target is not a URL.
+ */
+export function urlOf(req: IncomingMessage): URL {
+  return new URL(req.url ?? "/", "http://localhost");
+}
+
+/**
  * A query parameter that must be there.
  *
  * @throws with `status: 400` when it is missing or empty.

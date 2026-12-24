@@ -9,12 +9,11 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { type AddressInfo, createServer } from "node:net";
 import { cpus, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectLatest } from "@cubicecho/mcp-host/testing";
 import { isRecord } from "../../server/core/json.ts";
-import { eventually } from "../../tests/helpers.ts";
+import { eventually, freePort } from "../../tests/helpers.ts";
 import { docs, questions, renderDoc } from "./gen.ts";
 import { interleaved } from "./scale.ts";
 
@@ -48,20 +47,6 @@ interface Server {
   context(prompt: string): Promise<string>;
   /** Ends the client and the process. */
   stop(): Promise<void>;
-}
-
-/**
- * Finds a port nothing listens on at the moment.
- *
- * @returns The port number.
- */
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, LOOPBACK);
-  await once(probe, "listening");
-  const { port } = probe.address() as AddressInfo;
-  probe.close();
-  await once(probe, "close");
-  return port;
 }
 
 /**
