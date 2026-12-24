@@ -11,7 +11,7 @@ import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
 import { Root } from "../documents/root.ts";
 import { openScope } from "../documents/scope.ts";
-import { getFolder } from "../folders/folder-settings.ts";
+import type { Folders } from "../folders/folders.ts";
 import { isAuthorized } from "./bearer-auth.ts";
 import type { Ragdown } from "./engine.ts";
 import { json, readJson, urlOf } from "./http-io.ts";
@@ -77,13 +77,24 @@ const NO_MCP_FOLDER = "Not found: no folder with MCP turned on at this path";
 /** What bare `/mcp` answers until the root is turned on. */
 const NO_ROOT = "Pick a folder: /mcp/<folder>";
 
+/** What the MCP endpoints are served from. */
+export interface McpEndpointDeps {
+  /** The engine, once it has started. */
+  ready: Promise<Ragdown>;
+  /** The running config. */
+  config: Config;
+  /** The folders, which say whether MCP is on. */
+  folders: Folders;
+  /** The MCP door. */
+  door: McpDoor;
+  /** Told when a tool makes a folder. */
+  onFolderMade: () => void;
+}
+
 /**
  * Streamable HTTP MCP for one folder, or a subfolder of one, whose tools treat it as the root.
  *
- * @param ready - The engine, once it has started.
- * @param config - The running config.
- * @param door - The MCP door.
- * @param onFolderMade - Told when a tool makes a folder.
+ * @param deps - What they are served from.
  * @returns The handler of every method at `/mcp` and under it, its token check included.
  *
  * @remarks
@@ -93,18 +104,16 @@ const NO_ROOT = "Pick a folder: /mcp/<folder>";
  * folder.
  */
 export function mcpEndpoints(
-  ready: Promise<Ragdown>,
-  config: Config,
-  door: McpDoor,
-  onFolderMade: () => void,
+  deps: McpEndpointDeps,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const { ready, config, folders, door, onFolderMade } = deps;
   return async (req, res) => {
     const path = urlOf(req).pathname;
     if (!isAuthorized(config, req.headers.authorization)) {
       // The one request served without the token: a 2026-07-28 `server/discover` at an MCP door,
       // which mDNS sends a client to before it holds one. Everything else, and any other path, is
       // a 401 that does not say whether the path names a folder.
-      const discovered = await keylessDiscoverFactory(ready, config, path, req);
+      const discovered = await keylessDiscoverFactory(deps, path, req);
       if (!discovered) {
         json(res, 401, { error: "Unauthorized" });
         return;
@@ -122,8 +131,8 @@ export function mcpEndpoints(
     // Every method, not only POST: a 2025-era client opens a GET for the SSE stream and sends
     // DELETE to end a session, and the door answers those itself rather than with a 404.
     const factory = name
-      ? await folderFactory(rag, config, dir, name)
-      : mcpServerFactory(new Root(rag, onFolderMade), config);
+      ? await folderFactory(rag, folders, dir, name)
+      : mcpServerFactory(new Root(rag, folders, onFolderMade), config);
     if (!factory) {
       json(res, 404, { error: NO_MCP_FOLDER });
       return;
@@ -139,22 +148,22 @@ export function mcpEndpoints(
  * it on `req.body` for the MCP door, since the stream is spent. A folder's server is built without
  * waiting for the engine: answering discover runs no tool.
  *
- * @param ready - The engine, once it has started.
- * @param config - The running config.
+ * @param deps - What the endpoints are served from.
  * @param path - The request's path, `/mcp` or under it.
  * @param req - The request, its body not yet read.
  * @returns The door's server factory, or undefined when the request must be refused.
  */
 async function keylessDiscoverFactory(
-  ready: Promise<Ragdown>,
-  config: Config,
+  { ready, config, folders }: McpEndpointDeps,
   path: string,
   req: IncomingMessage & { body?: unknown },
 ): Promise<McpServerFactory | undefined> {
   const segments = scopeDir(path).split("/").filter(Boolean);
   const isRoot = segments.length === 0 && config.rootMcp;
+  const [name = ""] = segments;
+  // A stranger is told nothing of a database that does not answer: it is the same 401.
   const folder =
-    segments.length === 1 ? await getFolder(config.docsDir, segments[0] ?? "") : undefined;
+    segments.length === 1 ? await folders.find(name).catch(() => undefined) : undefined;
   const isDoor = isRoot || folder?.mcp === true;
   const declared = Number(req.headers["content-length"] ?? 0);
   const isSmall = declared <= defaults.maxKeylessBodyBytes;
@@ -177,7 +186,7 @@ async function keylessDiscoverFactory(
     scope.catch(() => undefined);
     return mcpServerFactory(scope, config, folder);
   }
-  return mcpServerFactory(new Root(await ready), config);
+  return mcpServerFactory(new Root(await ready, folders), config);
 }
 
 /**
@@ -185,20 +194,20 @@ async function keylessDiscoverFactory(
  * Nothing for a missing folder, a human-only one, or a subfolder that is not there.
  *
  * @param rag - The engine.
- * @param config - The running config.
+ * @param folders - The folders.
  * @param dir - The folder, or a subfolder of it, the endpoint serves.
  * @param name - The folder's name.
  * @returns The endpoint's server factory, or undefined when there is no such endpoint.
  */
 async function folderFactory(
   rag: Ragdown,
-  config: Config,
+  folders: Folders,
   dir: string,
   name: string,
 ): Promise<McpServerFactory | undefined> {
-  const folder = await getFolder(config.docsDir, name);
+  const folder = await folders.find(name);
   const scope = folder?.mcp ? await openScope(rag, dir) : undefined;
-  return folder && scope ? mcpServerFactory(Promise.resolve(scope), config, folder) : undefined;
+  return folder && scope ? mcpServerFactory(Promise.resolve(scope), rag.config, folder) : undefined;
 }
 
 /** The folder in `/mcp/<folder>`, decoded; empty for `/mcp`. A malformed escape names no folder. */

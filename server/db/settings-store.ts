@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { ServerSettings } from "../core/server-settings.ts";
-import type { HookOverrides } from "../hook/hook-settings.ts";
 import { type DatabaseClient, databaseReason } from "./client.ts";
+import { toHook, toHookColumns, withoutNulls } from "./hook-columns.ts";
 import { serverSettings } from "./schema.ts";
 
 type Row = typeof serverSettings.$inferSelect;
@@ -89,10 +89,7 @@ function toColumns(settings: ServerSettings): SettingColumns {
     queryLog: settings.query_log ?? null,
     lanAdvertise: settings.lan_advertise ?? null,
     publicUrl: settings.public_url ?? null,
-    hookTopK: settings.hook?.top_k ?? null,
-    hookMinScore: settings.hook?.min_score ?? null,
-    hookMinRatio: settings.hook?.min_ratio ?? null,
-    hookMaxChars: settings.hook?.max_chars ?? null,
+    ...toHookColumns(settings.hook ?? {}),
   };
 }
 
@@ -103,12 +100,7 @@ function toColumns(settings: ServerSettings): SettingColumns {
  * @returns The settings, with no key for a null column.
  */
 function toSettings(row: SettingColumns): ServerSettings {
-  const hook: HookOverrides = withoutNulls({
-    top_k: row.hookTopK,
-    min_score: row.hookMinScore,
-    min_ratio: row.hookMinRatio,
-    max_chars: row.hookMaxChars,
-  });
+  const hook = toHook(row);
   const hasHook = Object.keys(hook).length > 0;
   return {
     ...withoutNulls({
@@ -124,25 +116,4 @@ function toSettings(row: SettingColumns): ServerSettings {
     }),
     ...(hasHook ? { hook } : {}),
   };
-}
-
-/**
- * Copies an object without its empty keys.
- *
- * @typeParam T - The object's type, whose keys may hold null.
- * @param values - The object.
- * @returns The copy, with only the keys that hold something.
- */
-function withoutNulls<T extends Record<string, unknown>>(
-  values: T,
-): { [K in keyof T]?: NonNullable<T[K]> } {
-  const kept: { [K in keyof T]?: NonNullable<T[K]> } = {};
-  for (const key in values) {
-    const value = values[key];
-    const hasValue = value !== null && value !== undefined;
-    if (hasValue) {
-      kept[key] = value;
-    }
-  }
-  return kept;
 }

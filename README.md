@@ -46,8 +46,7 @@ curl localhost:3300/healthz                     # "ok": true
 ```
 
 `~/notes/work` is now the folder `work`. It starts human-only: open http://localhost:3300, turn
-MCP on for it under **Settings → Folders** (or put `{ "mcp": true }` in `~/notes/work/.ragdown.json`),
-and **Copy MCP config** there gives you this line:
+MCP on for it under **Settings → Folders**, and **Copy MCP config** there gives you this line:
 
 ```bash
 claude mcp add --transport http ragdown-work http://localhost:3300/mcp/work \
@@ -78,8 +77,9 @@ Against the container, the `claude mcp add --transport http` line above. As a lo
 claude mcp add ragdown -e RAGDOWN_DOCS_DIR=$HOME/notes/work -- node /path/to/mcp-ragdown/server/cli.ts stdio
 ```
 
-`stdio` serves one folder: `RAGDOWN_DOCS_DIR` itself, whatever its `.ragdown.json` says (you chose
-it by launching it). Point it at an Obsidian vault and the whole vault is the folder.
+`stdio` serves one folder: `RAGDOWN_DOCS_DIR` itself, with MCP on, since you chose it by launching
+it. It has no database, so a folder's title and `hook` defaults come from a `.ragdown.json` at its
+root, if there is one: see [Folders](#folders). Point it at an Obsidian vault and the whole vault is the folder.
 
 Claude calls `ragdown_recall` and `ragdown_read_doc` itself when the documents might help; the server's
 instructions tell it to.
@@ -135,8 +135,8 @@ server you added by hand for the same endpoint, or Claude sees every tool twice.
 endpoint; for several folders, point it at `/mcp`.
 
 Claude Code does not put a plugin's options into an `mcp_tool` hook's input, so the plugin has no
-`top_k` or `min_score` of its own: set them in the folder's `hook` settings (the web UI's folder
-settings, or `.ragdown.json`) or the server's `RAGDOWN_HOOK_*`.
+`top_k` or `min_score` of its own: set them in the folder's own search defaults, in the web UI's
+folder settings, or the server's `RAGDOWN_HOOK_*`.
 
 ## OpenCode plugin
 
@@ -173,11 +173,8 @@ one watcher, but each is its own MCP server at `/mcp/<folder>`, named `ragdown-<
 only its own documents: paths in and out are relative to it (`backups.md`, not `work/backups.md`), and
 `ragdown_read_doc` refuses one that leaves it.
 
-A folder's settings live in `.ragdown.json` at its root, and the web UI edits them:
-
-```json
-{ "title": "Work notes", "mcp": true, "hook": { "top_k": 6, "min_score": 0.75 } }
-```
+A folder's settings are edited under **Settings → Folders** and kept in the server's
+[database](#your-data), under the folder's name. Nothing is written into the folder:
 
 - `title` is shown in the web UI and the server's instructions; it defaults to the directory name.
 - `mcp` defaults to **false**. A folder is **human-only** until someone turns it on: indexed and
@@ -186,6 +183,18 @@ A folder's settings live in `.ragdown.json` at its root, and the web UI edits th
 - `hook` holds the folder's own `ragdown_context` defaults: any of `top_k`, `min_score`, `min_ratio`
   and `max_chars`. One it leaves out is the server's `RAGDOWN_HOOK_*` value, and an argument on the
   call still wins over both. It is read on each call, so an edit applies without a restart.
+
+The directories on disk decide which folders there are. One the server has no settings for has the
+defaults, with MCP off. So a directory renamed outside the server is a new folder: rename it in the web
+UI to keep its settings, or turn MCP on again. The settings of a folder that was deleted outside the
+server are cleared within a minute, so a new one by the same name does not get them. Nothing is cleared
+while the docs directory cannot be read or shows no folders at all, as when a volume is not mounted.
+
+`stdio` reads a `.ragdown.json` at the root of its folder instead, on each call, and `serve` does not:
+
+```json
+{ "title": "Work notes", "hook": { "top_k": 6, "min_score": 0.75 } }
+```
 
 Bare `/mcp` is a 404 that says to pick a folder, unless the root is turned on: see
 [Every folder at once](#every-folder-at-once). Markdown loose in `RAGDOWN_DOCS_DIR`, outside every
@@ -231,9 +240,8 @@ claude mcp add --transport http ragdown http://localhost:3300/mcp \
   server's defaults and keeps its own per-session memory.
 - A human-only folder is not there: it is not searched, listed or counted, and naming it answers
   as a folder that does not exist would.
-- `ragdown_folders` lists the folders. `ragdown_create_folder` makes one, with MCP on and
-  `"created_by": "ragdown_create_folder"` in its `.ragdown.json`, which the web UI shows as
-  **Made by an agent**. Agents cannot rename or delete a folder.
+- `ragdown_folders` lists the folders. `ragdown_create_folder` makes one, with MCP on, and records
+  that an agent made it, which the web UI shows as **Made by an agent**. Agents cannot rename or delete a folder.
 
 Each folder's own `/mcp/<folder>` endpoint is unchanged, with no `folder` argument: an agent that
 should see one folder is still pointed at that one.
@@ -415,7 +423,7 @@ whichever embedder is in use. The docs directory, read-only and the token stay v
 ## Your data
 
 Your documents are the Markdown files, and nothing else holds them. `serve` also keeps a small
-database, with the settings saved under **Settings → Server**:
+database, with the settings saved under **Settings → Server** and each folder's own:
 
 - **By default** it is [PGlite](https://pglite.dev), Postgres inside the server's own process, in
   `pg/` under `RAGDOWN_DATA_DIR` (`/data` in the image). It adds about 260 MB of memory.
@@ -476,7 +484,7 @@ image runs the same server from `server/index.ts`). Searching, indexing and stat
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
 | `GET /api/folders` | bearer | Each folder's `name`, `title`, `mcp`, `mcp_path`, `files` and `chunks`, with `created_by` on one an agent made, and `loose_files`: the Markdown outside every folder. |
 | `POST /api/folders` | bearer | Create a folder: JSON `{ name, title?, mcp? }`. 201; 409 when it exists, 400 for a bad name. |
-| `PATCH /api/folders/<name>` | bearer | JSON `{ title?, mcp?, hook?, name? }`: change its settings, or rename it with `name` (which re-indexes it). `hook` takes any of `top_k`, `min_score`, `min_ratio` and `max_chars`; `null` takes the folder's own value away. Unknown keys in `.ragdown.json` are kept. |
+| `PATCH /api/folders/<name>` | bearer | JSON `{ title?, mcp?, hook?, name? }`: change its settings, or rename it with `name` (which re-indexes it). `hook` takes any of `top_k`, `min_score`, `min_ratio` and `max_chars`; `null` takes the folder's own value away. |
 | `DELETE /api/folders/<name>?confirm=<name>` | bearer | Delete a folder and everything in it. 400 unless `confirm` repeats the name. |
 | `GET /api/query-log` | bearer | The query log summed up for **Settings → Usage**: `enabled`, and a `summary` of the searches, the `gaps` (queries whose best hit was under the minimum score), the hook's injection rate, and the documents read most with how many reads followed a search that showed them. `DELETE` empties the log, read-only or not. |
 | `DELETE /api/loose?name=` | bearer | Delete one of the `loose_files`: a Markdown file directly in the docs directory. 404 for any other name. |
@@ -571,16 +579,8 @@ mDNS needs multicast, which Docker's default bridge network drops: in a containe
 announcement to reach the LAN. With host networking the `ports:` mapping no longer applies and the
 server listens on `PORT` (3000) on the host itself.
 
-## Upgrading to 8.0
+## Upgrading to 9.0
 
-- **The AI Catalog and the Server Cards are gone** (`/.well-known/ai-catalog.json`,
-  `/mcp/<folder>/server-card` and `/mcp/server-card`). A client asks an endpoint what it is with
-  `server/discover`, and finds it on the local network when [advertising](#network-discovery) is
-  on. A client that found ragdown through the catalog needs each endpoint's URL.
-- **The LAN announcement is one per endpoint**, not one for the server.
-- **`GET /api/status` and `PATCH /api/settings` are gone**, for [`/graphql`](#graphql). Point an uptime
-  monitor at `GET /healthz`. A script that reads the file and chunk counts asks for
-  `{ status { index { files chunks } } }`, which needs no token either.
 - **The `/api` routes for documents are gone**, for fields of [`/graphql`](#graphql):
 
   | Route | Now |
@@ -593,6 +593,32 @@ server listens on `PORT` (3000) on the host itself.
   | `GET /api/backlinks` | `backlinks` |
 
   `GET /api/file` stays. A script that uploads Markdown calls `writeDocument` with the same token.
+- **Under `serve`, a folder's settings move** from its `.ragdown.json` to the [database](#your-data).
+  The first start imports every folder's title, MCP switch, `created_by` and `hook`, and renames each
+  file to `.ragdown.json.imported`, with any other keys still in it. In a docs directory it cannot
+  write to, the files stay and are not read again. From then on, change a folder under
+  **Settings → Folders** or with `PATCH /api/folders/<name>`: a `.ragdown.json` written by hand does
+  nothing.
+- **A folder moved to another server**, or renamed on disk, does not bring its settings along: it
+  starts human-only there.
+- **`stdio` still reads `.ragdown.json`**, now with its `hook` defaults too. On a folder that `serve`
+  has imported, it falls back to the defaults, until you copy `.ragdown.json.imported` to
+  `.ragdown.json`.
+- **To go back** to 8.x, stop the server and rename each `.ragdown.json.imported` back to
+  `.ragdown.json`. Until then every folder has MCP off, and settings changed since the upgrade are
+  lost. 8.x also refuses a database that 9.0 has migrated: restore the
+  [backup](#your-data) you took before the upgrade.
+
+## Upgrading to 8.0
+
+- **The AI Catalog and the Server Cards are gone** (`/.well-known/ai-catalog.json`,
+  `/mcp/<folder>/server-card` and `/mcp/server-card`). A client asks an endpoint what it is with
+  `server/discover`, and finds it on the local network when [advertising](#network-discovery) is
+  on. A client that found ragdown through the catalog needs each endpoint's URL.
+- **The LAN announcement is one per endpoint**, not one for the server.
+- **`GET /api/status` and `PATCH /api/settings` are gone**, for [`/graphql`](#graphql). Point an uptime
+  monitor at `GET /healthz`. A script that reads the file and chunk counts asks for
+  `{ status { index { files chunks } } }`, which needs no token either.
 
 ## Upgrading to 7.0
 
@@ -615,8 +641,8 @@ server listens on `PORT` (3000) on the host itself.
 
 1. **Move loose Markdown into a folder.** Files directly in `RAGDOWN_DOCS_DIR` are no longer
    indexed by `serve`; the log and the web UI list them.
-2. **Turn MCP on for each folder** agents should reach, under **Settings → Folders** or with
-   `"mcp": true` in its `.ragdown.json`. Every folder starts human-only.
+2. **Turn MCP on for each folder** agents should reach, under **Settings → Folders**.
+   Every folder starts human-only.
 3. **Point clients at `/mcp/<folder>`.** `/mcp` serves nothing unless `RAGDOWN_ROOT_MCP` is on (6.2 and
    later: [Every folder at once](#every-folder-at-once)). A 4.x scope URL
    `/mcp/<folder>/<sub>` keeps working once `<folder>` has MCP on.

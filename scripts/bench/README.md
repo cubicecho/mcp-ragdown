@@ -402,3 +402,15 @@ protocol, and its own time is in every number. Each call is a new session's firs
 for, or gains from, sections the session already has. `hash` runs with the hook's gates relaxed,
 since its cosines sit below the default ones. The temp dir follows `TMPDIR`. Compare a change with
 a fresh run of both versions on one machine; these absolute numbers only hold for this one.
+
+Folder settings moved from a file to the database: a call now makes two one-row queries on PGlite, one
+for the endpoint and one for the folder's hook defaults, which costs about 1 ms. Both versions ran one
+after the other on that machine, which other work was loading (so read the p95s loosely):
+
+```
+embedder         query log   median ms, file   database     p95 ms, file   database
+hash             off                   12.33      13.72            15.65      15.86
+hash             on                    12.41      13.84            15.60      15.93
+granite-small    off                   23.08      23.85            43.70      32.58
+granite-small    on                    22.85      24.13            40.80      32.14
+```

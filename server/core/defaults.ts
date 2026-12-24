@@ -20,6 +20,8 @@ export const defaults = Object.freeze({
 
   /** How often a reader checks whether the primary has gone and it should take over. */
   takeoverIntervalMs: 30_000,
+  /** How often `serve` clears the settings of folders that were deleted outside it. */
+  forgetFoldersIntervalMs: 60_000,
   /** A full rebuild of a large folder takes minutes; the timeout is for a primary that hangs. */
   syncRequestTimeoutMs: 30 * 60_000,
 

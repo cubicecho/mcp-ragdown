@@ -9,7 +9,7 @@ import { type Config, loadConfig, type Mode } from "../server/core/config.ts";
 import type { Database } from "../server/db/client.ts";
 import { pgliteDatabase } from "../server/db/pglite.ts";
 import { openPostgres } from "../server/db/postgres.ts";
-import { serverSettings } from "../server/db/schema.ts";
+import { completedImports, folderSettings, serverSettings } from "../server/db/schema.ts";
 
 /**
  * A docs folder and data dir under a fresh temp dir, with the hash embedder so tests need no model.
@@ -90,7 +90,9 @@ export async function testDatabase(): Promise<TestDatabase> {
   return {
     ...database,
     empty: async () => {
-      await database.client.delete(serverSettings);
+      for (const table of [serverSettings, folderSettings, completedImports]) {
+        await database.client.delete(table);
+      }
     },
   };
 }

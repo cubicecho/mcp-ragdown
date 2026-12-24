@@ -2,7 +2,7 @@ import { lstat, mkdir, realpath } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { hasCode } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
-import { getFolder } from "../folders/folder-settings.ts";
+import { hasFolder } from "../folders/folder-directories.ts";
 import { isIndexedName, isInside, MARKDOWN } from "./document-paths.ts";
 
 /**
@@ -78,7 +78,7 @@ export async function assertInFolder(docsDir: string, path: string): Promise<str
   const segments = path.replaceAll("\\", "/").split("/").filter(Boolean);
   const [name = ""] = segments;
   const isInFolder = segments.length > 1 && !segments.includes("..");
-  if (!isInFolder || !(await getFolder(docsDir, name))) {
+  if (!isInFolder || !(await hasFolder(docsDir, name))) {
     throw new Refusal(400, `not inside a folder: ${path} (start it with a folder's name)`);
   }
   return name;

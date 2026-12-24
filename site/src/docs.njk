@@ -85,8 +85,9 @@ created_by: ragdown_remember
           each is its own MCP server at <code>/mcp/&lt;folder&gt;</code>, named <code>ragdown-&lt;folder&gt;</code>,
           and sees only its own documents: paths in and out are relative to it (<code>backups.md</code>, not
           <code>work/backups.md</code>), and <code>ragdown_read_doc</code> refuses one that leaves it.</p>
-        <p>A folder's settings live in <code>.ragdown.json</code> at its root, and the web UI edits them:</p>
-        <pre class="code"><code>{ "title": "Work notes", "mcp": true }</code></pre>
+        <p>A folder's settings are edited in the web UI, under <strong>Settings → Folders</strong>, and kept in the
+          server's database under the folder's name. A directory renamed outside the server is a new folder, with
+          MCP off:</p>
         <ul class="notes">
           <li><code>title</code> is shown in the web UI and the server's instructions; it defaults to the directory
             name.</li>
@@ -97,8 +98,8 @@ created_by: ragdown_remember
             then it is one server over every folder with MCP on, whose tools each take a <code>folder</code>.</li>
           <li>Markdown loose in <code>RAGDOWN_DOCS_DIR</code>, outside every folder, is not indexed; the log and the
             web UI list it.</li>
-          <li><code>stdio</code> serves one folder — <code>RAGDOWN_DOCS_DIR</code> itself — whatever its
-            <code>.ragdown.json</code> says.</li>
+          <li><code>stdio</code> serves one folder — <code>RAGDOWN_DOCS_DIR</code> itself — with MCP on, and
+            takes its title and hook defaults from a <code>.ragdown.json</code> at its root.</li>
         </ul>
         <p>The web UI creates, renames and deletes folders, and <strong>Copy MCP config</strong> on each gives the
           <code>claude mcp add</code> line and the <code>mcpServers</code> entry for it. Under
@@ -234,7 +235,7 @@ created_by: ragdown_remember
               <tr><td><code>/mcp</code></td><td>bearer</td><td>The same over every folder with MCP on, while <code>RAGDOWN_ROOT_MCP</code> is on, and a 404 that says to pick a folder otherwise. A <code>server/discover</code> needs no token while it is served.</td></tr>
               <tr><td><code>GET /api/folders</code></td><td>bearer</td><td>Each folder's <code>name</code>, <code>title</code>, <code>mcp</code>, <code>mcp_path</code>, <code>files</code> and <code>chunks</code>, and <code>loose_files</code>: the Markdown outside every folder.</td></tr>
               <tr><td><code>POST /api/folders</code></td><td>bearer</td><td>Create a folder: JSON <code>{ name, title?, mcp? }</code>. 201; 409 when it exists, 400 for a bad name.</td></tr>
-              <tr><td><code>PATCH /api/folders/&lt;name&gt;</code></td><td>bearer</td><td>JSON <code>{ title?, mcp?, name? }</code>: change its settings, or rename it with <code>name</code> (which re-indexes it). Unknown keys in <code>.ragdown.json</code> are kept.</td></tr>
+              <tr><td><code>PATCH /api/folders/&lt;name&gt;</code></td><td>bearer</td><td>JSON <code>{ title?, mcp?, name? }</code>: change its settings, or rename it with <code>name</code> (which re-indexes it).</td></tr>
               <tr><td><code>DELETE /api/folders/&lt;name&gt;?confirm=&lt;name&gt;</code></td><td>bearer</td><td>Delete a folder and everything in it. 400 unless <code>confirm</code> repeats the name.</td></tr>
               <tr><td><code>GET /api/file?path=</code></td><td>bearer</td><td>Any file inside a folder — an image, a PDF — as raw bytes, sandboxed and <code>nosniff</code>. Never a dot-path or a symlink out.</td></tr>
               <tr><td><code>GET /*</code></td><td>none</td><td>The web UI from <code>web/dist</code>.</td></tr>
@@ -339,8 +340,8 @@ created_by: ragdown_remember
         <ol class="notes">
           <li><strong>Move loose Markdown into a folder.</strong> Files directly in <code>RAGDOWN_DOCS_DIR</code> are no
             longer indexed by <code>serve</code>; the log and the web UI list them.</li>
-          <li><strong>Turn MCP on for each folder</strong> agents should reach, under <strong>Settings → Folders</strong>
-            or with <code>"mcp": true</code> in its <code>.ragdown.json</code>. Every folder starts human-only.</li>
+          <li><strong>Turn MCP on for each folder</strong> agents should reach, under <strong>Settings → Folders</strong>.
+            Every folder starts human-only.</li>
           <li><strong>Point clients at <code>/mcp/&lt;folder&gt;</code>.</strong> <code>/mcp</code> no longer serves
             anything. A 4.x scope URL <code>/mcp/&lt;folder&gt;/&lt;sub&gt;</code> keeps working once
             <code>&lt;folder&gt;</code> has MCP on.</li>

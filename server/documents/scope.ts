@@ -14,7 +14,6 @@ import { checkBaseHash, contentHash, isVersion, shortHash } from "../core/conten
 import { hasCode } from "../core/errors.ts";
 import { Refusal, RefusalReason } from "../core/refusal.ts";
 import { writeAtomic } from "../core/write-atomic.ts";
-import { readSettings } from "../folders/folder-settings.ts";
 import { type HookContextInput, hookContext } from "../hook/hook-context.ts";
 import { type ContextOptions, resolveHook } from "../hook/hook-settings.ts";
 import { type Hit, matchesFilters, type SearchFilters, supersededBy } from "../indexing/store.ts";
@@ -110,10 +109,8 @@ export class Scope {
     options: ContextOptions = {},
     trace?: HookContextInput["trace"],
   ): Promise<string | undefined> {
-    // The call's own arguments, then the folder's `.ragdown.json`, then the environment's.
-    const own = this.folder
-      ? (await readSettings(resolve(this.config.docsDir, this.folder), this.folder)).hook
-      : {};
+    // The call's own arguments, then the folder's settings, then the server's.
+    const own = await this.rag.hookDefaults(this.folder);
     return hookContext({
       prompt,
       source: this.root,

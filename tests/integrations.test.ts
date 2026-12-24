@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Folders } from "../server/folders/folders.ts";
 import { Ragdown } from "../server/serving/engine.ts";
 import { type TestDatabase, tempSetup, testDatabase } from "./helpers.ts";
 import { serveApp } from "./serve-app.ts";
@@ -36,7 +37,7 @@ afterEach(async () => {
 async function serve(env: Record<string, string> = {}) {
   const t = await tempSetup({ SECURE_LOCAL_NET: "true", ...env }, "folders");
   closers.push(t.cleanup);
-  await t.write("ops/.ragdown.json", JSON.stringify({ mcp: true }));
+  await new Folders(t.docsDir, database.client).create("ops", { mcp: true });
   await t.write("ops/backups.md", "# Backups\n\n## Restore\n\nRun pg_restore twice on postgres.");
   const rag = await Ragdown.start(t.config);
   closers.push(() => rag.close());

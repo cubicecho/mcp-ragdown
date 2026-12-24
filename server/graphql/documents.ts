@@ -3,7 +3,7 @@ import { defaults } from "../core/defaults.ts";
 import { Refusal } from "../core/refusal.ts";
 import { assertInFolder } from "../documents/resolve-path.ts";
 import { Scope } from "../documents/scope.ts";
-import { getFolder } from "../folders/folder-settings.ts";
+import { hasFolder } from "../folders/folder-directories.ts";
 import { HOOK_KEYS, hookValueError } from "../hook/hook-settings.ts";
 import { supersededBy } from "../indexing/store.ts";
 import { assertWritable } from "../serving/http-io.ts";
@@ -464,7 +464,7 @@ async function moveDocument(
  * @throws {@link Refusal} If there is no such folder.
  */
 async function assertFolder(docsDir: string, name: string): Promise<void> {
-  if (!(await getFolder(docsDir, name))) {
+  if (!(await hasFolder(docsDir, name))) {
     throw new Refusal(404, `no such folder: ${name}`);
   }
 }

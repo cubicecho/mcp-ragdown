@@ -2,7 +2,7 @@ import { getToken, requireAuth } from "@/lib/auth";
 
 /**
  * A top-level directory of the docs directory, from `GET /api/folders`. `name` is the directory
- * and the URL segment; `title` comes from its `.ragdown.json`, else the name.
+ * and the URL segment; `title` is the name until one is saved.
  */
 export interface Folder {
   name: string;
@@ -19,7 +19,7 @@ export interface Folder {
   created_by?: string;
 }
 
-/** `ragdown_context`'s defaults as a folder's `.ragdown.json` may set them. */
+/** `ragdown_context`'s defaults as a folder may set them for itself. */
 export interface HookOverrides {
   top_k?: number;
   min_score?: number;
@@ -112,7 +112,7 @@ function query(params: Record<string, string | number | undefined>): string {
 
 export const listFolders = () => request<Folders>("/api/folders");
 
-/** Create a folder: the directory and its `.ragdown.json`. 409 if it exists, 400 for a bad name. */
+/** Create a folder: the directory and its settings. 409 if it exists, 400 for a bad name. */
 export const createFolder = async (folder: { name: string; title?: string; mcp?: boolean }) =>
   (await request<{ folder: Folder }>("/api/folders", { method: "POST", body: folder })).folder;
 

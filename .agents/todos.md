@@ -21,7 +21,7 @@ The canonical way this codebase does things. New code and refactors follow these
   registry.
 - ESM with `.ts` import extensions, no enums, no parameter properties, no namespaces.
 - Public surface, never changed by an `R` item: MCP tool names and arguments, `/api` routes and
-  their JSON keys, `.ragdown.json` and `.ragdown-server.json` keys, environment variables,
+  their JSON keys, the GraphQL fields, `.ragdown.json` and `.ragdown-server.json` keys, environment variables,
   embedder names, `INDEX_VERSION`, `CHUNKER_VERSION`, the `server/cli.ts` entry
   path and `src/cli.ts`, which forwards to it.
 

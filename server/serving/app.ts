@@ -9,6 +9,7 @@ import type { Config } from "../core/config.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
 import { type Database, databaseReason } from "../db/client.ts";
+import { Folders } from "../folders/folders.ts";
 import { createGraphQLHandler, GRAPHQL_PATH } from "../graphql/handler.ts";
 import { handleFile } from "./api-file.ts";
 import { handleFolders } from "./api-folders.ts";
@@ -86,13 +87,17 @@ export function createApp({
 
   app.get("/healthz", healthCheck(database));
 
+  const folders = new Folders(config.docsDir, database.client);
   const changeSettings = createSettingsChanger(config, database.client, onEndpointsChange);
   app.all(
     GRAPHQL_PATH,
     createGraphQLHandler({ ready, config, changeSettings, client: database.client }),
   );
 
-  app.all(MCP_PATHS, mcpEndpoints(ready, config, mcp, onEndpointsChange));
+  app.all(
+    MCP_PATHS,
+    mcpEndpoints({ ready, config, folders, door: mcp, onFolderMade: onEndpointsChange }),
+  );
 
   const api = (handler: (request: ApiRequest) => Promise<void>): RequestHandler[] => [
     requireToken(config),
@@ -100,7 +105,7 @@ export function createApp({
   ];
   app.all(
     ["/api/folders", FOLDER_PATHS, "/api/loose"],
-    api((request) => handleFolders(request, onEndpointsChange)),
+    api((request) => handleFolders(request, folders, onEndpointsChange)),
   );
   app.all("/api/query-log", api(handleQueryLog));
   app.all("/api/file", api(handleFile));

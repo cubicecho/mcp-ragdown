@@ -1,4 +1,4 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { type IncomingHttpHeaders, request } from "node:http";
 import { join } from "node:path";
 import { discoverServer } from "@cubicecho/mcp-discovery";
@@ -7,6 +7,7 @@ import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { defaults } from "../../server/core/defaults.ts";
+import { Folders } from "../../server/folders/folders.ts";
 import type { AppDeps } from "../../server/serving/app.ts";
 import { assertAuthConfigured } from "../../server/serving/bearer-auth.ts";
 import { Ragdown } from "../../server/serving/engine.ts";
@@ -22,6 +23,7 @@ afterAll(() => database.close());
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const close of closers.splice(0).reverse()) {
     await close();
   }
@@ -33,8 +35,9 @@ async function serve(env: Record<string, string>, options: Partial<AppDeps> = {}
   const t = await tempSetup(env, "folders");
   closers.push(t.cleanup);
   await t.write("ops/backups.md", "# Backups\n\n## Restore\n\nRun pg_restore twice on postgres.");
-  await t.write("ops/.ragdown.json", JSON.stringify({ title: "Operations", mcp: true }));
-  const rag = await Ragdown.start(t.config);
+  const folders = new Folders(t.docsDir, database.client);
+  await folders.update("ops", { title: "Operations", mcp: true });
+  const rag = await Ragdown.start(t.config, (folder) => folders.hookDefaults(folder));
   closers.push(() => rag.close());
   await rag.sync(false);
   const webDir = join(t.root, "web");
@@ -44,7 +47,7 @@ async function serve(env: Record<string, string>, options: Partial<AppDeps> = {}
   const ready = Promise.resolve(rag);
   const app = await serveApp({ ready, config: t.config, database, webDir, ...options });
   closers.push(app.close);
-  return { ...t, rag, url: app.url };
+  return { ...t, rag, folders, url: app.url };
 }
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -334,19 +337,13 @@ describe("HTTP server", () => {
         },
       },
     });
-    expect(JSON.parse(await readFile(join(t.docsDir, "Work notes/.ragdown.json"), "utf8"))).toEqual(
-      { title: "Work", mcp: false },
-    );
     expect((await call("POST", "/api/folders", { name: "ops" })).status).toBe(409);
     for (const name of [".hidden", "-dash", "a/b", "..", "", "node_modules"]) {
       expect((await call("POST", "/api/folders", { name })).status, name).toBe(400);
     }
 
-    // Unknown keys in the settings file survive an edit.
-    await writeFile(
-      join(t.docsDir, "human/.ragdown.json"),
-      JSON.stringify({ mcp: false, extra: 1 }),
-    );
+    // A settings file is not read, and none is written.
+    await t.write("human/.ragdown.json", JSON.stringify({ title: "From the file", mcp: true }));
     const renamed = await call("PATCH", "/api/folders/human", {
       name: "people",
       title: "People",
@@ -355,11 +352,8 @@ describe("HTTP server", () => {
     expect(renamed.body).toMatchObject({
       folder: { name: "people", title: "People", mcp: true, files: 1 },
     });
-    expect(JSON.parse(await readFile(join(t.docsDir, "people/.ragdown.json"), "utf8"))).toEqual({
-      mcp: true,
-      extra: 1,
-      title: "People",
-    });
+    expect(await readdir(join(t.docsDir, "Work notes"))).toEqual([]);
+    expect(await t.folders.find("people")).toMatchObject({ title: "People", mcp: true });
     expect((await call("PATCH", "/api/folders/people", { name: "ops" })).status).toBe(409);
     expect((await call("PATCH", "/api/folders/nope", { mcp: true })).status).toBe(404);
     expect((await call("PATCH", "/api/folders/people", { mcp: "yes" })).status).toBe(400);
@@ -371,16 +365,8 @@ describe("HTTP server", () => {
     expect(tuned.body).toMatchObject({ folder: { hook: { top_k: 6, min_score: 0.5 } } });
     const cleared = await call("PATCH", "/api/folders/people", { hook: { top_k: null } });
     expect(cleared.body).toMatchObject({ folder: { hook: { min_score: 0.5 } } });
-    expect(JSON.parse(await readFile(join(t.docsDir, "people/.ragdown.json"), "utf8"))).toEqual({
-      mcp: true,
-      extra: 1,
-      title: "People",
-      hook: { min_score: 0.5 },
-    });
-    await call("PATCH", "/api/folders/people", { hook: { min_score: null } });
-    expect(
-      JSON.parse(await readFile(join(t.docsDir, "people/.ragdown.json"), "utf8")),
-    ).not.toHaveProperty("hook");
+    const emptied = await call("PATCH", "/api/folders/people", { hook: { min_score: null } });
+    expect(emptied.body).toMatchObject({ folder: { title: "People", mcp: true, hook: {} } });
     for (const hook of [{ top_k: 1.5 }, { min_ratio: 2 }, { max_chars: "many" }, 4]) {
       expect((await call("PATCH", "/api/folders/people", { hook })).status).toBe(400);
     }
@@ -394,6 +380,37 @@ describe("HTTP server", () => {
       (folder) => folder.name,
     );
     expect(names).toEqual(["ops", "Work notes"]);
+  });
+
+  it("gives a folder that reuses a deleted one's name nothing of its settings", async () => {
+    const t = await serve({ SECURE_LOCAL_NET: "true" });
+    const send = (method: string, path: string, body?: unknown) =>
+      fetch(`${t.url}/api/folders${path}`, { method, body: JSON.stringify(body) });
+    expect((await fetch(`${t.url}/mcp/ops`, { method: "GET" })).status).not.toBe(404);
+
+    await fetch(`${t.url}/api/folders/ops?confirm=ops`, { method: "DELETE" });
+    await send("POST", "", { name: "ops" });
+
+    expect((await fetch(`${t.url}/mcp/ops`, { method: "GET" })).status).toBe(404);
+    expect(await t.folders.find("ops")).toMatchObject({ title: "ops", mcp: false });
+  });
+
+  it("answers a folder's discover as one that is not there while the database is away", async () => {
+    const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
+    closers.push(t.cleanup);
+    await t.write("ops/a.md", "# A");
+    const away = await testDatabase();
+    await away.close();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const app = await serveApp({
+      ready: new Promise(() => undefined),
+      config: t.config,
+      database: away,
+    });
+    closers.push(app.close);
+    const answer = await fetch(`${app.url}/mcp/ops`, { method: "POST", body: "{}" });
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: "Unauthorized" });
   });
 
   it("deletes a loose file, and nothing else, through /api/loose", async () => {
@@ -809,7 +826,7 @@ describe("key-less server/discover", () => {
   it("answers a folder's discover before the engine has started", async () => {
     const t = await tempSetup({ RAGDOWN_TOKEN: "secret" }, "folders");
     closers.push(t.cleanup);
-    await t.write("ops/.ragdown.json", JSON.stringify({ mcp: true }));
+    await new Folders(t.docsDir, database.client).create("ops", { mcp: true });
     const app = await serveApp({ ready: new Promise(() => undefined), config: t.config, database });
     closers.push(app.close);
     const answer = await post(`${app.url}/mcp/ops`, DISCOVER);
