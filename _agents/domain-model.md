@@ -38,8 +38,8 @@ flowchart LR
   and uses the index only to resolve a wikilink and to say what supersedes the document. It also opens
   files that are not documents, which is a bug (B3).
 - **Writing.** A write changes the file, then waits for a sync before it answers.
-- **Settings.** The server settings are neither files nor index. They are in the database, and only
-  `serve` has one.
+- **Settings.** The server settings and each folder's settings are neither files nor index. They are in
+  the database, and only `serve` has one.
 
 A call to an endpoint goes through a scope, or through the all endpoint, to the engine. The engine
 knows one index and one docs dir; which folder a caller sees is decided above it.
@@ -99,10 +99,16 @@ stateDiagram-v2
   McpOn --> [*]: deleted, by a person
 ```
 
-The state is the `mcp` value in the folder's `.ragdown.json`, read on each request
-(`server/folders/folder-settings.ts::readSettings`). Anything but `true`, a missing or invalid file
-included, is human-only. A folder served over `stdio` has no such state: running the command on it is
-the opt-in.
+The directory decides whether a folder exists, and the database holds its settings. The state is the
+`mcp` value there, read on each request (`server/folders/folders.ts::Folders.find`); a folder with
+nothing saved is human-only. When a folder is deleted or renamed on disk, the server clears the settings
+saved under the old name, so a folder renamed there is human-only again
+(`server/folders/folders.ts::Folders.forgetMissing`). Renaming it in the web UI keeps them.
+
+An older version kept these settings in each folder's `.ragdown.json`. The first start that finds a
+folder imports them, once (`server/db/import-folder-settings.ts::importFolderSettings`). A folder served
+over `stdio` still reads its title and hook defaults from that file, and has no such state: running the
+command on it is the opt-in.
 
 ### Process role
 
@@ -205,8 +211,8 @@ What always holds, and the code that enforces it. A rule no code enforces is not
 | When an agent remembers something, the system shall write a new document and never overwrite one. | `server/documents/remember.ts::writeRemembered`. Tests: `tests/serving/mcp-tools.test.ts`. |
 | When an agent creates a document, the system shall record that an agent wrote it, unless the text already says who did. | `server/documents/provenance.ts::stampProvenance` and `server/documents/remember.ts::writeRemembered`. |
 | If a write, edit, move or delete names a path the indexer would not walk to, then the system shall refuse it. | `server/documents/resolve-path.ts::resolvePath`. Tests: `tests/documents/resolve-path.test.ts`. `ragdown_remember` does not go through it yet (B4). |
-| A move shall stay within its folder. | `server/documents/scope.ts::Scope.move` resolves both paths inside its scope. `server/serving/api-documents.ts::handleDocuments` compares the two folders. |
-| While the server is read-only, it shall change no document through any endpoint. | `server/serving/mcp-tools.ts::mcpServerFactory` leaves out the write tools. `server/serving/http-io.ts::assertWritable` refuses in the web UI's routes. Tests: `tests/serving/http.test.ts`. |
+| A move shall stay within its folder. | `server/documents/scope.ts::Scope.move` resolves both paths inside its scope. `server/graphql/documents.ts::moveDocument` compares the two folders. Tests: `tests/graphql/documents.test.ts`. |
+| While the server is read-only, it shall change no document through any endpoint. | `server/serving/mcp-tools.ts::mcpServerFactory` leaves out the write tools. `server/serving/http-io.ts::assertWritable` refuses in the web UI's mutations and routes. Tests: `tests/graphql/documents.test.ts`, `tests/serving/http.test.ts`. |
 
 ### Access
 
@@ -253,7 +259,7 @@ docs folder.
 
 A top-level directory of the docs dir, with its own settings and its own address for agents. Links and
 moves stay inside one. A server started for one folder alone has that folder as its docs dir. Owner:
-`server/folders/folder-settings.ts::Folder`; the second case is `single` mode. In
+`server/folders/folders.ts::Folders`; the second case is `single` mode. In
 `server/documents/move.ts`, `isFolder` is true for a subfolder.
 
 #### Subfolder
@@ -265,7 +271,7 @@ Owner: none of its own; `server/documents/scope.ts::openScope` opens one as a sc
 
 A Markdown file directly in the docs dir, outside every folder. It is not searched. The web UI lists
 it, so that you can delete it there or move it into a folder yourself. Owner:
-`server/folders/folder-settings.ts::looseFiles`.
+`server/folders/folder-directories.ts::looseFiles`.
 
 #### Human-only
 
@@ -345,7 +351,8 @@ one for all of them together, while that is turned on. Owner:
 #### Scope
 
 The part of the documents one endpoint shows: a folder, or a subfolder. Paths are relative to it.
-Owner: `server/documents/scope.ts::Scope`. The web UI's routes also open one over the whole docs dir.
+Owner: `server/documents/scope.ts::Scope`. The web UI's queries and mutations also open one over the
+whole docs dir.
 
 #### All
 
@@ -387,8 +394,8 @@ over its environment variable until you clear it. Owner:
 
 #### Database
 
-Where the server settings are kept. It never holds documents and, unlike the index, it cannot be made
-again from the files. Owner: `server/db/client.ts::Database`.
+Where the server settings and the folders' settings are kept. It never holds documents and, unlike the
+index, it cannot be made again from the files. Owner: `server/db/client.ts::Database`.
 
 #### Read-only
 
@@ -450,5 +457,6 @@ UI. An agent connects to an endpoint, which shows it one scope, or to the all en
 it every folder that is not human-only. It searches the index for hits, reads the document around
 one, and writes a new version of it, which the next sync indexes. A document that supersedes another
 takes its place in searches. Before each turn, a hook sends the prompt and gets a context block,
-without the chunks its session was already given. The server settings are in the database; the
-documents never are, and the index can always be rebuilt from them.
+without the chunks its session was already given. The server settings and the
+folders' settings are in the database; the documents never are, and the index can always be rebuilt from
+them.
