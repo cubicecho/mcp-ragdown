@@ -2,12 +2,7 @@ import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import {
-  cardConnection,
-  parseAiCatalog,
-  parseServerCard,
-  SERVER_CARD_PATH,
-} from "@cubicecho/mcp-discovery";
+import { discoverServer } from "@cubicecho/mcp-discovery";
 import { type CallToolResult, MODERN_PROTOCOL_VERSION } from "@cubicecho/mcp-host";
 import { BOTH_ERAS } from "@cubicecho/mcp-host/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -75,28 +70,6 @@ async function mcpClient(via: Via, url: string, headers?: Record<string, string>
   const client = await via(overHttp, { url, headers });
   closers.push(() => client.close());
   return client;
-}
-
-/**
- * A GET with the `Host` header a client on another address would send, which `fetch` cannot set.
- *
- * @param url - What to fetch.
- * @param host - The `Host` header.
- * @returns The status and the parsed JSON body.
- */
-function getAs(url: string, host: string): Promise<{ status: number; body: unknown }> {
-  return new Promise((done, fail) => {
-    const req = request(url, { headers: { host } }, (res) => {
-      let text = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk: string) => {
-        text += chunk;
-      });
-      res.on("end", () => done({ status: res.statusCode ?? 0, body: JSON.parse(text) }));
-    });
-    req.on("error", fail);
-    req.end();
-  });
 }
 
 describe("HTTP server", () => {
@@ -1265,69 +1238,52 @@ describe("key-less server/discover", () => {
   });
 });
 
-describe("discovery documents", () => {
-  /** The server's AI Catalog, read without a token, as the card URLs' paths. */
-  const catalogPaths = async (url: string) => {
-    const response = await fetch(`${url}/.well-known/ai-catalog.json`);
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toContain("application/ai-catalog+json");
-    const catalog = parseAiCatalog(await response.json(), "test");
-    return catalog.entries.map((entry) => new URL(entry.url ?? "").pathname);
-  };
-
-  it("serves the catalog without a token, while the MCP endpoints still ask for one", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    expect(await catalogPaths(t.url)).toEqual([`/mcp/ops${SERVER_CARD_PATH}`]);
-    const post = await fetch(`${t.url}/mcp/ops`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
-    expect(post.status).toBe(401);
-    // Nothing secret rides along on a public document.
-    const card = await fetch(`${t.url}/mcp/ops${SERVER_CARD_PATH}`);
-    expect(await card.text()).not.toContain("secret");
+describe("network discovery", () => {
+  it("serves no AI Catalog and no Server Card", async () => {
+    const t = await serve({ SECURE_LOCAL_NET: "true", RAGDOWN_ROOT_MCP: "true" });
+    // Every unknown path outside the API is the web UI's.
+    const catalog = await fetch(`${t.url}/.well-known/ai-catalog.json`);
+    expect(await catalog.text()).toContain("<title>ragdown</title>");
+    for (const path of ["/mcp/server-card", "/mcp/ops/server-card"]) {
+      expect((await fetch(`${t.url}${path}`)).status, path).toBe(404);
+    }
   });
 
-  it("lists every folder with MCP on, and the root only while it is served", async () => {
+  it("tells a client what an endpoint is without a token", async () => {
     const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    await t.write("people/a.md", "# A");
-    await t.write("My Notes/.ragdown.json", JSON.stringify({ mcp: true }));
-    expect(await catalogPaths(t.url)).toEqual([
-      `/mcp/My%20Notes${SERVER_CARD_PATH}`,
-      `/mcp/ops${SERVER_CARD_PATH}`,
-    ]);
-    // A human-only folder has no card, and its path falls through to the guarded MCP route.
-    expect((await fetch(`${t.url}/mcp/people${SERVER_CARD_PATH}`)).status).toBe(401);
-
-    await fetch(`${t.url}/api/settings`, {
-      method: "PATCH",
-      headers: { ...auth("secret"), "content-type": "application/json" },
-      body: JSON.stringify({ root_mcp: true }),
-    });
-    expect((await catalogPaths(t.url))[0]).toBe(`/mcp${SERVER_CARD_PATH}`);
+    const found = await discoverServer(`${t.url}/mcp/ops`);
+    expect(found.serverInfo).toMatchObject({ name: "ragdown-ops", version: pkg.version });
+    expect(JSON.stringify(found)).not.toContain("secret");
   });
 
-  it("names the URL the client came in on, and says a token is needed", async () => {
-    const t = await serve({ RAGDOWN_TOKEN: "secret" });
-    const { status, body } = await getAs(`${t.url}/mcp/ops${SERVER_CARD_PATH}`, "nas.local:4102");
-    expect(status).toBe(200);
-    const card = parseServerCard(body, "test");
-    expect(card).toMatchObject({ title: "Operations", version: pkg.version });
-    expect(card.name).toMatch(/^io\.github\.cubicecho\.ragdown\.[a-z0-9-]+\/f-ops$/);
-    expect(cardConnection(card)).toEqual({
-      url: "http://nas.local:4102/mcp/ops",
-      requiredHeaders: ["Authorization"],
-    });
-  });
-
-  it("asks for no token when SECURE_LOCAL_NET is on", async () => {
-    const t = await serve({ SECURE_LOCAL_NET: "true" });
-    const card = parseServerCard(
-      await (await fetch(`${t.url}/mcp/ops${SERVER_CARD_PATH}`)).json(),
-      "test",
+  it("says when a folder is made, changed, renamed or deleted, by a person or an agent", async () => {
+    let changes = 0;
+    const t = await serve(
+      { SECURE_LOCAL_NET: "true", RAGDOWN_ROOT_MCP: "true" },
+      {
+        onEndpointsChange: () => {
+          changes += 1;
+        },
+      },
     );
-    expect(cardConnection(card)?.requiredHeaders).toEqual([]);
+    const send = (method: string, path: string, body?: unknown) =>
+      fetch(`${t.url}/api/folders${path}`, { method, body: JSON.stringify(body) });
+
+    await send("POST", "", { name: "notes" });
+    expect(changes).toBe(1);
+    await send("PATCH", "/notes", { mcp: true });
+    expect(changes).toBe(2);
+    await send("PATCH", "/notes", { name: "journal" });
+    expect(changes).toBe(3);
+    await fetch(`${t.url}/api/folders/journal?confirm=journal`, { method: "DELETE" });
+    expect(changes).toBe(4);
+    expect((await send("PATCH", "/gone", { mcp: true })).status).toBe(404);
+    expect(changes).toBe(4);
+
+    const [, connect] = BOTH_ERAS[0];
+    const client = await mcpClient(connect, `${t.url}/mcp`);
+    await client.callTool({ name: "ragdown_create_folder", arguments: { name: "agents" } });
+    expect(changes).toBe(5);
   });
 
   it("saves lan_advertise like any setting, and tells the server it changed", async () => {
@@ -1335,7 +1291,7 @@ describe("discovery documents", () => {
     const t = await serve(
       { RAGDOWN_TOKEN: "secret" },
       {
-        onSettingsChange: () => {
+        onEndpointsChange: () => {
           changes += 1;
         },
       },

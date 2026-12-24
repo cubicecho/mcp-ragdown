@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { discoveryMiddleware } from "@cubicecho/mcp-discovery";
 import express, {
   type ErrorRequestHandler,
   type Express,
@@ -15,7 +14,6 @@ import { handleFolders } from "./api-folders.ts";
 import { handleQueryLog } from "./api-query-log.ts";
 import { handleSettings, publicSettings } from "./api-settings.ts";
 import { isAuthorized } from "./bearer-auth.ts";
-import { discoveryEndpoints } from "./discovery.ts";
 import type { Ragdown } from "./engine.ts";
 import { type ApiRequest, json, urlOf } from "./http-io.ts";
 import { createMcpDoor, type McpDoor, mcpEndpoints } from "./mcp-door.ts";
@@ -42,8 +40,11 @@ export interface AppDeps {
    * @defaultValue `WEB_DIR`
    */
   webDir?: string;
-  /** Called once a settings change is applied, for state outside the server: the LAN advert. */
-  onSettingsChange?: () => void;
+  /**
+   * Called once a change to the settings or the folders is applied, either of which can change the
+   * MCP endpoints announced on the LAN.
+   */
+  onEndpointsChange?: () => void;
 }
 
 /**
@@ -68,8 +69,7 @@ const DOCUMENT_PATHS = [
 
 /**
  * Builds the HTTP face of the server: `/mcp/<folder>` (and `/mcp`, when the root is served) for
- * agents and hooks, `/api` for the web UI, `/healthz`, the discovery documents, and the built UI
- * for every other `GET`.
+ * agents and hooks, `/api` for the web UI, `/healthz`, and the built UI for every other `GET`.
  *
  * @param deps - What the app talks to.
  * @returns The app, not listening.
@@ -84,16 +84,13 @@ export function createApp({
   database,
   mcp = createMcpDoor(),
   webDir = WEB_DIR,
-  onSettingsChange = () => undefined,
+  onEndpointsChange = () => undefined,
 }: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
   app.enable("case sensitive routing");
   app.enable("strict routing");
 
-  // Public, so ahead of the token check: the AI Catalog and each MCP endpoint's Server Card. They
-  // say a token is needed, never what it is.
-  app.use(discoveryMiddleware(() => discoveryEndpoints(config)));
   app.use(resolveDotSegments);
 
   app.get("/healthz", healthCheck(database));
@@ -113,16 +110,19 @@ export function createApp({
     });
   });
 
-  app.all(MCP_PATHS, mcpEndpoints(ready, config, mcp));
+  app.all(MCP_PATHS, mcpEndpoints(ready, config, mcp, onEndpointsChange));
 
   const api = (handler: (request: ApiRequest) => Promise<void>): RequestHandler[] => [
     requireToken(config),
     async (req, res) => handler(apiRequest(await ready, config, req, res)),
   ];
-  app.all(["/api/folders", FOLDER_PATHS, "/api/loose"], api(handleFolders));
+  app.all(
+    ["/api/folders", FOLDER_PATHS, "/api/loose"],
+    api((request) => handleFolders(request, onEndpointsChange)),
+  );
   app.all(
     "/api/settings",
-    api((request) => handleSettings(request, database, onSettingsChange)),
+    api((request) => handleSettings(request, database, onEndpointsChange)),
   );
   app.all("/api/query-log", api(handleQueryLog));
   app.all(DOCUMENT_PATHS, api(handleDocuments));

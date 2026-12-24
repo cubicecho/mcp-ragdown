@@ -100,7 +100,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `/api/doc`'s rules) and the `resource_link` the write tools put after their text. The URI
     names the folder and the folder's path on every endpoint, so it means one document anywhere.
   - `app.ts`: `createApp(deps)`, the Express 5 app: no listen, no side effects. Route order is
-    discovery, `/healthz`, `/api/status`, `/mcp`, `/api` behind the token, the web UI. Never mount a
+    `/healthz`, `/api/status`, `/mcp`, `/api` behind the token, the web UI. Never mount a
     body parser: each route reads its own body up to its own cap. A route with a variable tail is a
     pattern without capture groups, since Express answers a malformed `%` in one itself.
     `http.ts` is the Node server around the app (keep-alive), `bearer-auth.ts` the token check.
@@ -111,8 +111,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `/api/backlinks`, `/api/file`), `api-settings.ts` (`/api/settings`) and `api-query-log.ts`
     (`/api/query-log`). `http-io.ts` is what
     they share; `web-ui.ts` serves the built UI for every other `GET`.
-  - `discovery.ts`: the MCP Server Card of each folder with MCP on (and of the root while it is
-    served), which `app.ts` serves with the AI Catalog through `@cubicecho/mcp-discovery`.
+  - `discovery.ts`: the MCP endpoints announced on the LAN, each folder with MCP on (and the root
+    while it is served), and `createLanAnnouncer`, which keeps the announcements in step with them.
 - `server/core/`: what every concept uses.
   - `config.ts`: the only reader of `process.env`. `mode` is `folders` (`serve`) or `single`
     (`stdio`).
@@ -141,17 +141,17 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
 
 ## Network discovery
 
-`serve` is discoverable: `app.ts` answers `/.well-known/ai-catalog.json` and each endpoint's
-`<path>/server-card` (built in `discovery.ts`) **before the auth check**, because the documents are
-public. They never carry the token; a card only says `Authorization` is required when auth is on.
-A key-less 2026-07-28 `server/discover` POST (mcp-host's `isKeylessDiscover`) is also served, at
+There is no discovery document: a client asks an endpoint what it is.
+A key-less 2026-07-28 `server/discover` POST (mcp-host's `isKeylessDiscover`) is served, at
 bare `/mcp` while the root is on and at `/mcp/<folder>` for a folder with MCP on only:
 `keylessDiscoverFactory` reads the body (capped at `defaults.maxKeylessBodyBytes`) onto `req.body`,
 and every other key-less request or path is the same 401.
 The mDNS announcement (`_mcp._tcp`) is opt-in: `RAGDOWN_LAN_ADVERTISE`, or `lan_advertise` saved from
-the web UI, default false. `index.ts` holds the `createAdvertiser` (from
-`@cubicecho/mcp-discovery/mdns`), syncs it after `listen` and after every settings change
-(`createApp`'s `onSettingsChange`), and closes it first on shutdown so the goodbye goes out.
+the web UI, default false. It is one announcement per endpoint, naming the `Authorization` header when
+auth is on and never the token. `index.ts` holds the `createLanAnnouncer` (`discovery.ts`), syncs it
+after `listen` and after every change to the settings or the folders (`createApp`'s
+`onEndpointsChange`; whatever changes a folder must call it), and closes it first on shutdown so the
+goodbye goes out.
 The library needs zod 4, which is why the MCP tool schemas are zod 4 too.
 
 ## Conventions

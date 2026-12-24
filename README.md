@@ -391,7 +391,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | `RAGDOWN_RECENCY_BOOST` | `0` | How far a recently changed document's sections rank up in a search that names nothing, in rank-1 shares halved every 180 days of the file's age. `0` is off; `0.05` is the measured value. See [Design](#design). |
 | `RAGDOWN_FOLLOW_LINKS` | `0` | How many of a search's best hits have the wikilinks in their own section followed: each linked document's two closest sections are placed right after the hit, within its folder and under the search's filters. `0` is off. See [Design](#design). |
 | `RAGDOWN_QUERY_LOG` | `false` | Log every search, hook call and `ragdown_read_doc` to `query-log.jsonl` in the data dir, for the web UI's **Settings → Usage**. Never sent anywhere. See [Design](#design). |
-| `RAGDOWN_LAN_ADVERTISE` | `false` | `serve` only. Announce the server on the local network over mDNS (`_mcp._tcp`). See [Network discovery](#network-discovery). |
+| `RAGDOWN_LAN_ADVERTISE` | `false` | `serve` only. Announce each MCP endpoint on the local network over mDNS (`_mcp._tcp`). See [Network discovery](#network-discovery). |
 | `RAGDOWN_PUBLIC_URL` | — | Where a person's browser reaches the web UI, such as `http://ragdown.lan:8080`, which need not be the address an MCP client dialled. Unset, a write tool's link has no web address. See [Documents as resources](#documents-as-resources). |
 | `RAGDOWN_HOOK_TOP_K` | `4` | `ragdown_context`: most sections per prompt. |
 | `RAGDOWN_HOOK_MIN_SCORE` | the embedder's own | `ragdown_context`: lowest cosine similarity returned. Defaults to the `MIN_SCORE` of the embedder in use (`0.8` for the default one), so leave it unset unless you measured a better number. |
@@ -474,8 +474,6 @@ image runs the same server from `server/index.ts`). Searching, indexing and stat
 | `GET /api/status` | none | Liveness and index stats. `ready: false` while the model loads. `settings` holds the non-secret tuning values (`RAGDOWN_EMBEDDER`, `RAGDOWN_WATCH`, `RAGDOWN_ROOT_MCP`, `RAGDOWN_TEXT_LIMIT`, `RAGDOWN_MAX_PER_DOCUMENT`, `RAGDOWN_FOLLOW_LINKS`, `RAGDOWN_QUERY_LOG`, `RAGDOWN_LAN_ADVERTISE`, `RAGDOWN_PUBLIC_URL`, `RAGDOWN_HOOK_*`) for the web UI's Settings page: the ones in effect, the ones `saved` there, and what the `env` says. |
 | `/mcp/<folder>[/<subfolder...>]` | bearer | Streamable HTTP MCP, stateless, for a folder with MCP on: 2026-07-28 clients per request, 2025-era clients without sessions. 404 otherwise. A `server/discover` at `/mcp/<folder>` needs no token. See [Folders](#folders). |
 | `/mcp` | bearer | The same over every folder with MCP on, while `RAGDOWN_ROOT_MCP` is on. 404 otherwise. A `server/discover` needs no token while it is served. See [Every folder at once](#every-folder-at-once). |
-| `GET /.well-known/ai-catalog.json` | none | The AI Catalog: one entry per MCP endpoint, each pointing at its Server Card. See [Network discovery](#network-discovery). |
-| `GET /mcp/<folder>/server-card`, `GET /mcp/server-card` | none | One endpoint's MCP Server Card, for a folder with MCP on and for the root while it is served. |
 | `GET /api/folders` | bearer | Each folder's `name`, `title`, `mcp`, `mcp_path`, `files` and `chunks`, with `created_by` on one an agent made, and `loose_files`: the Markdown outside every folder. |
 | `POST /api/folders` | bearer | Create a folder: JSON `{ name, title?, mcp? }`. 201; 409 when it exists, 400 for a bad name. |
 | `PATCH /api/folders/<name>` | bearer | JSON `{ title?, mcp?, hook?, name? }`: change its settings, or rename it with `name` (which re-indexes it). `hook` takes any of `top_k`, `min_score`, `min_ratio` and `max_chars`; `null` takes the folder's own value away. Unknown keys in `.ragdown.json` are kept. |
@@ -505,38 +503,39 @@ hold no documents, so they need none; everything it shows comes from the bearer 
 
 ## Network discovery
 
-`serve` describes its MCP endpoints, so tools such as
-[mcp-router](https://github.com/cubicecho/mcp-router) can find them without being given each URL:
-
-- `GET /.well-known/ai-catalog.json` lists `/mcp/<folder>` for every folder with MCP on, and `/mcp`
-  while the root is served.
-- `GET /mcp/<folder>/server-card` (and `GET /mcp/server-card`) describes one endpoint
-  ([MCP Server Cards](https://modelcontextprotocol.io/seps/2127-mcp-server-cards)): its name
-  (`io.github.cubicecho.ragdown.<host>/f-<folder>`, or `/root`), the version, and the URL the
-  client reached it at.
-
-These are public, with no token needed, like `/healthz` and `/api/status`. They name the folders with MCP on and
-say whether a bearer token is required, but never carry the token. A human-only folder is not
-listed. Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
-
-A 2026-07-28 client that found an endpoint can also ask it what it is before it holds the token:
-a single `server/discover` POST to `/mcp/<folder>` (a folder with MCP on, not a subfolder of one),
-or to `/mcp` while the root is served, is answered without one. The answer is what the server
+A 2026-07-28 client can ask an MCP endpoint what it is before it holds the token: a single
+`server/discover` POST to `/mcp/<folder>` (a folder with MCP on, not a subfolder of one), or to
+`/mcp` while the root is served, is answered without one. The answer is what the server
 declares to any client: its protocol versions, capabilities, name and instructions, never a
 document. Every other request there without the token, a 2025-era one, a batch, a `GET`, a body
 that is not JSON or is over 64 KiB, and any other path, is a 401 that does not say whether a
 folder is there.
 
 **Advertise on the local network** (`RAGDOWN_LAN_ADVERTISE=true`, or the switch under
-**Settings → Server**; off by default) also announces the server over mDNS as an `_mcp._tcp`
-service named `MCP Ragdown on <hostname>`, so it can be found without knowing its address. A change
-in the UI starts or stops the announcement at once, and the server says goodbye when it stops.
-Only `serve` advertises; `stdio` has no HTTP to find.
+**Settings → Server**; off by default) announces each of those endpoints over mDNS, so tools such as
+[mcp-router](https://github.com/cubicecho/mcp-router) can find them without being given each URL.
+Every folder with MCP on is an `_mcp._tcp` service named `MCP Ragdown on <hostname>: <folder>`, and
+`/mcp` is one named `MCP Ragdown on <hostname>` while the root is served. An announcement carries
+the endpoint's path and port, and names the `Authorization` header when a token is needed, never the
+token. A human-only folder is not announced.
+
+A change to that setting, to the root or to a folder, made in the web UI or by an agent, updates the
+announcements at once. A folder made or changed directly on disk is picked up at the next such
+change, or a restart. The server says goodbye when it stops. Only `serve` advertises; `stdio` has no
+HTTP to find.
 
 mDNS needs multicast, which Docker's default bridge network drops: in a container, use
 `network_mode: host` (the commented line in [`docker-compose.yml`](docker-compose.yml)) for the
 announcement to reach the LAN. With host networking the `ports:` mapping no longer applies and the
 server listens on `PORT` (3000) on the host itself.
+
+## Upgrading to 8.0
+
+- **The AI Catalog and the Server Cards are gone** (`/.well-known/ai-catalog.json`,
+  `/mcp/<folder>/server-card` and `/mcp/server-card`). A client asks an endpoint what it is with
+  `server/discover`, and finds it on the local network when [advertising](#network-discovery) is
+  on. A client that found ragdown through the catalog needs each endpoint's URL.
+- **The LAN announcement is one per endpoint**, not one for the server.
 
 ## Upgrading to 7.0
 

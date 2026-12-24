@@ -613,9 +613,9 @@ function IndexSettingsCard({ status, loading }: { status: Status | undefined; lo
                         name="RAGDOWN_LAN_ADVERTISE"
                         saved={status.settings.saved.lan_advertise !== undefined}
                       />
-                      . On, the server announces itself over mDNS, so tools on the same network can
-                      find it. <Code>/.well-known/ai-catalog.json</Code> describes its endpoints
-                      either way.
+                      . On, each MCP endpoint is announced over mDNS, so tools on the same network
+                      can find it. A folder changed on disk is picked up at the next change made
+                      here, or a restart.
                     </>
                   }
                 />,
