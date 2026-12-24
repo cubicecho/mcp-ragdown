@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@cubicecho/mcp-discovery": "^0.5.0",
-    "@cubicecho/mcp-host": "^1.2.0",
+    "@cubicecho/mcp-host": "^1.4.0",
     "@electric-sql/pglite": "0.5.17",
     "@huggingface/transformers": "^4.2.0",
     "@lancedb/lancedb": "^0.38.0",
