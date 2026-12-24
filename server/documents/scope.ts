@@ -153,7 +153,8 @@ export class Scope {
     if (!(await stat(full).catch(() => undefined))?.isFile()) {
       const link = await this.resolveLink(path);
       if (!link || !MARKDOWN.test(link.path)) {
-        throw new Error(
+        throw new Refusal(
+          404,
           `no such document: ${path} (not a path, and no document by that name or alias)`,
         );
       }
@@ -313,7 +314,7 @@ export class Scope {
    * Read a file for the web UI: like `readDocument`, but only a file the index holds, so a browser
    * cannot read whatever else happens to sit in the docs folder.
    *
-   * @throws with `status: 404` for a path the index does not know.
+   * @throws with `status: 404` for a path the index does not know, or whose file has just gone.
    */
   async readIndexedDocument(path: string) {
     const full = resolve(this.root, path);
@@ -321,6 +322,9 @@ export class Scope {
     const doc = (await this.rag.documents()).find((d) => d.path === rootPath);
     if (!doc) {
       throw new Refusal(404, `not an indexed document: ${path}`);
+    }
+    if (!(await stat(full).catch(() => undefined))?.isFile()) {
+      throw new Refusal(404, `no such document: ${path}`);
     }
     return { ...(await this.readDocument(path)), tags: doc.tags, aliases: doc.aliases };
   }

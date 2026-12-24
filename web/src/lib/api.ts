@@ -41,43 +41,6 @@ export interface Folders {
   loose_files: string[];
 }
 
-/** One indexed file, from `GET /api/docs`. `path` is root-relative: `work/notes/a.md`. */
-export interface DocSummary {
-  path: string;
-  /** The folder the file is in, which is also the first segment of `path`. */
-  folder: string;
-  title: string;
-  mtime_ms: number;
-  size: number;
-  chunks: number;
-  /** Lowercase, without `#`: frontmatter tags and inline ones, nested ones as `a/b`. */
-  tags: string[];
-  aliases: string[];
-  /** The frontmatter's `description`: what the document is, in a line. Empty when it has none. */
-  description: string;
-  /** The tool the frontmatter says wrote it, so an agent did. Empty for a document of the user's. */
-  created_by: string;
-  /** The conversation the frontmatter says it was written in. Empty when not recorded. */
-  session: string;
-  /** Root-relative paths of the documents whose frontmatter says they replace this one. */
-  superseded_by: string[];
-}
-
-/** One file's text, from `GET /api/doc?path=`. Read from disk, so current even mid-sync. */
-export interface Doc {
-  path: string;
-  start_line: number;
-  end_line: number;
-  total_lines: number;
-  text: string;
-  /** Of the file's bytes on disk: what an edit is saved against, as `base_hash`. */
-  hash: string;
-  tags?: string[];
-  aliases?: string[];
-  /** Root-relative paths of the documents that replace this one; absent when none do. */
-  superseded_by?: string[];
-}
-
 /** One section `GET /api/search` found: hybrid recall within one folder. */
 export interface SearchHit {
   path: string;
@@ -219,12 +182,6 @@ export const clearQueryLog = () => request<QueryLogSummary>("/api/query-log", { 
 /** Delete one of `loose_files`: a Markdown file directly in the docs directory, in no folder. */
 export const deleteLooseFile = (name: string) =>
   request<{ name: string }>(`/api/loose${query({ name })}`, { method: "DELETE" });
-
-/** Every indexed file in `folder`, or in every folder when it is left out. */
-export const listDocs = async (folder?: string) =>
-  (await request<{ docs: DocSummary[] }>(`/api/docs${query({ folder })}`)).docs;
-
-export const getDoc = (path: string) => request<Doc>(`/api/doc${query({ path })}`);
 
 /** Hybrid recall within one folder, human-only ones included. */
 export const searchDocs = async (search: {

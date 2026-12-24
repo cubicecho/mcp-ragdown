@@ -7,10 +7,8 @@ import {
   deleteFolder,
   deleteLooseFile,
   getBacklinks,
-  getDoc,
   getFile,
   getQueryLog,
-  listDocs,
   listFolders,
   moveDoc,
   resolveLink,
@@ -19,6 +17,7 @@ import {
   updateFolder,
   uploadDoc,
 } from "@/lib/api";
+import { getDoc, listDocs } from "@/lib/documents-api";
 import { getSettings, getStatus, saveSettings } from "@/lib/server-api";
 
 /**
