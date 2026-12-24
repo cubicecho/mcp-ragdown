@@ -45,10 +45,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ThemePicker } from "@/components/ui/theme-picker";
 import { useToast } from "@/components/ui/toast";
 import { UsageSection } from "@/components/usage";
-import type { Folder, Status } from "@/lib/api";
+import type { Folder } from "@/lib/api";
 import { clearToken, getToken, requireAuth } from "@/lib/auth";
 import { formatAgo, formatCount } from "@/lib/format";
-import { useDeleteLooseFile, useFolders, useStatus, useWritable } from "@/lib/queries";
+import { useDeleteLooseFile, useFolders, useSettings, useStatus, useWritable } from "@/lib/queries";
+import type { Settings, Status } from "@/lib/server-api";
 
 export type SettingsTab = "folders" | "device" | "server" | "usage";
 
@@ -67,6 +68,8 @@ const TABS: { value: SettingsTab; label: string }[] = [
  */
 export function SettingsPage() {
   const status = useStatus();
+  const settings = useSettings();
+  const failed = [status, settings].find((query) => query.isError);
   const writable = useWritable();
   const { tab = "folders" } = useSearch({ from: "/settings" });
   const [editing, setEditing] = useState(false);
@@ -134,7 +137,7 @@ export function SettingsPage() {
               <Section
                 description="What the index is doing, then how the server is set up. Each setting starts as an environment variable; the embedder, watching, the /mcp address, the query log, advertising on the network and the search defaults can be changed here, and a value saved here wins over its variable."
                 actionSlot={
-                  writable && status.data ? (
+                  writable && settings.data ? (
                     <Button
                       variant="outline"
                       size="sm"
@@ -145,26 +148,27 @@ export function SettingsPage() {
                   ) : null
                 }
                 contentSlot={
-                  status.isError ? (
+                  failed ? (
                     <LoadError
-                      error={status.error}
-                      onRetry={status.refetch}
-                      what="the server status"
+                      error={failed.error}
+                      onRetry={failed.refetch}
+                      what={failed === status ? "the server status" : "the server settings"}
                     />
                   ) : (
                     <div className="flex flex-col gap-4">
                       <IndexStatusCard status={status.data} loading={status.isPending} />
-                      <IndexSettingsCard status={status.data} loading={status.isPending} />
-                      <HookCard status={status.data} loading={status.isPending} />
+                      <IndexSettingsCard
+                        status={status.data}
+                        settings={settings.data}
+                        loading={settings.isPending}
+                      />
+                      <HookCard settings={settings.data} loading={settings.isPending} />
                     </div>
                   )
                 }
               />
-              {editing && status.data ? (
-                <EditServerSettings
-                  settings={status.data.settings}
-                  onClose={() => setEditing(false)}
-                />
+              {editing && settings.data ? (
+                <EditServerSettings settings={settings.data} onClose={() => setEditing(false)} />
               ) : null}
             </TabsContent>
             <TabsContent value="usage" className="mt-0">
@@ -190,7 +194,7 @@ function FoldersSection({ writable }: { writable: boolean }) {
   const navigate = useNavigate();
   const loose = folders.data?.loose_files ?? [];
   const list = folders.data?.folders ?? [];
-  const unrelated = useStatus().data?.settings.hook.unrelated_score;
+  const unrelated = useSettings().data?.hook.unrelatedScore;
   const lowScore = list.filter((folder) => scoreTooLow(folder.hook.min_score, unrelated));
   const [dialog, setDialog] = useState<FolderDialog | null>(null);
   const open = dialog ? list.find((folder) => folder.name === dialog.name) : undefined;
@@ -405,13 +409,13 @@ function AccessCard({ status, loading }: { status: Status | undefined; loading: 
     <CardLayout
       title="Access"
       description={
-        status && !status.auth_required
+        status && !status.authRequired
           ? "This server runs with SECURE_LOCAL_NET=true, so it asks for no token: anyone who can reach it can read the documents."
           : "The server asks for the token set in RAGDOWN_TOKEN. This device keeps it after you enter it once."
       }
       loading={loading}
       contentSlot={
-        status?.auth_required ? (
+        status?.authRequired ? (
           <PropertyList
             contentSlot={[
               <PropertyRow key="required" label="Token required" value={<YesNo value />} />,
@@ -445,15 +449,16 @@ function AccessCard({ status, loading }: { status: Status | undefined; loading: 
 
 /** What the index is doing now: nothing here is set, so no row names a variable. */
 function IndexStatusCard({ status, loading }: { status: Status | undefined; loading: boolean }) {
-  const sync = status?.last_sync;
+  const index = status?.index;
+  const sync = index?.lastSync;
   return (
     <CardLayout
       title="Index status"
       description={status ? `${status.name} ${status.version}` : undefined}
       actionSlot={
         status ? (
-          <Badge variant={status.ready ? "secondary" : "outline"}>
-            {!status.ready ? "Loading the model" : status.syncing ? "Indexing" : "Ready"}
+          <Badge variant={index ? "secondary" : "outline"}>
+            {!index ? "Loading the model" : index.syncing ? "Indexing" : "Ready"}
           </Badge>
         ) : null
       }
@@ -466,8 +471,8 @@ function IndexStatusCard({ status, loading }: { status: Status | undefined; load
                 key="indexed"
                 label="Indexed"
                 value={
-                  status.ready
-                    ? `${formatCount(status.files ?? 0, "file")} · ${formatCount(status.chunks ?? 0, "chunk")}`
+                  index
+                    ? `${formatCount(index.files, "file")} · ${formatCount(index.chunks, "chunk")}`
                     : "—"
                 }
               />,
@@ -492,9 +497,9 @@ function IndexStatusCard({ status, loading }: { status: Status | undefined; load
               <PropertyRow
                 key="role"
                 label="Role"
-                value={status.role ?? "—"}
+                value={index?.role ?? "—"}
                 hint={
-                  status.role === "reader"
+                  index?.role === "reader"
                     ? "Another process owns the index; this one reads it."
                     : "This process owns the index and keeps it in sync."
                 }
@@ -508,7 +513,16 @@ function IndexStatusCard({ status, loading }: { status: Status | undefined; load
 }
 
 /** How the index is set up: each row names its variable, and says when a saved value overrides it. */
-function IndexSettingsCard({ status, loading }: { status: Status | undefined; loading: boolean }) {
+function IndexSettingsCard({
+  status,
+  settings,
+  loading,
+}: {
+  status: Status | undefined;
+  settings: Settings | undefined;
+  loading: boolean;
+}) {
+  const index = status?.index;
   const [connecting, setConnecting] = useState(false);
   return (
     <>
@@ -517,35 +531,32 @@ function IndexSettingsCard({ status, loading }: { status: Status | undefined; lo
         description="What is indexed, with which model, how it is kept in sync, and how agents reach it."
         loading={loading}
         contentSlot={
-          status ? (
+          settings ? (
             <PropertyList
               contentSlot={[
                 <PropertyRow
                   key="docs"
                   label="Docs directory"
                   value={
-                    <code className="break-all text-xs leading-5">{status.docs_dir ?? "—"}</code>
+                    <code className="break-all text-xs leading-5">{index?.docsDir ?? "—"}</code>
                   }
                   hint={<Env name="RAGDOWN_DOCS_DIR" />}
                 />,
                 <PropertyRow
                   key="embedder"
                   label="Embedder"
-                  value={status.embedder ?? "—"}
+                  value={index?.embedder ?? "—"}
                   hint={
                     <>
-                      <Env
-                        name="RAGDOWN_EMBEDDER"
-                        saved={status.settings.saved.embedder !== undefined}
-                      />
-                      . A new one rebuilds the index, and wants its own hook minimum score.
+                      <Env name="RAGDOWN_EMBEDDER" saved={settings.saved.embedder != null} />. A new
+                      one rebuilds the index, and wants its own hook minimum score.
                     </>
                   }
                 />,
                 <PropertyRow
                   key="read-only"
                   label="Read-only"
-                  value={status.read_only === undefined ? "—" : <YesNo value={status.read_only} />}
+                  value={index ? <YesNo value={index.readOnly} /> : "—"}
                   hint={
                     <>
                       <Env name="RAGDOWN_READ_ONLY" />. On, the MCP write tools are hidden.
@@ -555,44 +566,37 @@ function IndexSettingsCard({ status, loading }: { status: Status | undefined; lo
                 <PropertyRow
                   key="watch"
                   label="Watch for changes"
-                  value={<YesNo value={status.settings.watch} />}
+                  value={<YesNo value={settings.watch} />}
                   hint={
                     <>
-                      <Env name="RAGDOWN_WATCH" saved={status.settings.saved.watch !== undefined} />
-                      . Off, the index syncs at start and on <Code>ragdown_reindex</Code> only.
+                      <Env name="RAGDOWN_WATCH" saved={settings.saved.watch != null} />. Off, the
+                      index syncs at start and on <Code>ragdown_reindex</Code> only.
                     </>
                   }
                 />,
                 <PropertyRow
                   key="query-log"
                   label="Log searches"
-                  value={<YesNo value={status.settings.query_log} />}
+                  value={<YesNo value={settings.queryLog} />}
                   hint={
                     <>
-                      <Env
-                        name="RAGDOWN_QUERY_LOG"
-                        saved={status.settings.saved.query_log !== undefined}
-                      />
-                      . On, searches and reads are logged in the data directory for the Usage tab.
+                      <Env name="RAGDOWN_QUERY_LOG" saved={settings.saved.queryLog != null} />. On,
+                      searches and reads are logged in the data directory for the Usage tab.
                     </>
                   }
                 />,
                 <PropertyRow
                   key="root-mcp"
                   label="Every folder at /mcp"
-                  value={<YesNo value={status.settings.root_mcp} />}
+                  value={<YesNo value={settings.rootMcp} />}
                   hint={
                     <>
-                      <Env
-                        name="RAGDOWN_ROOT_MCP"
-                        saved={status.settings.saved.root_mcp !== undefined}
-                      />
-                      . On, one MCP server covers every folder with MCP on, and agents can make
-                      folders.
+                      <Env name="RAGDOWN_ROOT_MCP" saved={settings.saved.rootMcp != null} />. On,
+                      one MCP server covers every folder with MCP on, and agents can make folders.
                     </>
                   }
                   actionSlot={
-                    status.settings.root_mcp ? (
+                    settings.rootMcp ? (
                       <Button
                         variant="outline"
                         size="sm"
@@ -606,12 +610,12 @@ function IndexSettingsCard({ status, loading }: { status: Status | undefined; lo
                 <PropertyRow
                   key="lan-advertise"
                   label="Advertise on the local network"
-                  value={<YesNo value={status.settings.lan_advertise} />}
+                  value={<YesNo value={settings.lanAdvertise} />}
                   hint={
                     <>
                       <Env
                         name="RAGDOWN_LAN_ADVERTISE"
-                        saved={status.settings.saved.lan_advertise !== undefined}
+                        saved={settings.saved.lanAdvertise != null}
                       />
                       . On, each MCP endpoint is announced over mDNS, so tools on the same network
                       can find it. A folder changed on disk is picked up at the next change made
@@ -623,21 +627,16 @@ function IndexSettingsCard({ status, loading }: { status: Status | undefined; lo
                   key="public-url"
                   label="Public address"
                   value={
-                    status.settings.public_url ? (
-                      <code className="break-all text-xs leading-5">
-                        {status.settings.public_url}
-                      </code>
+                    settings.publicUrl ? (
+                      <code className="break-all text-xs leading-5">{settings.publicUrl}</code>
                     ) : (
                       "—"
                     )
                   }
                   hint={
                     <>
-                      <Env
-                        name="RAGDOWN_PUBLIC_URL"
-                        saved={status.settings.saved.public_url !== undefined}
-                      />
-                      . Where a browser reaches this page: a document an agent writes over MCP is
+                      <Env name="RAGDOWN_PUBLIC_URL" saved={settings.saved.publicUrl != null} />.
+                      Where a browser reaches this page: a document an agent writes over MCP is
                       linked to it, for the host to open.
                     </>
                   }
@@ -652,8 +651,7 @@ function IndexSettingsCard({ status, loading }: { status: Status | undefined; lo
   );
 }
 
-function HookCard({ status, loading }: { status: Status | undefined; loading: boolean }) {
-  const settings = status?.settings;
+function HookCard({ settings, loading }: { settings: Settings | undefined; loading: boolean }) {
   const saved = settings?.saved.hook;
   return (
     <CardLayout
@@ -672,21 +670,21 @@ function HookCard({ status, loading }: { status: Status | undefined; loading: bo
               <PropertyRow
                 key="top-k"
                 label="Sections per prompt"
-                value={settings.hook.top_k}
-                hint={<Env name="RAGDOWN_HOOK_TOP_K" saved={saved?.top_k !== undefined} />}
+                value={settings.hook.topK}
+                hint={<Env name="RAGDOWN_HOOK_TOP_K" saved={saved?.topK != null} />}
               />,
               <PropertyRow
                 key="min-score"
                 label="Minimum score"
-                value={settings.hook.min_score}
+                value={settings.hook.minScore}
                 hint={
                   <>
-                    <Env name="RAGDOWN_HOOK_MIN_SCORE" saved={saved?.min_score !== undefined} />.
-                    Cosine similarity, on the embedder's own scale.
-                    {scoreTooLow(settings.hook.min_score, settings.hook.unrelated_score) ? (
+                    <Env name="RAGDOWN_HOOK_MIN_SCORE" saved={saved?.minScore != null} />. Cosine
+                    similarity, on the embedder's own scale.
+                    {scoreTooLow(settings.hook.minScore, settings.hook.unrelatedScore) ? (
                       <span className="text-destructive">
                         {" "}
-                        Too low: an unrelated prompt scores up to {settings.hook.unrelated_score} on
+                        Too low: an unrelated prompt scores up to {settings.hook.unrelatedScore} on
                         this embedder, so documents are injected into prompts they have nothing to
                         do with. Leave it unset to use the embedder's own.
                       </span>
@@ -697,43 +695,40 @@ function HookCard({ status, loading }: { status: Status | undefined; loading: bo
               <PropertyRow
                 key="min-ratio"
                 label="Share of the best hit"
-                value={settings.hook.min_ratio}
+                value={settings.hook.minRatio}
                 hint={
                   <>
-                    <Env name="RAGDOWN_HOOK_MIN_RATIO" saved={saved?.min_ratio !== undefined} />.
-                    The least a hit may score against the best one; 0 turns it off.
+                    <Env name="RAGDOWN_HOOK_MIN_RATIO" saved={saved?.minRatio != null} />. The least
+                    a hit may score against the best one; 0 turns it off.
                   </>
                 }
               />,
               <PropertyRow
                 key="max-chars"
                 label="Characters per prompt"
-                value={settings.hook.max_chars.toLocaleString()}
-                hint={<Env name="RAGDOWN_HOOK_MAX_CHARS" saved={saved?.max_chars !== undefined} />}
+                value={settings.hook.maxChars.toLocaleString()}
+                hint={<Env name="RAGDOWN_HOOK_MAX_CHARS" saved={saved?.maxChars != null} />}
               />,
               <PropertyRow
                 key="text-limit"
                 label="Characters per hit"
-                value={settings.text_limit.toLocaleString()}
+                value={settings.textLimit.toLocaleString()}
                 hint={
                   <>
-                    <Env
-                      name="RAGDOWN_TEXT_LIMIT"
-                      saved={settings.saved.text_limit !== undefined}
-                    />
-                    . For the search tools' text output.
+                    <Env name="RAGDOWN_TEXT_LIMIT" saved={settings.saved.textLimit != null} />. For
+                    the search tools' text output.
                   </>
                 }
               />,
               <PropertyRow
                 key="max-per-document"
                 label="Sections per document"
-                value={settings.max_per_document || "No cap"}
+                value={settings.maxPerDocument || "No cap"}
                 hint={
                   <>
                     <Env
                       name="RAGDOWN_MAX_PER_DOCUMENT"
-                      saved={settings.saved.max_per_document !== undefined}
+                      saved={settings.saved.maxPerDocument != null}
                     />
                     . For search and the hook; the rest come from other documents.
                   </>
@@ -742,14 +737,11 @@ function HookCard({ status, loading }: { status: Status | undefined; loading: bo
               <PropertyRow
                 key="follow-links"
                 label="Hits that follow links"
-                value={settings.follow_links || "Off"}
+                value={settings.followLinks || "Off"}
                 hint={
                   <>
-                    <Env
-                      name="RAGDOWN_FOLLOW_LINKS"
-                      saved={settings.saved.follow_links !== undefined}
-                    />
-                    . The documents their section links come in right after them.
+                    <Env name="RAGDOWN_FOLLOW_LINKS" saved={settings.saved.followLinks != null} />.
+                    The documents their section links come in right after them.
                   </>
                 }
               />,

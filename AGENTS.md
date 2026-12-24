@@ -20,6 +20,7 @@ npm run lint             # biome check .
 npm run format           # biome check --write .
 npm test                 # vitest run — real LanceDB, hash embedder, no model download
 npm run test:coverage    # the same, with v8 coverage of server/ into coverage/
+npm run codegen          # the web UI's GraphQL types; typecheck, build and dev:web run it first
 npm run build            # web UI into web/dist; npm run dev:web for Vite with an /api proxy
 npm start                # stdio MCP server (needs RAGDOWN_DOCS_DIR)
 node server/cli.ts serve # HTTP (needs RAGDOWN_TOKEN or SECURE_LOCAL_NET=true)
@@ -141,6 +142,10 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   Postgres in `DATABASE_URL` when it is set. `serve-app.ts` serves the real app on a free port.
 - `web/`: the web UI (React, TanStack Query/Router, Tailwind, cubeui/shadcn). Its own tsconfig;
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
+  - `src/__generated__/`: the GraphQL schema and the types of the UI's operations, written by
+    `npm run codegen` and not committed.
+  - `src/lib/graphql.ts` sends an operation, `server-api.ts` holds them, and `api.ts` is the `/api`
+    routes. Either opens the token form when the server asks for the token.
 - `integrations/`: client packaging of the hook, outside the server and the image.
   - `claude-code/ragdown/`: a Claude Code plugin with no script: `.mcp.json` (the endpoint from the
     install form's `url` and `token`) and `hooks/hooks.json`, README's `mcp_tool` hooks with the

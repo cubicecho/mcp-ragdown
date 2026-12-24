@@ -7,16 +7,20 @@ import { useThemePreference } from "@/components/ui/theme-preference";
 import { ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiError } from "@/lib/api";
+import { GraphQLRequestError } from "@/lib/graphql";
 import { router } from "@/router";
 import "./index.css";
+
+/** A refusal is an answer, not a blip: retrying a 401 or a 404 only delays saying so. */
+const isRefusal = (error: unknown) =>
+  (error instanceof ApiError && error.status < 500) ||
+  (error instanceof GraphQLRequestError && error.isRefusal);
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: true,
-      // A 4xx is an answer, not a blip: retrying a 401 or a 404 only delays saying so.
-      retry: (failures, error) =>
-        !(error instanceof ApiError && error.status < 500) && failures < 2,
+      retry: (failures, error) => !isRefusal(error) && failures < 2,
     },
   },
 });
