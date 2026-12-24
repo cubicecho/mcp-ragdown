@@ -28,19 +28,21 @@ export const defaults = Object.freeze({
    */
   syncRequestTimeoutMs: 1_800_000,
   /**
-   * How often a reader that finds no index tries again, and how long it waits in between: about
-   * 10 s in all, for a primary that started in the same instant to create one.
+   * How often a reader that finds no index tries again: about 10 s in all, for a primary that
+   * started in the same instant to create one.
    */
   readerOpenAttempts: 20,
+  /** How long a reader that finds no index waits between two tries. */
   readerOpenRetryMs: 500,
   /** Files outside every folder that the warning about them names. */
   looseFilesNamed: 5,
 
   /**
-   * Candidates each side of a search brings to the fusion, per hit asked for, and the fewest it
-   * brings: a chunk one side ranks low can still win once the two are fused.
+   * Candidates each side of a search brings to the fusion, per hit asked for: a chunk one side
+   * ranks low can still win once the two are fused.
    */
   searchPoolPerHit: 4,
+  /** The fewest candidates each side brings to the fusion, however few hits are asked for. */
   minSearchPool: 20,
   /** A shorter name or alias in a query is too common to say which document is meant. */
   minNameChars: 3,
@@ -106,8 +108,9 @@ export const defaults = Object.freeze({
   maxTopK: 50,
   /** Hits `ragdown_recall` returns when the agent does not say. */
   recallTopK: 8,
-  /** Documents `ragdown_list` returns when the agent does not say, and the most it may ask for. */
+  /** Documents `ragdown_list` returns when the agent does not say. */
   listLimit: 100,
+  /** The most documents one `ragdown_list` may ask for. */
   maxListLimit: 1000,
   /** A line that links to a document, as its backlinks show it: enough to see what it says. */
   backlinkLineChars: 240,
