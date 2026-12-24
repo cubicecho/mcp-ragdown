@@ -64,7 +64,11 @@ export interface QueryLogStore {
    * Never throws: a record that cannot be saved is lost, and the log says so once.
    */
   append(record: QueryRecord): void;
-  /** Every record, oldest first, the ones just appended included. */
+  /**
+   * Reads the log, the records just appended included.
+   *
+   * @returns Every record, oldest first.
+   */
   records(): Promise<QueryRecord[]>;
   /** Deletes every record. */
   clear(): Promise<void>;
@@ -104,7 +108,11 @@ export class QueryLog {
     }
   }
 
-  /** Every record, oldest first. */
+  /**
+   * Reads the log, whether or not it is on.
+   *
+   * @returns Every record, oldest first.
+   */
   records(): Promise<QueryRecord[]> {
     return this.store.records();
   }
