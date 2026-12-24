@@ -171,8 +171,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `src/__generated__/`: the GraphQL schema and the types of the UI's operations, written by
     `npm run codegen` and not committed.
   - `src/lib/graphql.ts` sends an operation; `server-api.ts`, `documents-api.ts`, `folders-api.ts` and
-    `usage-api.ts` hold them, and `api.ts` is `/api/file`. All open the token form
-    when the server asks for the token.
+    `usage-api.ts` hold them, and `api.ts` is `/api/file`. All open the token form when the
+    server asks for the token.
 - `integrations/`: client packaging of the hook, outside the server and the image.
   - `claude-code/ragdown/`: a Claude Code plugin with no script: `.mcp.json` (the endpoint from the
     install form's `url` and `token`) and `hooks/hooks.json`, README's `mcp_tool` hooks with the
