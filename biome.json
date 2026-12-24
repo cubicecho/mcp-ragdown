@@ -20,6 +20,7 @@
       "!.claude",
       "!site",
       "!web/dist",
+      "!web/src/__generated__",
       "!scripts/bench/corpus",
       "!scripts/bench/*.json"
     ]
@@ -67,6 +68,9 @@
       "includes": ["server/**", "src/**", "tests/**"],
       "linter": {
         "rules": {
+          "correctness": {
+            "useHookAtTopLevel": "off"
+          },
           "style": {
             "useBlockStatements": "error"
           }

@@ -9,6 +9,7 @@ import type { Config } from "../core/config.ts";
 import { errorMessage } from "../core/errors.ts";
 import { Refusal } from "../core/refusal.ts";
 import { type Database, databaseReason } from "../db/client.ts";
+import { createGraphQLHandler, GRAPHQL_PATH } from "../graphql/handler.ts";
 import { handleDocuments } from "./api-documents.ts";
 import { handleFolders } from "./api-folders.ts";
 import { handleQueryLog } from "./api-query-log.ts";
@@ -109,6 +110,8 @@ export function createApp({
       ...(rag ? await rag.stats(false) : {}),
     });
   });
+
+  app.all(GRAPHQL_PATH, createGraphQLHandler({ ready, config, client: database.client }));
 
   app.all(MCP_PATHS, mcpEndpoints(ready, config, mcp, onEndpointsChange));
 

@@ -4,6 +4,7 @@ import type { Config } from "../core/config.ts";
 import { defaults } from "../core/defaults.ts";
 import { errorMessage, isErrorWithCause } from "../core/errors.ts";
 import { isRecord } from "../core/json.ts";
+import type { relations } from "./relations.ts";
 
 /** The migrations drizzle-kit generated from `schema.ts`. */
 export const MIGRATIONS_DIR = join(import.meta.dirname, "../../drizzle");
@@ -15,7 +16,7 @@ const REASON_BY_PGLITE_ERRNO: Readonly<Record<number, string>> = Object.freeze({
 });
 
 /** The Drizzle client, the same whichever of the two databases is under it. */
-export type DatabaseClient = PgAsyncDatabase<PgQueryResultHKT>;
+export type DatabaseClient = PgAsyncDatabase<PgQueryResultHKT, typeof relations>;
 
 /** The server's own database: PGlite in the data dir, or the Postgres `DATABASE_URL` names. */
 export interface Database {

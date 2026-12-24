@@ -82,6 +82,18 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
   - `settings-store.ts`: the one row of server settings; null is "the variable applies".
   - `import-settings-file.ts`: the one import of `.ragdown-server.json`, only while there is no row.
     A later table decides on its own whether it needs an import; never test for an empty database.
+- `server/graphql/`: the API at `/graphql`, for the web UI. The schema is generated from the Drizzle
+  tables; only what CRUD cannot express is written by hand. A client branches on `extensions.code`.
+  - `schema.ts`: `createSchema(client)`, the generated schema, the hand-written fields and the
+    permissions over both. `write-schema.ts` prints it for the web UI's codegen, with no database.
+  - `permissions.ts`: who may call what. Every query but `status` needs the token; mutations are a
+    whitelist, so a new table's generated writes are denied until one is listed.
+  - `context.ts`: what a resolver is given. The factory takes only headers, so any door can use it.
+  - `handler.ts`: the door. JSON `POST` only and no CORS headers, which is what keeps a page on
+    another origin out under `SECURE_LOCAL_NET`; the operation limits; introspection with the token.
+  - `errors.ts`: a `Refusal` as a coded error. Wrap a hand-written resolver that can refuse in
+    `withRefusals`; anything else it throws is masked and logged.
+  - `status.ts`: the `status` query, which is public: nothing secret, and no waiting for the engine.
 - `server/folders/folder-settings.ts`: discovering folders and reading, creating, renaming and
   deleting them and their `.ragdown.json` settings.
 - `server/hook/`: what `ragdown_context` injects. `hook-settings.ts` parses, merges and resolves the
@@ -100,7 +112,7 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
     `/api/doc`'s rules) and the `resource_link` the write tools put after their text. The URI
     names the folder and the folder's path on every endpoint, so it means one document anywhere.
   - `app.ts`: `createApp(deps)`, the Express 5 app: no listen, no side effects. Route order is
-    `/healthz`, `/api/status`, `/mcp`, `/api` behind the token, the web UI. Never mount a
+    `/healthz`, `/api/status`, `/graphql`, `/mcp`, `/api` behind the token, the web UI. Never mount a
     body parser: each route reads its own body up to its own cap. A route with a variable tail is a
     pattern without capture groups, since Express answers a malformed `%` in one itself.
     `http.ts` is the Node server around the app (keep-alive), `bearer-auth.ts` the token check.
