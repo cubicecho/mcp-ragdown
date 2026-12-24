@@ -198,6 +198,35 @@ describe("saveServerSettings", () => {
     expect(await t.read()).toMatchObject({ textLimit: 2000, saved: NOTHING_SAVED });
   });
 
+  it("saves every setting under its stored key", async () => {
+    const t = await serve();
+    const { errors } = await t.save({
+      embedder: "hash",
+      watch: false,
+      rootMcp: true,
+      textLimit: 801,
+      maxPerDocument: 2,
+      followLinks: 3,
+      queryLog: true,
+      lanAdvertise: false,
+      publicUrl: "https://docs.example.org",
+      hook: { topK: 5, minScore: 0.4, minRatio: 0.6, maxChars: 802 },
+    });
+    expect(errors).toBeUndefined();
+    expect(await findSavedSettings(database.client)).toEqual({
+      embedder: "hash",
+      watch: false,
+      root_mcp: true,
+      text_limit: 801,
+      max_per_document: 2,
+      follow_links: 3,
+      query_log: true,
+      lan_advertise: false,
+      public_url: "https://docs.example.org",
+      hook: { top_k: 5, min_score: 0.4, min_ratio: 0.6, max_chars: 802 },
+    });
+  });
+
   it("refuses a caller without the token", async () => {
     const t = await serve();
     expect(codeOf(await t.save({ watch: true }, "wrong"))).toBe(ErrorCode.Unauthenticated);
