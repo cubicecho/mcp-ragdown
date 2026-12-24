@@ -70,7 +70,8 @@ const DOCUMENT_PATHS = [
 
 /**
  * Builds the HTTP face of the server: `/mcp/<folder>` (and `/mcp`, when the root is served) for
- * agents and hooks, `/graphql` and `/api` for the web UI, `/healthz`, and the built UI for every other `GET`.
+ * agents and hooks, `/graphql` and `/api` for the web UI, `/healthz`, and the built UI for every
+ * other `GET`.
  *
  * @param deps - What the app talks to.
  * @returns The app, not listening.

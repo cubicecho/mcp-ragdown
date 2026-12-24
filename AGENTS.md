@@ -8,7 +8,8 @@ top-level directory is a folder with its own `/mcp/<folder>` server, human-only 
 once, each tool taking a `folder`; `stdio` serves the docs dir as one folder. The Markdown files
 are the source of truth; the index is derived and disposable. The server's own state (the settings
 saved in the web UI) is in a database, which is neither: documents never go into it. Agents and hooks
-reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); `/graphql` and the `/api` routes serve the web UI alone.
+reach the documents only through MCP tools (`ragdown_context` is the one a hook calls); `/graphql`
+and the `/api` routes serve the web UI alone.
 
 Read [`README.md`](README.md) first — it holds the design decisions this file only summarises.
 

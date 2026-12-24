@@ -400,7 +400,7 @@ Only `RAGDOWN_DOCS_DIR` is required. See [`.env.example`](.env.example).
 | `DATABASE_URL` | — | `serve` only. A `postgres://` URL, Postgres 18 or later, to keep the settings saved in the web UI in instead of `RAGDOWN_DATA_DIR`. See [Your data](#your-data). |
 | `PORT` | `3000` | `serve` only. The HTTP port. |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | `serve` only. How long an idle client connection is kept open. Above the 60 s nginx and ALB hold theirs; raise it behind a proxy that holds longer. `0` never closes one. |
-| `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
+| `RAGDOWN_TOKEN` | — | `serve` only. The bearer token `/mcp`, `/mcp/<folder>` and the web UI's `/api` routes and `/graphql` require. A 2026-07-28 `server/discover` at `/mcp` or `/mcp/<folder>` is answered without it: see [Network discovery](#network-discovery). |
 | `SECURE_LOCAL_NET` | `false` | `serve` only. Skip the token on a trusted network. `serve` refuses to start with neither. |
 
 Under `serve`, the embedder, watching, the `/mcp` root, the characters per hit, the sections per
@@ -838,7 +838,7 @@ For faster indexing, switch the embedder to a GPU-backed `openai:<model>` endpoi
 ```bash
 npm run typecheck && npm run lint && npm test
 npm run build            # the web UI, into web/dist
-npm run dev:web          # Vite on :5173, proxying /api to a `serve` on :3000
+npm run dev:web          # Vite on :5173, proxying /api and /graphql to a `serve` on :3000
 ```
 
 The server is in `server/`, in one folder per concept, and its tests are in the same folders of

@@ -62,7 +62,7 @@ export interface Config {
   publicUrl: string | null;
   http: {
     port: number;
-    /** Bearer token for `/mcp` and the web UI's `/api` routes; null when unset. */
+    /** Bearer token for `/mcp` and the web UI's `/api` and `/graphql`; null when unset. */
     token: string | null;
     /** `SECURE_LOCAL_NET=true`: no auth at all, for a trusted network. */
     secureLocalNet: boolean;
