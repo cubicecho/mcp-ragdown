@@ -84,7 +84,7 @@ export const listFolders = (): Promise<Folders> => execute(FoldersDocument);
  * @param folder - Its name and settings.
  * @returns The folder.
  */
-export const createFolder = async (folder: CreateFolderMutationVariables) =>
+export const createFolder = async (folder: CreateFolderMutationVariables): Promise<Folder> =>
   (await execute(CreateFolderDocument, folder)).createFolder;
 
 /**
@@ -93,7 +93,7 @@ export const createFolder = async (folder: CreateFolderMutationVariables) =>
  * @param change - The folder's name, and what to change.
  * @returns The folder after the change.
  */
-export const updateFolder = async (change: UpdateFolderMutationVariables) =>
+export const updateFolder = async (change: UpdateFolderMutationVariables): Promise<Folder> =>
   (await execute(UpdateFolderDocument, change)).updateFolder;
 
 /**
@@ -102,7 +102,7 @@ export const updateFolder = async (change: UpdateFolderMutationVariables) =>
  * @param name - Its name, which the server wants twice.
  * @returns The name.
  */
-export const deleteFolder = async (name: string) =>
+export const deleteFolder = async (name: string): Promise<string> =>
   (await execute(DeleteFolderDocument, { name, confirm: name })).deleteFolder;
 
 /**
@@ -111,5 +111,5 @@ export const deleteFolder = async (name: string) =>
  * @param name - One of `looseFiles`.
  * @returns The name.
  */
-export const deleteLooseFile = async (name: string) =>
+export const deleteLooseFile = async (name: string): Promise<string> =>
   (await execute(DeleteLooseFileDocument, { name })).deleteLooseFile;

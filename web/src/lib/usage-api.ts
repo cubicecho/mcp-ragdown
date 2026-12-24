@@ -60,11 +60,12 @@ export type UsageGap = Usage["gaps"][number];
  *
  * @returns The summary.
  */
-export const getUsage = async () => (await execute(UsageDocument)).usage;
+export const getUsage = async (): Promise<Usage> => (await execute(UsageDocument)).usage;
 
 /**
  * Deletes every record in the query log, which keeps logging if it is on.
  *
  * @returns The summary of the empty log.
  */
-export const clearQueryLog = async () => (await execute(ClearQueryLogDocument)).clearQueryLog;
+export const clearQueryLog = async (): Promise<Usage> =>
+  (await execute(ClearQueryLogDocument)).clearQueryLog;

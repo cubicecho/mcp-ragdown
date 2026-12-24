@@ -37,11 +37,14 @@ async function read(path: string): Promise<Response> {
 }
 
 /**
- * Any file inside a folder. Fetched rather than linked because it needs the bearer header, which an
- * `<img src>` cannot send.
+ * Reads any file inside a folder.
  *
  * @param path - Its path, folder first.
  * @returns The file, as a blob.
+ * @throws {@link ApiError} If the server refuses.
+ *
+ * @remarks
+ * The route needs the bearer header, which an `<img src>` cannot send.
  */
-export const getFile = async (path: string) =>
+export const getFile = async (path: string): Promise<Blob> =>
   (await read(`/api/file?path=${encodeURIComponent(path)}`)).blob();

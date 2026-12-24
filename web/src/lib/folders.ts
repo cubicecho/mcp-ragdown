@@ -53,7 +53,10 @@ export function folderChanges(folder: Folder, values: FolderForm): FolderChanges
   const title = values.title.trim();
   const hook: NonNullable<FolderChanges["hook"]> = {};
   for (const key of HOOK_KEYS) {
-    if (values[key] !== folder.hook[key]) hook[key] = values[key];
+    const isChanged = values[key] !== folder.hook[key];
+    if (isChanged) {
+      hook[key] = values[key];
+    }
   }
   return {
     ...((title || folder.name) !== folder.title ? { title } : {}),
@@ -64,8 +67,15 @@ export function folderChanges(folder: Folder, values: FolderForm): FolderChanges
 
 /** What the server accepts for a hook default, as it accepts the `RAGDOWN_HOOK_*` variables. */
 export function hookValueError(key: HookKey, value: number | null): string | undefined {
-  if (value === null || key === "minScore") return undefined;
-  if (key === "minRatio") return value < 0 || value > 1 ? "Between 0 and 1." : undefined;
+  const acceptsAnyValue = value === null || key === "minScore";
+  if (acceptsAnyValue) {
+    return undefined;
+  }
+  const isRatio = key === "minRatio";
+  if (isRatio) {
+    const isOutOfRange = value < 0 || value > 1;
+    return isOutOfRange ? "Between 0 and 1." : undefined;
+  }
   return Number.isInteger(value) && value >= 0 ? undefined : "A whole number, 0 or more.";
 }
 

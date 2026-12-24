@@ -8,13 +8,21 @@ export interface HookInput {
   maxChars?: number | null;
 }
 
+/** The fields of `SavedHookSettings`. One that is not saved is undefined. */
+export interface HookFields {
+  topK: number | undefined;
+  minScore: number | undefined;
+  minRatio: number | undefined;
+  maxChars: number | undefined;
+}
+
 /**
  * Saved hook defaults as the fields of `SavedHookSettings`.
  *
  * @param [hook] - What is saved.
- * @returns The fields. One that is not saved is undefined.
+ * @returns The fields.
  */
-export function hookFields(hook: HookOverrides = {}) {
+export function hookFields(hook: HookOverrides = {}): HookFields {
   return {
     topK: hook.top_k,
     minScore: hook.min_score,

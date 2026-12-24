@@ -156,7 +156,8 @@ async function updateFolder(context: Context, { name, changes }: UpdateArgs) {
   const { ready, config, folders, onEndpointsChange } = context;
   const { name: newName, ...settings } = changes;
   const rename = given("name", newName) ?? name;
-  if (rename !== name) {
+  const isRename = rename !== name;
+  if (isRename) {
     assertWritable(config);
   }
   const parsed = folderChanges(settings);
@@ -183,7 +184,8 @@ async function updateFolder(context: Context, { name, changes }: UpdateArgs) {
 async function deleteFolder(context: Context, { name, confirm }: DeleteArgs) {
   const { ready, config, folders, onEndpointsChange } = context;
   assertWritable(config);
-  if (confirm !== name) {
+  const isUnconfirmed = confirm !== name;
+  if (isUnconfirmed) {
     throw new Refusal(400, "confirm must repeat the folder's name: this deletes every file in it");
   }
   const rag = await ready;
@@ -216,6 +218,7 @@ async function removeLooseFile({ config }: Context, { name }: { name: string }) 
  */
 function withCounts(folder: Folder, files: Map<string, FileState>) {
   const own = [...files].filter(([path]) => path.startsWith(`${folder.name}/`));
+  const isMadeByAgent = folder.createdBy !== "";
   return {
     name: folder.name,
     title: folder.title,
@@ -224,7 +227,7 @@ function withCounts(folder: Folder, files: Map<string, FileState>) {
     mcpPath: `/mcp/${encodeURIComponent(folder.name)}`,
     files: own.length,
     chunks: own.reduce((sum, [, state]) => sum + state.chunks, 0),
-    createdBy: folder.createdBy || null,
+    createdBy: isMadeByAgent ? folder.createdBy : null,
   };
 }
 
