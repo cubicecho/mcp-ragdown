@@ -161,6 +161,8 @@ is a "document" everywhere in the code; a "file" is anything on disk, attachment
 - `tests/`: each module's test, in the folder `server/` has it in; Vitest runs only what is here.
   `helpers.ts` makes temp dirs, and a database for a test file: PGlite in memory, or a new one on the
   Postgres in `DATABASE_URL` when it is set. `serve-app.ts` serves the real app on a free port.
+  `global-setup.ts` gives each run its own temp dir through `TMPDIR` and removes it at the end; a test
+  that spawns a process with its own `env` must pass `TMPDIR` on.
 - `web/`: the web UI (React, TanStack Query/Router, Tailwind, cubeui/shadcn). Its own tsconfig;
   `components/ui` and the cubeui shells are registry-generated, so prefer re-adding to hand edits.
   - `src/__generated__/`: the GraphQL schema and the types of the UI's operations, written by

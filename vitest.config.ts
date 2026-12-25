@@ -8,6 +8,7 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    globalSetup: ["tests/global-setup.ts"],
     // LanceDB and the hash embedder are fast, but a sync touches the disk several times.
     testTimeout: 20_000,
     // Measures the server's code (server/) only.
