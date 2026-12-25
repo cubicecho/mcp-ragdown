@@ -8,12 +8,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { cpus, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectLatest } from "@cubicecho/mcp-host/testing";
 import { askGraphQL } from "../../tests/ask-graphql.ts";
 import { eventually, freePort } from "../../tests/helpers.ts";
+import { removeTempDir } from "../../tests/temp-dir.ts";
 import { docs, questions, renderDoc } from "./gen.ts";
 import { interleaved } from "./scale.ts";
 
@@ -29,10 +30,6 @@ const WARMUP_ROUNDS = 50;
 const START_TIMEOUT_MS = 10 * 60_000;
 /** Random bytes in a server's bearer token. */
 const TOKEN_BYTES = 32;
-/** Times the temp dir's removal is tried again while files in it are still busy. */
-const REMOVE_RETRIES = 10;
-/** Wait before each of those tries. */
-const REMOVE_RETRY_DELAY_MS = 50;
 /** Where the servers are reached. */
 const LOOPBACK = "127.0.0.1";
 const FOLDER = "runbooks";
@@ -191,12 +188,7 @@ async function measure(embedder: string): Promise<void> {
     }
   } finally {
     await Promise.all(servers.map((server) => server.stop()));
-    await rm(root, {
-      recursive: true,
-      force: true,
-      maxRetries: REMOVE_RETRIES,
-      retryDelay: REMOVE_RETRY_DELAY_MS,
-    });
+    await removeTempDir(root);
   }
 }
 

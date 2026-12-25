@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTempDir } from "./temp-dir.ts";
 
 /**
  * Gives the test run a temp directory of its own.
@@ -16,6 +17,5 @@ export default async function setup(): Promise<() => Promise<void>> {
   const dir = await mkdtemp(join(tmpdir(), "rd-"));
   // The workers start after this and inherit it.
   process.env.TMPDIR = dir;
-  // LanceDB can still be writing as the run ends: the retries wait out an ENOTEMPTY.
-  return () => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  return () => removeTempDir(dir);
 }
