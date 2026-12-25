@@ -24,6 +24,7 @@ async function start(args: string[], env: Record<string, string>) {
   const child = spawn(process.execPath, args, {
     env: {
       PATH: process.env.PATH,
+      TMPDIR: process.env.TMPDIR,
       RAGDOWN_DOCS_DIR: t.docsDir,
       RAGDOWN_DATA_DIR: join(t.root, "data"),
       RAGDOWN_EMBEDDER: "hash",

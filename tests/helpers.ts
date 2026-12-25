@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,6 +11,7 @@ import type { Database } from "../server/db/client.ts";
 import { pgliteDatabase } from "../server/db/pglite.ts";
 import { openPostgres } from "../server/db/postgres.ts";
 import { completedImports, folderSettings, queryLog, serverSettings } from "../server/db/schema.ts";
+import { removeTempDir } from "./temp-dir.ts";
 
 /**
  * A docs folder and data dir under a fresh temp dir, with the hash embedder so tests need no model.
@@ -43,9 +44,7 @@ export async function tempSetup(env: Record<string, string> = {}, mode: Mode = "
       await mkdir(dirname(join(docsDir, path)), { recursive: true });
       await writeFile(join(docsDir, path), text);
     },
-    // LanceDB can still be writing an index file as the test ends, and removing a directory it is
-    // filling fails with ENOTEMPTY. The retries wait it out instead of failing the test.
-    cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }),
+    cleanup: () => removeTempDir(root),
   };
 }
 

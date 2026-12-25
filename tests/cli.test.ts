@@ -30,6 +30,7 @@ function run(command: "serve" | "stdio", env: Record<string, string>) {
   const child: ChildProcess = spawn(process.execPath, [CLI, command], {
     env: {
       PATH: process.env.PATH,
+      TMPDIR: process.env.TMPDIR,
       HOME: process.env.HOME,
       RAGDOWN_EMBEDDER: "hash",
       RAGDOWN_WATCH: "false",
